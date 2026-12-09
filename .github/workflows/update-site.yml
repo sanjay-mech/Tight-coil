@@ -2,10 +2,11 @@ name: Update Tight-Coil Screener Site
 
 on:
   schedule:
-    # Mon-Fri IST market hours + post-close final scan:
-    # 04:00, 06:00, 08:00, 10:00, 10:30 UTC = 09:30, 11:30, 13:30, 15:30, 16:00 IST
-    - cron: "0 4,6,8,10 * * 1-5"
-    - cron: "30 10 * * 1-5"
+    # Mon-Fri every 15 minutes during NSE market hours + final close scan:
+    # 03:45 UTC = 09:15 IST; 04:00..09:45 UTC = 09:30..15:15 IST; 10:00,10:15,10:30 UTC = 15:30..16:00 IST
+    - cron: "45 3 * * 1-5"
+    - cron: "*/15 4-9 * * 1-5"
+    - cron: "0,15,30 10 * * 1-5"
   workflow_dispatch:
 
 permissions:

@@ -8,13 +8,13 @@
   const LAST_GOOD_KEY = "tightcoil-last-good-time";
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%"]);
-  const CI_SCAN_SLOTS_IST = [
-    [9, 30],
-    [11, 30],
-    [13, 30],
-    [15, 30],
-    [16, 0],
-  ];
+  const CI_SCAN_SLOTS_IST = (() => {
+    const slots = [];
+    for (let t = 9 * 60 + 15; t <= 16 * 60; t += 15) {
+      slots.push([Math.floor(t / 60), t % 60]);
+    }
+    return slots;
+  })();
 
   const state = {
     summary: null,
@@ -94,13 +94,13 @@
 
   function nextScanHint() {
     const clk = getIstClock();
-    if (!clk.isWeekday) return "Mon 09:30 IST";
+    if (!clk.isWeekday) return "Mon 09:15 IST";
     for (const [h, m] of CI_SCAN_SLOTS_IST) {
       if (h * 60 + m > clk.totalMin) {
         return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")} IST`;
       }
     }
-    return "tomorrow 09:30 IST";
+    return "tomorrow 09:15 IST";
   }
 
   function getFreshnessInfo() {
