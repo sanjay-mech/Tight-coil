@@ -691,9 +691,6 @@
         state.activeTableKey = storeKey;
         const tf = tr.getAttribute("data-tf") || state.tf;
         selectSymbol(tr.getAttribute("data-symbol"), tf, true);
-        if (storeKey === "forward" && window.innerWidth > 960) {
-          document.getElementById("chartInspectorSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }
       };
       tr.addEventListener("click", open);
       tr.addEventListener("keydown", (e) => {
@@ -846,10 +843,7 @@
       btn.addEventListener("click", () => {
         const sym = btn.getAttribute("data-early-sym");
         const tf = btn.getAttribute("data-early-tf") || "15m";
-        if (sym) {
-          selectSymbol(sym, tf, true);
-          document.getElementById("chartInspectorSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }
+        if (sym) selectSymbol(sym, tf, true);
       });
     });
   }
@@ -1185,9 +1179,24 @@
     const headers = Array.from(keySet).slice(0, 8);
     const thead = `<thead><tr>${headers.map((h) => `<th>${esc(SIGNAL_LABELS[h] || h)}</th>`).join("")}</tr></thead>`;
     const tbody = rows
-      .map((r) => `<tr>${headers.map((h) => `<td>${fmtSignalCell(h, r[h])}</td>`).join("")}</tr>`)
+      .map((r) => `<tr data-symbol="${esc(r.symbol || "")}" data-tf="${esc(String(r.timeframe || state.tf).toLowerCase())}" tabindex="0">${headers.map((h) => `<td>${fmtSignalCell(h, r[h])}</td>`).join("")}</tr>`)
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
+    table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
+      const open = () => {
+        const sym = tr.getAttribute("data-symbol");
+        if (!sym) return;
+        state.activeTableKey = "signals";
+        selectSymbol(sym, tr.getAttribute("data-tf") || state.tf, true);
+      };
+      tr.addEventListener("click", open);
+      tr.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
+      });
+    });
     renderMobileCards("signalsMobileCards", "signals", rows, "", "");
   }
 
@@ -1269,25 +1278,39 @@
     }
   }
 
-  function openMobileChartModal() {
-    if (window.innerWidth > 960) return;
-    const sec = document.getElementById("chartInspectorSection");
-    if (!sec) return;
-    sec.classList.add("inspector-mobile-open");
-    document.body.style.overflow = "hidden";
-    if (!history.state || !history.state.mobileChart) {
-      history.pushState({ mobileChart: true }, "");
+  function resizeActiveChart() {
+    const container = document.getElementById("tvChart");
+    if (state.tvChart && container && container.clientWidth > 0) {
+      state.tvChart.applyOptions({
+        width: container.clientWidth,
+        height: container.clientHeight || 440,
+      });
     }
   }
 
-  function closeMobileChartModal(fromPopstate) {
+  function openChartDrawer() {
     const sec = document.getElementById("chartInspectorSection");
-    if (!sec || !sec.classList.contains("inspector-mobile-open")) return;
-    sec.classList.remove("inspector-mobile-open");
+    if (!sec) return;
+    const alreadyOpen = sec.classList.contains("inspector-drawer-open");
+    sec.classList.add("inspector-drawer-open");
+    document.getElementById("chartDrawerBackdrop")?.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+    if (!alreadyOpen && (!history.state || !history.state.chartDrawer)) {
+      history.pushState({ chartDrawer: true }, "");
+    }
+    requestAnimationFrame(resizeActiveChart);
+  }
+
+  function closeChartDrawer(fromPopstate) {
+    const sec = document.getElementById("chartInspectorSection");
+    if (!sec || !sec.classList.contains("inspector-drawer-open")) return;
+    sec.classList.remove("inspector-drawer-open");
+    document.getElementById("chartDrawerBackdrop")?.classList.add("hidden");
     document.body.style.overflow = "";
-    if (!fromPopstate && history.state && history.state.mobileChart) {
+    if (!fromPopstate && history.state && history.state.chartDrawer) {
       history.back();
     }
+    requestAnimationFrame(resizeActiveChart);
   }
 
   async function selectSymbol(symbol, preferredTf, userInitiated) {
@@ -1295,7 +1318,7 @@
     if (preferredTf) state.chartTf = preferredTf;
     syncUrlState();
     renderTablesHighlight();
-    if (userInitiated) openMobileChartModal();
+    if (userInitiated) openChartDrawer();
 
     let payload = state.chartDataCache.get(symbol);
     if (!payload) {
@@ -1834,7 +1857,7 @@
   }
 
   function stepSymbolSelection(delta) {
-    const order = [state.activeTableKey, "breakouts", "watchlist", "near_misses"];
+    const order = [state.activeTableKey, "breakouts", "watchlist", "near_misses", "forward", "signals"];
     let activeList = [];
     for (const k of order) {
       const rows = state.renderedRows[k] || [];
@@ -1847,9 +1870,11 @@
     if (!activeList.length) return;
     const curIdx = activeList.findIndex((r) => r.symbol === state.selectedSymbol);
     const nextIdx = curIdx < 0 ? 0 : Math.max(0, Math.min(activeList.length - 1, curIdx + delta));
-    const nextSym = activeList[nextIdx].symbol;
+    const nextRow = activeList[nextIdx];
+    const nextSym = nextRow && nextRow.symbol;
     if (nextSym && nextSym !== state.selectedSymbol) {
-      selectSymbol(nextSym, state.tf, false);
+      const nextTf = nextRow.timeframe ? String(nextRow.timeframe).toLowerCase() : state.tf;
+      selectSymbol(nextSym, nextTf, false);
       const rowEl = document.querySelector(`.data-table tbody tr[data-symbol="${CSS.escape(nextSym)}"]`);
       rowEl?.scrollIntoView({ block: "nearest" });
       announce(`Selected ${nextSym}`);
@@ -1868,7 +1893,10 @@
     document.getElementById("drawerBackdrop")?.addEventListener("click", closeDrawer);
     document.getElementById("termPopoverClose")?.addEventListener("click", closeTermPopover);
     document.getElementById("notifyToggle")?.addEventListener("click", toggleBrowserNotify);
-    document.getElementById("closeMobileChartBtn")?.addEventListener("click", () => closeMobileChartModal(false));
+    document.getElementById("closeMobileChartBtn")?.addEventListener("click", () => closeChartDrawer(false));
+    document.getElementById("chartDrawerBackdrop")?.addEventListener("click", () => closeChartDrawer(false));
+    document.getElementById("prevChartBtn")?.addEventListener("click", () => stepSymbolSelection(-1));
+    document.getElementById("nextChartBtn")?.addEventListener("click", () => stepSymbolSelection(1));
 
     document.getElementById("mobSearchJump")?.addEventListener("click", () => {
       const mob = document.getElementById("mobileSearchInput");
@@ -2053,16 +2081,16 @@
           document.getElementById("heroCoverageBtn")?.setAttribute("aria-expanded", "false");
         } else if (!document.getElementById("termPopover")?.classList.contains("hidden")) {
           closeTermPopover();
-        } else if (document.getElementById("chartInspectorSection")?.classList.contains("inspector-mobile-open")) {
-          closeMobileChartModal(false);
+        } else if (document.getElementById("chartInspectorSection")?.classList.contains("inspector-drawer-open")) {
+          closeChartDrawer(false);
         } else if (document.activeElement === document.getElementById("searchInput") || document.activeElement === document.getElementById("mobileSearchInput")) {
           setSearchQuery("");
         }
       }
     });
 
-    // Mobile Back button & horizontal swipe-right gesture closes full-screen chart
-    window.addEventListener("popstate", () => closeMobileChartModal(true));
+    // Back button & horizontal swipe-right gesture closes chart drawer
+    window.addEventListener("popstate", () => closeChartDrawer(true));
     let touchStartX = null;
     const inspSec = document.getElementById("chartInspectorSection");
     if (inspSec) {
@@ -2071,7 +2099,7 @@
       }, { passive: true });
       inspSec.addEventListener("touchend", (e) => {
         if (touchStartX != null && e.changedTouches[0] && e.changedTouches[0].clientX - touchStartX > 90) {
-          closeMobileChartModal(false);
+          closeChartDrawer(false);
         }
         touchStartX = null;
       }, { passive: true });

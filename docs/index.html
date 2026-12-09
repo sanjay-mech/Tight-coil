@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261209d" />
+  <link rel="stylesheet" href="style.css?v=20261209e" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -510,9 +510,13 @@
               <div class="sec-title-col">
                 <p class="sec-eyebrow"><span class="idx-chip bg-yellow">04</span>Interactive Chart</p>
                 <h2 id="chartTitle">Chart Inspector</h2>
-                <p class="sec-sub" id="chartSubtitle">Click any row above to inspect candles, EMAs &amp; rule breakdown</p>
+                <p class="sec-sub" id="chartSubtitle">Click any row above to open the chart drawer &amp; rule breakdown</p>
               </div>
               <div class="inspector-actions">
+                <div class="segmented segmented-sm" role="group" aria-label="Flip stock charts">
+                  <button type="button" class="seg-btn" id="prevChartBtn" title="Previous stock (&uarr; / k)">&lsaquo; Prev</button>
+                  <button type="button" class="seg-btn" id="nextChartBtn" title="Next stock (&darr; / j)">Next &rsaquo;</button>
+                </div>
                 <span class="label-mono">Chart TF</span>
                 <div class="segmented segmented-sm" id="chartTfTabs" role="group" aria-label="Chart timeframe">
                   <button type="button" class="seg-btn" data-ctf="1d">1D</button>
@@ -522,7 +526,7 @@
                 <button type="button" class="press btn-sm" id="shotBtn" title="Download PNG chart screenshot">Export PNG</button>
                 <button type="button" class="press btn-sm share-card-btn" id="shareCardBtn" title="Download branded @tradematricx setup card PNG">Share Card</button>
                 <button type="button" class="press btn-sm" id="copyLinkBtn" title="Copy shareable link to this stock &amp; filters">Copy Link</button>
-                <button type="button" class="press btn-sm mobile-close-btn" id="closeMobileChartBtn" aria-label="Close chart panel">Close</button>
+                <button type="button" class="press btn-sm mobile-close-btn" id="closeMobileChartBtn" aria-label="Close chart drawer">Close &times;</button>
               </div>
             </header>
 
@@ -623,6 +627,9 @@
     <p id="termPopoverBody"></p>
   </div>
 
+  <!-- Chart Slide-Over Drawer Backdrop -->
+  <div id="chartDrawerBackdrop" class="chart-drawer-backdrop hidden" aria-hidden="true"></div>
+
   <!-- "How It Works" Drawer -->
   <div id="drawerBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
   <aside id="rulesDrawer" class="rules-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1">
@@ -633,6 +640,6 @@
     <div id="drawerBody" class="drawer-body"></div>
   </aside>
 
-  <script src="app.js?v=20261209d"></script>
+  <script src="app.js?v=20261209e"></script>
 </body>
 </html>
