@@ -1057,3 +1057,96 @@ h2 {
     height: 340px;
   }
 }
+
+/* ---- Additions: sortable headers, sticky symbol column, rule chips/warnings, mobile section nav ---- */
+.data-table th {
+  z-index: 2;
+}
+
+.data-table th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.data-table th.sortable:hover {
+  color: var(--text);
+}
+
+.data-table th.sortable[aria-sort="ascending"],
+.data-table th.sortable[aria-sort="descending"] {
+  color: var(--accent-text);
+}
+
+.sort-ind {
+  display: inline-block;
+  min-width: 1em;
+  margin-left: 4px;
+  font-size: 9px;
+}
+
+.data-table th:first-child,
+.data-table td:first-child {
+  position: sticky;
+  left: 0;
+}
+
+.data-table th:first-child {
+  z-index: 3;
+}
+
+.data-table td:first-child {
+  background-color: var(--panel);
+  z-index: 1;
+}
+
+.data-table tbody tr:hover td:first-child {
+  background-image: linear-gradient(var(--row-hover), var(--row-hover));
+}
+
+.data-table tbody tr.selected td:first-child {
+  background-color: var(--accent-soft);
+}
+
+.data-table td.empty-row {
+  position: static;
+}
+
+.data-table tbody tr:focus-visible,
+.data-table th:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rule-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--down);
+  background: var(--down-soft);
+  color: var(--down);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.muted-dash {
+  color: var(--muted);
+}
+
+.rule-warn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rule-warn strong {
+  color: var(--accent-text);
+}
+
+.mobile-nav {
+  flex: 1 1 100%;
+  overflow-x: auto;
+}
+
+.mobile-nav .seg-btn {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}

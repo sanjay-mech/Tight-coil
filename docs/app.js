@@ -15,6 +15,7 @@
     chartDataCache: new Map(),
     tvChart: null,
     theme: "dark",
+    sort: {},
   };
 
   function esc(val) {
@@ -27,6 +28,21 @@
 
   function safeFilename(sym) {
     return String(sym || "").replace(/[^A-Za-z0-9._-]+/g, "_");
+  }
+
+  // ---- display helpers ----
+  function humanRule(name) {
+    const s = String(name || "").replace(/_/g, " ").trim();
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+  }
+
+  function fmtSignalTime(ts) {
+    const m = String(ts || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (!m) return String(ts || "");
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const day = `${Number(m[3])} ${months[Number(m[2]) - 1]}`;
+    const hhmm = `${m[4]}:${m[5]}`;
+    return hhmm === "00:00" ? day : `${day}, ${hhmm}`;
   }
 
   function readSavedTheme() {
@@ -201,25 +217,85 @@
       .join("");
   }
 
+  function sortRows(tableId, rows, cols) {
+    const s = state.sort[tableId];
+    if (!s || !cols[s.idx] || !cols[s.idx].sort) return rows;
+    const get = cols[s.idx].sort;
+    const dir = s.dir === "desc" ? -1 : 1;
+    const isNil = (v) => v == null || (typeof v === "number" && Number.isNaN(v));
+    return rows.slice().sort((a, b) => {
+      const x = get(a);
+      const y = get(b);
+      if (isNil(x) && isNil(y)) return 0;
+      if (isNil(x)) return 1;
+      if (isNil(y)) return -1;
+      if (typeof x === "string" || typeof y === "string") {
+        return String(x).localeCompare(String(y)) * dir;
+      }
+      return (x - y) * dir;
+    });
+  }
+
+  function wireSort(table, tableId) {
+    table.querySelectorAll("th.sortable").forEach((th) => {
+      const toggle = () => {
+        const idx = Number(th.getAttribute("data-idx"));
+        const cur = state.sort[tableId];
+        if (cur && cur.idx === idx) {
+          if (cur.dir === "asc") state.sort[tableId] = { idx, dir: "desc" };
+          else delete state.sort[tableId]; // third click restores the scanner's default order
+        } else {
+          state.sort[tableId] = { idx, dir: "asc" };
+        }
+        renderTables();
+        const again = document.querySelector(`#${tableId} th[data-idx="${idx}"]`);
+        if (again) again.focus();
+      };
+      th.addEventListener("click", toggle);
+      th.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggle();
+        }
+      });
+    });
+  }
+
   function renderTable(tableId, rows, cols, emptyTitle, emptyHint) {
     const table = document.getElementById(tableId);
-    const thead = `<thead><tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead>`;
+    const s = state.sort[tableId];
+    const thead = `<thead><tr>${cols
+      .map((c, i) => {
+        if (!c.sort) return `<th>${esc(c.label)}</th>`;
+        const active = s && s.idx === i;
+        const aria = active ? (s.dir === "desc" ? "descending" : "ascending") : "none";
+        const arrow = active ? (s.dir === "desc" ? "&#9660;" : "&#9650;") : "";
+        return `<th class="sortable" data-idx="${i}" tabindex="0" aria-sort="${aria}" title="Sort by ${esc(c.label)}">${esc(c.label)}<span class="sort-ind" aria-hidden="true">${arrow}</span></th>`;
+      })
+      .join("")}</tr></thead>`;
     if (!rows.length) {
       table.innerHTML = `${thead}<tbody><tr><td class="empty-row" colspan="${cols.length}"><div class="empty-state-box"><strong>${esc(emptyTitle)}</strong><div>${esc(emptyHint)}</div></div></td></tr></tbody>`;
+      wireSort(table, tableId);
       return;
     }
-    const tbody = rows
+    const tbody = sortRows(tableId, rows, cols)
       .map((r) => {
-        const sel = state.selectedSymbol === r.symbol ? "selected" : "";
+        const sel = state.selectedSymbol === r.symbol;
         const tds = cols.map((c) => `<td>${c.render(r)}</td>`).join("");
-        return `<tr class="${sel}" data-symbol="${esc(r.symbol)}">${tds}</tr>`;
+        return `<tr class="${sel ? "selected" : ""}" data-symbol="${esc(r.symbol)}" tabindex="0"${sel ? ' aria-current="true"' : ""}>${tds}</tr>`;
       })
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
+    wireSort(table, tableId);
 
     table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        selectSymbol(tr.getAttribute("data-symbol"), state.tf);
+      const open = () => selectSymbol(tr.getAttribute("data-symbol"), state.tf);
+      tr.addEventListener("click", open);
+      tr.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
       });
     });
   }
@@ -236,24 +312,38 @@
     document.getElementById("nearMissCount").textContent = String(nearMisses.length);
     renderKpis(breakouts, watchlist, nearMisses, tfData.evaluated ?? 0);
 
+    const n = (k) => (r) => (r[k] == null || r[k] === "" ? null : Number(r[k]));
+    const flag = (k) => (r) => (r[k] ? 1 : 0);
+    const str = (k) => (r) => String(r[k] ?? "");
+    const symCol = { label: "Symbol", render: (r) => `<strong>${esc(r.symbol)}</strong>`, sort: str("symbol") };
+    const univCol = { label: "Univ", render: (r) => univBadge(r.universe), sort: str("universe") };
+    const coilCol = { label: "Coil", render: coilBadge, sort: flag("is_tight_coil") };
+    const statusCol = { label: "Status", render: statusBadge, sort: flag("is_forming") };
+    const closeCol = { label: "Close", render: (r) => Number(r.close).toFixed(2), sort: n("close") };
+    const stopCol = { label: "Stop", render: (r) => Number(r.stop).toFixed(2), sort: n("stop") };
+    const riskCol = { label: "Risk%", render: (r) => `${Number(r.risk_pct).toFixed(2)}%`, sort: n("risk_pct") };
+    const coilWCol = { label: "CoilW%", render: (r) => `${Number(r.coil_width_pct).toFixed(2)}%`, sort: n("coil_width_pct") };
+    const dryCol = { label: "DryVol", render: (r) => (r.coil_dry_vol ? "Yes" : "No"), sort: flag("coil_dry_vol") };
+    const confCol = { label: "Conf", render: (r) => esc(r.confluence), sort: str("confluence") };
+
     renderTable(
       "breakoutTable",
       breakouts,
       [
-        { label: "Symbol", render: (r) => `<strong>${esc(r.symbol)}</strong>` },
-        { label: "Univ", render: (r) => univBadge(r.universe) },
-        { label: "Coil", render: coilBadge },
-        { label: "Status", render: statusBadge },
-        { label: "Close", render: (r) => Number(r.close).toFixed(2) },
-        { label: "Chg%", render: (r) => fmtPct(r.pct_change) },
-        { label: "Breakout", render: (r) => Number(r.breakout_level).toFixed(2) },
-        { label: "Stop", render: (r) => Number(r.stop).toFixed(2) },
-        { label: "Risk%", render: (r) => `${Number(r.risk_pct).toFixed(2)}%` },
-        { label: "CoilW%", render: (r) => `${Number(r.coil_width_pct).toFixed(2)}%` },
-        { label: "DryVol", render: (r) => (r.coil_dry_vol ? "Yes" : "No") },
-        { label: "RVol", render: (r) => (r.rvol_ratio != null ? `${Number(r.rvol_ratio).toFixed(2)}x` : "-") },
-        { label: "Conf", render: (r) => esc(r.confluence) },
-        { label: "Setup", render: (r) => esc(r.setup) },
+        symCol,
+        univCol,
+        coilCol,
+        statusCol,
+        closeCol,
+        { label: "Chg%", render: (r) => fmtPct(r.pct_change), sort: n("pct_change") },
+        { label: "Breakout", render: (r) => Number(r.breakout_level).toFixed(2), sort: n("breakout_level") },
+        stopCol,
+        riskCol,
+        coilWCol,
+        dryCol,
+        { label: "RVol", render: (r) => (r.rvol_ratio != null ? `${Number(r.rvol_ratio).toFixed(2)}x` : "-"), sort: n("rvol_ratio") },
+        confCol,
+        { label: "Setup", render: (r) => esc(r.setup), sort: str("setup") },
       ],
       "No active breakouts match your filters",
       "Switch timeframe (1D / 1H / 15M), clear search, or turn off TIGHT/DryVol toggles."
@@ -263,19 +353,19 @@
       "watchlistTable",
       watchlist,
       [
-        { label: "Symbol", render: (r) => `<strong>${esc(r.symbol)}</strong>` },
-        { label: "Univ", render: (r) => univBadge(r.universe) },
-        { label: "Coil", render: coilBadge },
-        { label: "Ready", render: (r) => `<strong>${esc(r.readiness_score)}/4</strong>` },
-        { label: "Close", render: (r) => Number(r.close).toFixed(2) },
-        { label: "Trigger", render: (r) => Number(r.breakout_level).toFixed(2) },
-        { label: "Dist%", render: (r) => `${Number(r.dist_to_breakout_pct).toFixed(2)}%` },
-        { label: "Stop", render: (r) => Number(r.stop).toFixed(2) },
-        { label: "Risk%", render: (r) => `${Number(r.risk_pct).toFixed(2)}%` },
-        { label: "CoilW%", render: (r) => `${Number(r.coil_width_pct).toFixed(2)}%` },
-        { label: "DryVol", render: (r) => (r.coil_dry_vol ? "Yes" : "No") },
-        { label: "Conf", render: (r) => esc(r.confluence) },
-        { label: "Status", render: statusBadge },
+        symCol,
+        univCol,
+        coilCol,
+        { label: "Ready", render: (r) => `<strong>${esc(r.readiness_score)}/4</strong>`, sort: n("readiness_score") },
+        closeCol,
+        { label: "Trigger", render: (r) => Number(r.breakout_level).toFixed(2), sort: n("breakout_level") },
+        { label: "Dist%", render: (r) => `${Number(r.dist_to_breakout_pct).toFixed(2)}%`, sort: n("dist_to_breakout_pct") },
+        stopCol,
+        riskCol,
+        coilWCol,
+        dryCol,
+        confCol,
+        statusCol,
       ],
       "No coiling setups match your filters",
       "Try viewing All Equities or switching to another timeframe."
@@ -285,12 +375,19 @@
       "nearMissTable",
       nearMisses,
       [
-        { label: "Symbol", render: (r) => `<strong>${esc(r.symbol)}</strong>` },
-        { label: "Univ", render: (r) => univBadge(r.universe) },
-        { label: "Close", render: (r) => Number(r.close).toFixed(2) },
-        { label: "CoilW%", render: (r) => `${Number(r.coil_width_pct).toFixed(2)}%` },
-        { label: "Dist%", render: (r) => `${Number(r.dist_to_breakout_pct).toFixed(2)}%` },
-        { label: "Failed Rules", render: (r) => esc((r.failed_rules || []).join(", ") || "-") },
+        symCol,
+        univCol,
+        closeCol,
+        coilWCol,
+        { label: "Dist%", render: (r) => `${Number(r.dist_to_breakout_pct).toFixed(2)}%`, sort: n("dist_to_breakout_pct") },
+        {
+          label: "Failed Rules",
+          render: (r) => {
+            const f = r.failed_rules || [];
+            return f.length ? f.map((x) => `<span class="rule-chip">${esc(humanRule(x))}</span>`).join(" ") : "-";
+          },
+          sort: (r) => (r.failed_rules || []).length,
+        },
       ],
       "No near misses for this filter",
       "Clear symbol search or relax coil/volume filters to inspect near misses."
@@ -302,18 +399,51 @@
     }
   }
 
+  const SIGNAL_LABELS = { timestamp: "Time", timeframe: "TF", symbol: "Symbol", close: "Close", confirmed: "Status" };
+
+  function dedupeSignals(rows) {
+    const seen = new Map();
+    for (const r of rows) {
+      const key = r.timestamp && r.symbol ? [r.timestamp, r.timeframe, r.symbol].join("|") : JSON.stringify(r);
+      const prev = seen.get(key);
+      if (!prev || (String(r.confirmed) === "True" && String(prev.confirmed) !== "True")) seen.set(key, r);
+    }
+    return Array.from(seen.values()).sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
+  }
+
+  function fmtSignalCell(key, val) {
+    if (key === "timestamp") return esc(fmtSignalTime(val));
+    if (key === "timeframe") return esc(String(val || "").toUpperCase());
+    if (key === "symbol") return `<strong>${esc(val)}</strong>`;
+    if (key === "close") {
+      const num = Number(val);
+      return val === "" || val == null || Number.isNaN(num) ? esc(val) : num.toFixed(2);
+    }
+    if (key === "confirmed") {
+      const v = String(val ?? "").toLowerCase();
+      if (v === "true") return '<span class="tag tag-confirmed">Confirmed</span>';
+      if (v === "false") return '<span class="tag tag-forming">Unconfirmed</span>';
+      return '<span class="muted-dash">&ndash;</span>';
+    }
+    return esc(val);
+  }
+
   function renderSignalsLog() {
-    const rows = (state.summary && state.summary.recent_signals) || [];
-    document.getElementById("signalsCount").textContent = String(rows.length);
+    const raw = (state.summary && state.summary.recent_signals) || [];
+    const rows = dedupeSignals(raw);
+    const countEl = document.getElementById("signalsCount");
+    countEl.textContent = String(rows.length);
+    const removed = raw.length - rows.length;
+    countEl.title = removed > 0 ? `${removed} duplicate rows hidden` : "";
     const table = document.getElementById("signalsTable");
     if (!rows.length) {
       table.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>No historical triggered signals recorded yet</strong><div>Confirmed breakout logs from signals_log.csv appear here automatically.</div></div></td></tr></tbody>';
       return;
     }
     const headers = Object.keys(rows[0]).slice(0, 8);
-    const thead = `<thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>`;
+    const thead = `<thead><tr>${headers.map((h) => `<th>${esc(SIGNAL_LABELS[h] || h)}</th>`).join("")}</tr></thead>`;
     const tbody = rows
-      .map((r) => `<tr>${headers.map((h) => `<td>${esc(r[h])}</td>`).join("")}</tr>`)
+      .map((r) => `<tr>${headers.map((h) => `<td>${fmtSignalCell(h, r[h])}</td>`).join("")}</tr>`)
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
   }
@@ -357,7 +487,10 @@
 
   function renderTablesHighlight() {
     document.querySelectorAll(".data-table tbody tr[data-symbol]").forEach((tr) => {
-      tr.classList.toggle("selected", tr.getAttribute("data-symbol") === state.selectedSymbol);
+      const on = tr.getAttribute("data-symbol") === state.selectedSymbol;
+      tr.classList.toggle("selected", on);
+      if (on) tr.setAttribute("aria-current", "true");
+      else tr.removeAttribute("aria-current");
     });
   }
 
@@ -566,8 +699,22 @@
     }
     listEl.innerHTML = entries
       .map(([name, detail]) => {
-        const isFail = failed.has(name);
-        return `<div class="rule-item ${isFail ? "rule-fail" : "rule-pass"}"><strong>${isFail ? "FAIL" : "PASS"} &middot; ${esc(name)}:</strong> ${esc(detail)}</div>`;
+        const text = String(detail ?? "");
+        const m = text.match(/^\s*(PASS|FAIL)\b\s*/i);
+        const detailSaysFail = !!m && m[1].toUpperCase() === "FAIL";
+        const body = m ? text.slice(m[0].length) : text;
+        // The scanner's detail text and failed_rules can disagree (e.g. volume reads FAIL
+        // but is not in failed_rules). Show that as a warning instead of a false PASS.
+        let cls = "rule-pass";
+        let label = "PASS";
+        if (failed.has(name)) {
+          cls = "rule-fail";
+          label = "FAIL";
+        } else if (detailSaysFail) {
+          cls = "rule-warn";
+          label = "WARN";
+        }
+        return `<div class="rule-item ${cls}"><strong>${label} &middot; ${esc(humanRule(name))}:</strong> ${esc(body)}</div>`;
       })
       .join("");
   }
@@ -623,6 +770,53 @@
     }
   }
 
+  function setNavActive(nav) {
+    document.querySelectorAll("#sidebarNav .nav-link, #mobileNav .seg-btn").forEach((n) => {
+      n.classList.toggle("active", n.getAttribute("data-nav") === nav);
+    });
+  }
+
+  function goTo(nav) {
+    setNavActive(nav);
+    if (nav === "signals") switchView("signals", "signals");
+    else switchView("scanner", nav === "scanner" ? null : nav);
+  }
+
+  // Section navigation for screens where the sidebar is hidden (<= 960px).
+  function buildMobileNav() {
+    const host = document.querySelector(".mobile-filters");
+    if (!host || document.getElementById("mobileNav")) return;
+    const items = [
+      ["scanner", "Scanner"],
+      ["watchlist", "Watchlist"],
+      ["nearmisses", "Near Misses"],
+      ["signals", "Signals"],
+    ];
+    const nav = document.createElement("div");
+    nav.className = "segmented mobile-nav";
+    nav.id = "mobileNav";
+    nav.setAttribute("role", "group");
+    nav.setAttribute("aria-label", "Dashboard sections");
+    nav.innerHTML = items
+      .map(([k, l], i) => `<button type="button" class="seg-btn${i === 0 ? " active" : ""}" data-nav="${k}">${l}</button>`)
+      .join("");
+    host.insertBefore(nav, host.firstChild);
+  }
+
+  function enhanceTabs() {
+    const panels = { scanner: "scannerView", signals: "signalsView" };
+    document.querySelectorAll("#viewTabs .view-tab").forEach((b) => {
+      const v = b.getAttribute("data-view");
+      const panel = document.getElementById(panels[v]);
+      b.id = `tab-${v}`;
+      b.setAttribute("aria-controls", panels[v]);
+      if (panel) {
+        panel.setAttribute("role", "tabpanel");
+        panel.setAttribute("aria-labelledby", b.id);
+      }
+    });
+  }
+
   function wireControls() {
     const themeBtn = document.getElementById("themeToggle");
     if (themeBtn) {
@@ -676,23 +870,14 @@
     document.querySelectorAll("#viewTabs .view-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         const v = btn.getAttribute("data-view");
-        document.querySelectorAll("#sidebarNav .nav-link").forEach((n) => {
-          n.classList.toggle("active", n.getAttribute("data-nav") === v);
-        });
+        setNavActive(v);
         switchView(v);
       });
     });
 
-    document.querySelectorAll("#sidebarNav .nav-link").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nav = btn.getAttribute("data-nav");
-        document.querySelectorAll("#sidebarNav .nav-link").forEach((n) => n.classList.toggle("active", n === btn));
-        if (nav === "signals") {
-          switchView("signals", "signals");
-        } else {
-          switchView("scanner", nav === "scanner" ? null : nav);
-        }
-      });
+    buildMobileNav();
+    document.querySelectorAll("#sidebarNav .nav-link, #mobileNav .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => goTo(btn.getAttribute("data-nav")));
     });
 
     document.querySelectorAll("#chartTfTabs .seg-btn").forEach((btn) => {
@@ -735,6 +920,7 @@
   async function init() {
     applyTheme(readSavedTheme(), false);
     wireControls();
+    enhanceTabs();
     try {
       const resp = await fetch("data/summary.json", { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
