@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NSE Tight-Coil Breakout Screener</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">TC</div>
+        <div>
+          <h1>NSE Tight-Coil Breakout Screener</h1>
+          <p class="subtitle">F&amp;O + Young IPOs (&lt; 1 Year) &middot; Momentum &amp; Volatility Contraction</p>
+        </div>
+      </div>
+      <div class="status-pills" id="statusPills">
+        <span class="pill pill-muted">Loading...</span>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <div class="control-group" role="group" aria-label="Timeframe">
+        <span class="control-label">TF</span>
+        <div class="segmented" id="tfTabs">
+          <button type="button" class="seg-btn active" data-tf="1d">1D</button>
+          <button type="button" class="seg-btn" data-tf="1h">1H</button>
+          <button type="button" class="seg-btn" data-tf="15m">15M</button>
+        </div>
+      </div>
+
+      <div class="control-group" role="group" aria-label="Universe">
+        <span class="control-label">Universe</span>
+        <div class="segmented" id="univTabs">
+          <button type="button" class="seg-btn active" data-univ="ALL">All</button>
+          <button type="button" class="seg-btn" data-univ="F&O">F&amp;O</button>
+          <button type="button" class="seg-btn" data-univ="YoungIPO">Young IPOs</button>
+        </div>
+      </div>
+
+      <label class="toggle-chip">
+        <input type="checkbox" id="tightOnlyToggle" />
+        <span>TIGHT Coil Only</span>
+      </label>
+
+      <label class="toggle-chip">
+        <input type="checkbox" id="dryVolOnlyToggle" />
+        <span>DryVol Only</span>
+      </label>
+
+      <div class="search-wrap">
+        <input type="search" id="searchInput" placeholder="Search symbol (e.g. TRENT, M&amp;M)..." autocomplete="off" />
+      </div>
+    </section>
+
+    <section class="kpi-grid" id="kpiGrid"></section>
+
+    <main class="workspace">
+      <section class="tables-pane">
+        <div class="view-tabs" id="viewTabs">
+          <button type="button" class="view-tab active" data-view="scanner">Scanner Tables</button>
+          <button type="button" class="view-tab" data-view="signals">Triggered Signals Log</button>
+        </div>
+
+        <div id="scannerView">
+          <div class="card">
+            <div class="card-head">
+              <h2>Breakouts <span class="count-badge" id="breakoutCount">0</span></h2>
+              <span class="hint">Click any row to inspect interactive chart &rarr;</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="breakoutTable"></table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Coiling Watchlist &mdash; Ready to Break Out <span class="count-badge" id="watchlistCount">0</span></h2>
+              <span class="hint">Sorted by TIGHT coil, Ready score &amp; closest distance</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="watchlistTable"></table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Near Misses <span class="count-badge" id="nearMissCount">0</span></h2>
+              <span class="hint">Closest failing setups</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="nearMissTable"></table>
+            </div>
+          </div>
+        </div>
+
+        <div id="signalsView" class="hidden">
+          <div class="card">
+            <div class="card-head">
+              <h2>Recent Triggered Signals <span class="count-badge" id="signalsCount">0</span></h2>
+              <span class="hint">From signals_log.csv</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="signalsTable"></table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector-pane">
+        <div class="card inspector-card">
+          <div class="inspector-head">
+            <div>
+              <h2 id="chartTitle">Select a stock</h2>
+              <p class="subtitle" id="chartSubtitle">Click any row from the tables to view TradingView chart &amp; rule checklist</p>
+            </div>
+            <div class="inspector-actions">
+              <div class="segmented segmented-sm" id="chartTfTabs">
+                <button type="button" class="seg-btn" data-ctf="1d">1D</button>
+                <button type="button" class="seg-btn" data-ctf="1h">1H</button>
+                <button type="button" class="seg-btn" data-ctf="15m">15M</button>
+              </div>
+              <button type="button" class="btn-outline" id="shotBtn" title="Download PNG chart screenshot">PNG</button>
+            </div>
+          </div>
+
+          <div class="overlay-toggles">
+            <label><input type="checkbox" id="showEmas" checked /> EMAs (9/21/50/200)</label>
+            <label><input type="checkbox" id="showLevels" checked /> Trigger / Stop</label>
+            <label><input type="checkbox" id="showCoil" checked /> Coil / Wedge</label>
+            <label><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
+          </div>
+
+          <div id="tvChart" class="chart-canvas"></div>
+
+          <div id="chartMetrics" class="metrics-strip"></div>
+          <div id="ruleChecklist" class="checklist"></div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <span>Auto-updated via GitHub Actions on NSE market hours (Mon&ndash;Fri IST) &middot; Educational screener only, not financial advice.</span>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

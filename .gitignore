@@ -1,0 +1,23 @@
+# Caches and logs
+cache/
+logs/
+signals_log.csv
+fno_symbols.txt
+all_nse_symbols.txt
+young_ipo_symbols.txt
+
+# Secrets and environment files
+.env
+.env.*
+*.pem
+*.key
+
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
+*.spec
+.venv/
+venv/
