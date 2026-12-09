@@ -41,9 +41,12 @@ from screener import (
     CONFIG,
     DEFAULT_SYMBOLS,
     RuleEval,
+    append_signals_log,
+    bar_close_dt,
     compute_indicators,
     is_market_open,
     run_scan_once,
+    send_telegram_alert,
 )
 
 log = logging.getLogger("export_site")
@@ -237,19 +240,164 @@ def _chart_time(ts: pd.Timestamp, timeframe: str) -> Any:
     return int(local.to_pydatetime().replace(tzinfo=dt.timezone.utc).timestamp())
 
 
+def build_rules_metadata(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Build exact rule & glossary documentation directly from scanner ``CONFIG``."""
+    tfs = cfg["timeframes"]
+    tf15, tf1h, tf1d = tfs["15m"], tfs["1h"], tfs["1d"]
+    bonus = cfg["bonus"]
+    wedge = cfg["wedge"]
+    contr_max = float(cfg["contraction_ratio_max"])
+    base_bars = int(cfg["contraction_baseline_bars"])
+    strong_min = float(cfg["strong_close_min"])
+    fresh_n = int(cfg.get("fresh_breakout_lookback", 5))
+    vol_mult = float(cfg["volume_mult_min"])
+    vol_bars = int(cfg["volume_avg_bars"])
+    coil_min = int(cfg.get("coil_min_bars", 3))
+    watch_dist = float(cfg.get("watchlist_max_dist_pct", 2.0))
+    hug_pct = float(bonus["ema_hug_pct"])
+    hug_frac = int(round(float(bonus["ema_hug_min_fraction"]) * 100))
+
+    rules_list = [
+        {
+            "id": "trend",
+            "label": "Trend alignment",
+            "threshold": "1D: Close > EMA50 > EMA200 | 1H/15M: EMA9 > EMA21 > EMA50 > EMA200",
+            "explanation": "Confirms an established uptrend before looking for breakouts.",
+            "required_on": ["1d", "1h", "15m"],
+            "counts_toward_ready": False,
+        },
+        {
+            "id": "emas_rising",
+            "label": "Rising EMAs",
+            "threshold": f"EMA21 & EMA50 higher vs {tf1d['ema_rising_lookback']}b (1D) / {tf1h['ema_rising_lookback']}b (1H) / {tf15['ema_rising_lookback']}b (15M)",
+            "explanation": "Medium- and fast-trend averages must be sloping upward.",
+            "required_on": ["1d", "1h", "15m"],
+            "counts_toward_ready": False,
+        },
+        {
+            "id": "breakout",
+            "label": "Price breakout",
+            "threshold": (
+                f"Close > prior {tf1d['breakout_lookback']}b high (1D) / "
+                f"{tf1h['breakout_lookback']}b (1H) / {tf15['breakout_lookback']}b (15M), or descending wedge ({wedge['min_age']}-{wedge['max_age']}b)"
+            ),
+            "explanation": "Triggers when price closes decisively above horizontal resistance or a converging wedge upper trendline.",
+            "required_on": ["1d", "1h", "15m"],
+            "counts_toward_ready": False,
+        },
+        {
+            "id": "fresh_breakout",
+            "label": "Fresh breakout",
+            "threshold": f"No prior breakout in last {fresh_n} bars",
+            "explanation": "Filters out late, already-extended continuation bars.",
+            "required_on": ["1d", "1h", "15m"],
+            "counts_toward_ready": False,
+        },
+        {
+            "id": "not_extended",
+            "label": "Not extended above EMA21",
+            "threshold": f"1D <= {tf1d['max_ext_ema21_pct']:.1f}% | 1H <= {tf1h['max_ext_ema21_pct']:.1f}% | 15M <= {tf15['max_ext_ema21_pct']:.1f}%",
+            "explanation": "Prevents chasing stocks stretched far above their 21-period EMA.",
+            "required_on": ["1d", "1h", "15m"],
+            "counts_toward_ready": False,
+        },
+        {
+            "id": "strong_close",
+            "label": "Strong candle close",
+            "threshold": f"(Close - Low) / (High - Low) >= {strong_min:.2f}",
+            "explanation": "Breakout bar must close in the top 30% of its intraday/bar range.",
+            "required_on": ["1d", "1h", "15m"],
+            "counts_toward_ready": False,
+        },
+        {
+            "id": "coil_range",
+            "label": "Tight coil range",
+            "threshold": (
+                f"{coil_min}-{tf1d['coil_bars']}b <= {tf1d['coil_max_range_pct']:.1f}% (1D, bonus) | "
+                f"{coil_min}-{tf1h['coil_bars']}b <= {tf1h['coil_max_range_pct']:.1f}% (1H) | "
+                f"{coil_min}-{tf15['coil_bars']}b <= {tf15['coil_max_range_pct']:.1f}% (15M)"
+            ),
+            "explanation": "Price pauses inside a narrow consolidation box before expanding.",
+            "required_on": ["1h", "15m"],
+            "counts_toward_ready": True,
+            "ready_criterion": f"Counts toward Ready when CoilW% <= 80% of timeframe max",
+        },
+        {
+            "id": "coil_contraction",
+            "label": "Volatility contraction",
+            "threshold": f"Avg coil bar range < {contr_max:.2f}x prior {base_bars}b baseline",
+            "explanation": "Bars inside the coil must compress compared with prior volatility (required on 1H/15M, bonus on 1D).",
+            "required_on": ["1h", "15m"],
+            "counts_toward_ready": True,
+            "ready_criterion": "Counts toward Ready when contraction ratio <= 0.85",
+        },
+        {
+            "id": "volume",
+            "label": "Breakout volume surge (Optional)",
+            "threshold": f"RVol (forming) or VolX (closed) > {vol_mult:.1f}x {vol_bars}b avg",
+            "explanation": "Optional volume confirmation on the breakout candle (WARN if low unless --volume mode is enabled). Does not count toward Ready n/4.",
+            "required_on": [],
+            "counts_toward_ready": False,
+        },
+    ]
+
+    terms = {
+        "TIGHT": "Both Tight Coil Range and Volatility Contraction pass on that timeframe.",
+        "WIDE": "One or both coil rules did not pass (lower-quality expansion on 1D where coils are optional).",
+        "DryVol": f"Average volume inside the coil is below the preceding {base_bars}-bar baseline volume (quiet supply absorption). Counts 1 point toward Ready.",
+        "RVol": f"Time-of-day Relative Volume comparing cumulative 15m volume against the same time across the last {vol_bars} sessions.",
+        "Ready": (
+            f"Pre-breakout tightness score (0-4): "
+            f"(1) Contraction <= 0.85, "
+            f"(2) CoilW% <= 80% of max, "
+            f"(3) DryVol (coil avg vol < {base_bars}b baseline), "
+            f"(4) >= {hug_frac}% of coil closes within {hug_pct:.1f}% of EMA9. "
+            f"Note: Breakout-bar volume is excluded."
+        ),
+        "Dist%": f"Percent below breakout trigger: (Trigger - Close) / Close * 100 (Watchlist max {watch_dist:.1f}%).",
+        "CoilW%": "Consolidation box height as percent of close: (Coil High - Coil Low) / Close * 100.",
+        "Conf": "Multi-timeframe confluence: other timeframes (1D / 1H / 15M) where the symbol is also breaking out or coiling.",
+        "Risk%": "Stop distance from entry/trigger to coil low: (Entry - Stop) / Entry * 100.",
+    }
+    return {"rules": rules_list, "terms": terms}
+
+
+def _breakout_status(ev: RuleEval, now_dt: dt.datetime, cfg: Dict[str, Any]) -> Tuple[str, str]:
+    """Compute machine + human breakout status ('forming', 'triggered_today', 'triggered_Xh_ago')."""
+    if ev.is_forming:
+        return "forming", "Forming"
+    close_dt = bar_close_dt(ev.timestamp, ev.timeframe, cfg)
+    now_ist_dt = now_dt.astimezone(IST) if now_dt.tzinfo else now_dt.replace(tzinfo=IST)
+    elapsed_h = max(0, int((now_ist_dt - close_dt).total_seconds() // 3600))
+    if ev.timeframe == "1d" and close_dt.date() == now_ist_dt.date():
+        return "triggered_today", "Triggered today"
+    if elapsed_h < 1 and close_dt.date() == now_ist_dt.date():
+        return "triggered_today", "Triggered today"
+    hrs = max(1, elapsed_h)
+    return f"triggered_{hrs}h_ago", f"Triggered {hrs}h ago"
+
+
 def eval_to_dict(
     ev: RuleEval,
     universe_tag: str,
     confluence_map: Dict[str, str],
+    now_dt: Optional[dt.datetime] = None,
+    cfg: Dict[str, Any] = CONFIG,
 ) -> Dict[str, Any]:
     """Serialize a RuleEval instance cleanly into JSON-friendly fields."""
-    status = "Forming" if ev.is_forming else "Confirmed"
+    cur_dt = now_dt or now_ist()
+    if ev.passed_required:
+        status, status_label = _breakout_status(ev, cur_dt, cfg)
+    else:
+        status = "forming" if ev.is_forming else "confirmed"
+        status_label = "Forming" if ev.is_forming else "Confirmed"
     return {
         "symbol": ev.symbol,
         "universe": universe_tag,
         "timeframe": ev.timeframe,
         "timestamp": str(ev.timestamp),
         "status": status,
+        "status_label": status_label,
         "is_forming": bool(ev.is_forming),
         "confirmed": ev.confirmed,
         "setup": ev.setup_type or "HORIZONTAL",
@@ -442,6 +590,17 @@ def run_export(
             batch_size=40,
         )
 
+    prev_summary_keys: Set[Tuple[str, str, str]] = set()
+    summary_path = output_dir / "summary.json"
+    if summary_path.exists():
+        try:
+            old_sum = json.loads(summary_path.read_text(encoding="utf-8"))
+            for prev_tf, tf_obj in (old_sum.get("results") or {}).items():
+                for row in tf_obj.get("breakouts") or []:
+                    prev_summary_keys.add((str(prev_tf), str(row.get("symbol", "")), str(row.get("timestamp", ""))))
+        except Exception:
+            prev_summary_keys = set()
+
     tf_list = [tf for tf in timeframes if tf in ("1d", "1h", "15m")] or list(DEFAULT_TIMEFRAMES)
     scan_stats: Dict[str, Any] = {}
     t0 = time.monotonic()
@@ -459,6 +618,7 @@ def run_export(
 
     now = now_ist()
     generated_at = now.strftime("%Y-%m-%d %H:%M IST")
+    generated_at_utc = now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     generated_iso = now.isoformat()
     is_holiday = bool(
         now.weekday() < 5
@@ -474,16 +634,24 @@ def run_export(
     tf_summary: Dict[str, Any] = {}
     chart_targets: Set[str] = set()
     eval_lookup: Dict[str, Dict[str, RuleEval]] = {}
+    all_evals_flat: List[RuleEval] = []
+    new_breakouts_for_alert: List[RuleEval] = []
+    evaluated_symbols_set: Set[str] = set()
 
     for tf in tf_list:
         evals = results_by_tf.get(tf, [])
+        all_evals_flat.extend(evals)
         for ev in evals:
             eval_lookup.setdefault(ev.symbol, {})[tf] = ev
+            evaluated_symbols_set.add(ev.symbol)
 
         breakouts = [e for e in evals if e.passed_required]
         breakouts.sort(
             key=lambda e: (not e.is_tight_coil, -e.quality_score, -e.pct_change, e.symbol)
         )
+        for bk in breakouts:
+            if (tf, bk.symbol, str(bk.timestamp)) not in prev_summary_keys:
+                new_breakouts_for_alert.append(bk)
 
         watchlist = [e for e in evals if not e.passed_required and e.is_coiling_watchlist]
         watchlist.sort(
@@ -501,9 +669,9 @@ def run_export(
         near_misses = near_misses[:near_miss_limit]
 
         cmap = confluence_by_tf[tf]
-        b_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap) for e in breakouts]
-        w_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap) for e in watchlist]
-        n_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap) for e in near_misses]
+        b_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg) for e in breakouts]
+        w_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg) for e in watchlist]
+        n_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg) for e in near_misses]
 
         for row in b_rows + w_rows + n_rows:
             chart_targets.add(row["symbol"])
@@ -518,6 +686,27 @@ def run_export(
             "watchlist": w_rows,
             "near_misses": n_rows,
         }
+
+    # Append new signals & reconcile forming statuses cleanly in signals_log.csv
+    signals_csv = root / str(cfg.get("signals_log_csv", "signals_log.csv"))
+    existing_log_keys: Set[Tuple[str, str, str]] = set()
+    append_signals_log(
+        signals_csv,
+        evals=all_evals_flat,
+        recorded_keys=existing_log_keys,
+        scan_ts=now,
+        cfg=cfg,
+        all_evals=all_evals_flat,
+    )
+
+    if prev_summary_keys and new_breakouts_for_alert:
+        alert_lines = ["Tight-Coil NSE New Breakout(s):"]
+        for bk in new_breakouts_for_alert[:15]:
+            alert_lines.append(
+                f"• {bk.symbol} [{bk.timeframe}] Close={bk.close:.2f} | "
+                f"Breakout={bk.breakout_level:.2f} | Stop={bk.coil_low:.2f} | Risk={bk.risk_pct:.2f}%"
+            )
+        send_telegram_alert("\n".join(alert_lines))
 
     # Prune old chart JSONs so repo stays small over repeated daily CI commits
     wanted_files = {f"{_safe_filename(sym)}.json" for sym in chart_targets}
@@ -559,10 +748,19 @@ def run_export(
         chart_path.write_text(json.dumps(chart_payload, separators=(",", ":")), encoding="utf-8")
         exported_charts += 1
 
-    signals_tail = _read_recent_signals(root / str(cfg.get("signals_log_csv", "signals_log.csv")))
+    signals_tail = _read_recent_signals(signals_csv)
+    skipped_sym_set: Set[str] = set(no_data_symbols)
+    for err_key in invalid_symbols:
+        skipped_sym_set.add(err_key.split(":", 1)[0])
+    for syms_list in skipped_short.values():
+        for s in syms_list:
+            if s not in evaluated_symbols_set:
+                skipped_sym_set.add(s)
+    skipped_symbols = sorted(skipped_sym_set - evaluated_symbols_set)
 
     summary_payload: Dict[str, Any] = {
         "generated_at_ist": generated_at,
+        "generated_at_utc": generated_at_utc,
         "generated_iso": generated_iso,
         "market_open": bool(is_market_open(now, cfg)),
         "is_holiday": is_holiday,
@@ -570,14 +768,16 @@ def run_export(
         "timeframes": tf_list,
         "universe_counts": universe_counts,
         "scanned_symbols": len(symbols),
+        "evaluated_count": len(evaluated_symbols_set),
+        "skipped_count": len(skipped_symbols),
+        "skipped_symbols": skipped_symbols,
         "chart_symbols": exported_charts,
-        "skipped_count": len(no_data_symbols) + sum(len(v) for v in skipped_short.values()),
         "error_count": len(invalid_symbols) + int(scan_stats.get("fetch_errors", 0)),
         "scan_elapsed_s": round(elapsed_s, 2),
+        "rules": build_rules_metadata(cfg),
         "results": tf_summary,
         "recent_signals": signals_tail,
     }
-    summary_path = output_dir / "summary.json"
     summary_path.write_text(json.dumps(summary_payload, indent=2), encoding="utf-8")
 
     log.info(

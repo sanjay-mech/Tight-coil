@@ -1505,3 +1505,97 @@ def test_export_site_generates_summary_and_charts(
     assert tf_1d["pivots"] is not None
     assert tf_1d["coil_box"] is not None
     assert tf_1d["eval"]["passed_required"] is True
+
+
+def test_phase1_volume_consistency_signals_dedup_and_summary_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import csv
+    import export_site
+
+    # 1. Volume rule consistency: optional volume failure uses WARN (optional), never FAIL unless require_volume=True
+    df_bk = _make_coiled_breakout_df(n_trend=230, coil_bars=12)
+    df_bk.iloc[-1, df_bk.columns.get_loc("volume")] = float(df_bk["volume"].iloc[-20:-1].mean() * 0.5)
+    ev_opt = evaluate_latest_bar(df_bk, "VOLOPT", "15m", CONFIG, require_volume=False)
+    assert ev_opt is not None
+    assert ev_opt.passed_required is True
+    assert "volume" not in ev_opt.failed_rules
+    assert ev_opt.rule_details["volume"].startswith("WARN (optional)")
+
+    ev_req = evaluate_latest_bar(df_bk, "VOLREQ", "15m", CONFIG, require_volume=True)
+    assert ev_req is not None
+    assert ev_req.passed_required is False
+    assert "volume" in ev_req.failed_rules
+    assert ev_req.rule_details["volume"].startswith("FAIL")
+
+    # 2. signals_log.csv deduplicates existing duplicate rows on load + prevents re-appending
+    log_csv = tmp_path / "signals_log.csv"
+    log_csv.write_text(
+        "timestamp,timeframe,symbol,close,confirmed\n"
+        "2026-12-03 00:00:00+0530,1d,SONACOMS,966.55,True\n"
+        "2026-12-03 00:00:00+0530,1d,SONACOMS,967.45,False\n"
+        "2026-12-04 15:00:00+0530,15m,BSE,4126.90,\n",
+        encoding="utf-8",
+    )
+    append_signals_log(log_csv, evals=[], cfg=CONFIG)
+    deduped = list(csv.DictReader(log_csv.open(encoding="utf-8")))
+    assert len(deduped) == 2
+    assert deduped[0]["symbol"] == "SONACOMS" and deduped[0]["confirmed"] == "True"
+    assert deduped[1]["symbol"] == "BSE" and deduped[1]["confirmed"] == "True"
+
+    # 3. summary.json metadata: rules, evaluated_count, skipped_symbols, generated_at_utc, breakout status
+    class _StubProvider2:
+        def reset_scan_stats(self):
+            pass
+
+        def get_scan_stats(self):
+            return {"rest_calls": 0, "throttle_events": 0}
+
+        def prepare(self, symbols, refresh_cache=False):
+            return list(symbols), []
+
+        def fetch_ohlcv(self, symbol, timeframe, lookback_days=300, refresh_cache=False, asof=None):
+            if timeframe == "15m" and symbol == "VOLOPT":
+                return df_bk.copy()
+            return pd.DataFrame()
+
+    now_closed = df_bk.index[-1].to_pydatetime() + dt.timedelta(minutes=20)
+    monkeypatch.setattr(export_site, "now_ist", lambda: now_closed)
+    sent_alerts: List[str] = []
+    monkeypatch.setattr(export_site, "send_telegram_alert", lambda txt: sent_alerts.append(txt) or True)
+    summary = export_site.run_export(
+        output_dir=tmp_path / "site_data",
+        base_dir=tmp_path,
+        timeframes=("15m",),
+        explicit_symbols=("VOLOPT", "MISSINGCO"),
+        provider=_StubProvider2(),
+        bars_to_show=60,
+    )
+    assert summary["evaluated_count"] == 1
+    assert summary["skipped_count"] == 1
+    assert summary["skipped_symbols"] == ["MISSINGCO"]
+    assert summary["generated_at_utc"].endswith("Z")
+    assert "rules" in summary and len(summary["rules"]["rules"]) == 9
+    assert "Ready" in summary["rules"]["terms"]
+    bk_row = summary["results"]["15m"]["breakouts"][0]
+    assert bk_row["status"] == "triggered_today"
+    assert not sent_alerts  # first export creates baseline summary without spamming
+
+    # Second run with a newly appearing breakout sends Telegram alert cleanly
+    class _StubProvider3(_StubProvider2):
+        def fetch_ohlcv(self, symbol, timeframe, lookback_days=300, refresh_cache=False, asof=None):
+            if timeframe == "15m" and symbol in ("VOLOPT", "NEWBK"):
+                return df_bk.copy()
+            return pd.DataFrame()
+
+    summary2 = export_site.run_export(
+        output_dir=tmp_path / "site_data",
+        base_dir=tmp_path,
+        timeframes=("15m",),
+        explicit_symbols=("VOLOPT", "NEWBK"),
+        provider=_StubProvider3(),
+        bars_to_show=60,
+    )
+    assert len(sent_alerts) == 1
+    assert "NEWBK" in sent_alerts[0] and "Risk=" in sent_alerts[0]
+    assert summary2["evaluated_count"] == 2

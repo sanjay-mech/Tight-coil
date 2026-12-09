@@ -287,15 +287,12 @@ def is_market_open(now: Optional[dt.datetime] = None, cfg: Dict[str, Any] = CONF
     return open_min <= cur_min <= close_min
 
 
-def is_bar_closed_at(
+def bar_close_dt(
     bar_ts: pd.Timestamp,
     timeframe: str,
-    now: Optional[dt.datetime] = None,
     cfg: Dict[str, Any] = CONFIG,
-) -> bool:
-    """Return True if ``bar_ts`` has completed closing as of ``now`` (IST)."""
-    cur = now or now_ist()
-    cur = cur.replace(tzinfo=IST) if cur.tzinfo is None else cur.astimezone(IST)
+) -> dt.datetime:
+    """Return the IST datetime at which ``bar_ts`` completes closing."""
     last_dt = (
         bar_ts.to_pydatetime().replace(tzinfo=IST)
         if bar_ts.tzinfo is None
@@ -305,18 +302,26 @@ def is_bar_closed_at(
     close_time = dt.time(mh["close_hour"], mh["close_minute"])
 
     if timeframe == "15m":
-        bar_end = last_dt + dt.timedelta(minutes=15)
-    elif timeframe == "1h":
+        return last_dt + dt.timedelta(minutes=15)
+    if timeframe == "1h":
         if last_dt.hour == 15 and last_dt.minute == 15:
-            bar_end = dt.datetime.combine(last_dt.date(), close_time, tzinfo=IST)
-        else:
-            bar_end = last_dt + dt.timedelta(hours=1)
-    elif timeframe == "1d":
-        bar_end = dt.datetime.combine(last_dt.date(), close_time, tzinfo=IST)
-    else:
-        raise ValueError(f"Unsupported timeframe: {timeframe}")
+            return dt.datetime.combine(last_dt.date(), close_time, tzinfo=IST)
+        return last_dt + dt.timedelta(hours=1)
+    if timeframe == "1d":
+        return dt.datetime.combine(last_dt.date(), close_time, tzinfo=IST)
+    raise ValueError(f"Unsupported timeframe: {timeframe}")
 
-    return cur >= bar_end
+
+def is_bar_closed_at(
+    bar_ts: pd.Timestamp,
+    timeframe: str,
+    now: Optional[dt.datetime] = None,
+    cfg: Dict[str, Any] = CONFIG,
+) -> bool:
+    """Return True if ``bar_ts`` has completed closing as of ``now`` (IST)."""
+    cur = now or now_ist()
+    cur = cur.replace(tzinfo=IST) if cur.tzinfo is None else cur.astimezone(IST)
+    return cur >= bar_close_dt(bar_ts, timeframe, cfg)
 
 
 def drop_open_bar(
@@ -744,6 +749,11 @@ def evaluate_bar_at(
         checks.append(("volume", vol_ok, vol_detail))
 
     failed = [name for name, ok, _ in checks if not ok]
+    # Note: breakout `volume` is optional unless --volume / require_volume=True is set,
+    # and does NOT count toward `readiness_score` (Ready n/4 tracks only the 4 pre-breakout
+    # coil tightness checks below). Format optional non-passing volume as WARN rather than FAIL
+    # so rule_details stays consistent with failed_rules.
+    vol_status = "PASS" if vol_ok else ("FAIL" if require_volume else "WARN (optional)")
     all_details = {
         "trend": f"{'PASS' if trend_ok else 'FAIL'} ({trend_detail})",
         "emas_rising": f"{'PASS' if emas_rising_ok else 'FAIL'} ({rising_detail})",
@@ -753,7 +763,7 @@ def evaluate_bar_at(
         "strong_close": f"{'PASS' if strong_ok else 'FAIL'} ({strong_detail})",
         "coil_range": f"{'PASS' if coil_range_ok else 'FAIL'} ({coil_range_detail})",
         "coil_contraction": f"{'PASS' if coil_contract_ok else 'FAIL'} ({contract_detail})",
-        "volume": f"{'PASS' if vol_ok else 'FAIL'} ({vol_detail})",
+        "volume": f"{vol_status} ({vol_detail})",
     }
 
     dist_to_breakout_pct = (breakout_level - close) / close * 100.0 if close > 0 else 0.0
@@ -767,7 +777,8 @@ def evaluate_bar_at(
     entry_ref = close if breakout_ok else breakout_level
     risk_pct = (entry_ref - coil_low) / entry_ref * 100.0 if (entry_ref > 0 and coil_low > 0) else 0.0
 
-    # Structural tightness readiness (0-4): quiet coil absorption + tight contraction + compact box + EMA9 hug
+    # Structural tightness readiness (0-4): quiet coil absorption + tight contraction + compact box + EMA9 hug.
+    # Breakout volume is intentionally excluded from Ready n/4 (checked via vol_ratio/rvol_ratio separately).
     readiness_score = (
         int(contraction_ratio <= 0.85)
         + int(coil_width_pct <= max_coil_pct * 0.80)
@@ -861,7 +872,7 @@ def send_telegram_alert(text: str) -> bool:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
-        logger.warning("Telegram alert skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set")
+        logger.debug("Telegram alert skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set")
         return False
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     try:
@@ -885,28 +896,57 @@ def append_signals_log(
     transitions: Dict[str, List[Dict[str, str]]] = {"confirmed": [], "faded": []}
     existing_rows: List[Dict[str, str]] = []
     existing_keys: Set[Tuple[str, str, str]] = set(recorded_keys or set())
+    changed = False
+
+    def _norm_conf(raw_val: Optional[str]) -> str:
+        s = str(raw_val or "").strip()
+        if not s:
+            return "True"
+        if s.lower() == "true":
+            return "True"
+        if s.lower() == "false":
+            return "False"
+        if s.lower() == "faded":
+            return "faded"
+        return s
+
+    _conf_rank = {"True": 3, "False": 2, "faded": 1}
 
     if csv_path.exists():
         try:
+            deduped: Dict[Tuple[str, str, str], Dict[str, str]] = {}
+            raw_count = 0
             with csv_path.open("r", encoding="utf-8", newline="") as fh:
                 reader = csv.DictReader(fh)
                 for r in reader:
+                    raw_count += 1
+                    conf_norm = _norm_conf(r.get("confirmed"))
+                    if r.get("confirmed") is None or str(r.get("confirmed", "")).strip() != conf_norm:
+                        changed = True
                     row_d = {
-                        "timestamp": r.get("timestamp", ""),
-                        "timeframe": r.get("timeframe", ""),
-                        "symbol": r.get("symbol", ""),
-                        "close": r.get("close", ""),
-                        "confirmed": r.get("confirmed", "True"),
+                        "timestamp": str(r.get("timestamp", "")).strip(),
+                        "timeframe": str(r.get("timeframe", "")).strip(),
+                        "symbol": str(r.get("symbol", "")).strip(),
+                        "close": str(r.get("close", "")).strip(),
+                        "confirmed": conf_norm,
                     }
-                    existing_rows.append(row_d)
                     key = (row_d["timestamp"], row_d["timeframe"], row_d["symbol"])
+                    prev = deduped.get(key)
+                    if prev is None:
+                        deduped[key] = row_d
+                    else:
+                        changed = True
+                        if _conf_rank.get(conf_norm, 0) >= _conf_rank.get(prev.get("confirmed", ""), 0):
+                            deduped[key] = row_d
                     existing_keys.add(key)
                     if recorded_keys is not None:
                         recorded_keys.add(key)
+            existing_rows = list(deduped.values())
+            if len(existing_rows) < raw_count:
+                changed = True
         except Exception:
             existing_rows = []
 
-    changed = False
     if scan_ts is not None or all_evals is not None:
         eval_pool = list(all_evals if all_evals is not None else evals)
         by_tf_sym: Dict[Tuple[str, str], RuleEval] = {(e.timeframe, e.symbol): e for e in eval_pool}

@@ -101,7 +101,14 @@ You can publish a free, auto-updated web dashboard with interactive **TradingVie
    - **Source**: `Deploy from a branch`
    - **Branch**: `main`, folder: `/docs` → click **Save**
 4. **Enable Workflow Write Access**: Go to **Settings → Actions → General → Workflow permissions**, select **Read and write permissions**, and save.
-5. **Trigger & Automate**: Go to **Actions → Update Tight-Coil Screener Site → Run workflow** once immediately. Afterwards it runs automatically on weekday NSE market hours (`09:30, 11:30, 13:30, 15:30, 16:00 IST`) and updates `https://<your-username>.github.io/<repo-name>/`.
+5. **Optional Telegram Breakout Alerts in GitHub Actions**:
+   - Create a bot via `@BotFather` on Telegram and get your `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+   - In your GitHub repo go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+     - `TELEGRAM_BOT_TOKEN`
+     - `TELEGRAM_CHAT_ID`
+   - Never commit tokens in code or files. When both secrets are set, `export_site.py` sends a Telegram summary (symbol, timeframe, close, breakout level, stop, risk%) whenever NEW breakouts appear vs the previous run; when unset, alerts are skipped silently.
+6. **Trigger & Automate**: Go to **Actions → Update Tight-Coil Screener Site → Run workflow** once immediately. Afterwards it runs automatically on weekday NSE market hours (`09:30, 11:30, 13:30, 15:30, 16:00 IST`) and commits updates to `docs/data/` and `signals_log.csv`.
+   - Web dashboard features: **How it works** rules drawer, `"?"` header tooltips, `Ctrl+K` / `Esc` symbol search, sortable/sticky tables, Risk% color coding + educational Position Size Helper, clickable TradingView Lightweight Chart overlays & legend, CSV export, `NSE:SYMBOL` watchlist copy, optional browser notifications, and expandable mobile cards (`<= 960px`) with full-screen chart modal.
 
 ## Running Tests
 

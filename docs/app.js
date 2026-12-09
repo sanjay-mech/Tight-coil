@@ -2,6 +2,19 @@
   "use strict";
 
   const THEME_STORAGE_KEY = "tightcoil-theme";
+  const POS_STORAGE_KEY = "tightcoil-pos-helper";
+  const NOTIFY_STORAGE_KEY = "tightcoil-notify";
+  const SEEN_BK_KEY = "tightcoil-seen-breakouts";
+  const LAST_GOOD_KEY = "tightcoil-last-good-time";
+
+  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%"]);
+  const CI_SCAN_SLOTS_IST = [
+    [9, 30],
+    [11, 30],
+    [13, 30],
+    [15, 30],
+    [16, 0],
+  ];
 
   const state = {
     summary: null,
@@ -14,8 +27,12 @@
     chartTf: "1d",
     chartDataCache: new Map(),
     tvChart: null,
+    resizeObserver: null,
     theme: "dark",
     sort: {},
+    renderedRows: { breakouts: [], watchlist: [], near_misses: [], signals: [] },
+    notifyEnabled: false,
+    lastFocusedEl: null,
   };
 
   function esc(val) {
@@ -30,7 +47,21 @@
     return String(sym || "").replace(/[^A-Za-z0-9._-]+/g, "_");
   }
 
-  // ---- display helpers ----
+  function fmtNum(v, digits = 2) {
+    if (v == null || v === "") return "-";
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toFixed(digits) : "-";
+  }
+
+  function announce(msg) {
+    const el = document.getElementById("liveRegion");
+    if (!el) return;
+    el.textContent = "";
+    setTimeout(() => {
+      el.textContent = msg;
+    }, 20);
+  }
+
   function humanRule(name) {
     const s = String(name || "").replace(/_/g, " ").trim();
     return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
@@ -45,6 +76,60 @@
     return hhmm === "00:00" ? day : `${day}, ${hhmm}`;
   }
 
+  // ---- IST Clock & Market Hours (Browser-Computed) ----
+  function getIstClock(nowDate) {
+    const d = nowDate || new Date();
+    const istMs = d.getTime() + 330 * 60 * 1000;
+    const ist = new Date(istMs);
+    const weekday = ist.getUTCDay(); // 0=Sun .. 6=Sat
+    const hour = ist.getUTCHours();
+    const minute = ist.getUTCMinutes();
+    const totalMin = hour * 60 + minute;
+    const isWeekday = weekday >= 1 && weekday <= 5;
+    const inHours = totalMin >= 9 * 60 + 15 && totalMin <= 15 * 60 + 30;
+    const isHoliday = Boolean(state.summary && state.summary.is_holiday);
+    const marketOpen = isWeekday && inHours && !isHoliday;
+    return { ist, weekday, hour, minute, totalMin, isWeekday, inHours, isHoliday, marketOpen };
+  }
+
+  function nextScanHint() {
+    const clk = getIstClock();
+    if (!clk.isWeekday) return "Mon 09:30 IST";
+    for (const [h, m] of CI_SCAN_SLOTS_IST) {
+      if (h * 60 + m > clk.totalMin) {
+        return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")} IST`;
+      }
+    }
+    return "tomorrow 09:30 IST";
+  }
+
+  function getFreshnessInfo() {
+    const s = state.summary;
+    const clk = getIstClock();
+    if (!s) return { cls: "pill-muted", text: "Loading..." };
+    const rawIso = s.generated_at_utc || s.generated_iso;
+    let ageMin = null;
+    if (rawIso) {
+      const parsed = Date.parse(rawIso);
+      if (Number.isFinite(parsed)) {
+        ageMin = Math.max(0, Math.round((Date.now() - parsed) / 60000));
+      }
+    }
+    let cls = "pill-muted";
+    let note = "";
+    if (ageMin != null && clk.marketOpen) {
+      if (ageMin > 120) {
+        cls = "pill-stale-danger";
+        note = ` (${Math.floor(ageMin / 60)}h+ old)`;
+      } else if (ageMin > 30) {
+        cls = "pill-stale-warn";
+        note = ` (${ageMin}m old)`;
+      }
+    }
+    return { cls, text: `Updated: ${s.generated_at_ist || "-"}${note}` };
+  }
+
+  // ---- Theme ----
   function readSavedTheme() {
     try {
       const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -65,10 +150,14 @@
     saveTheme(state.theme);
 
     const icon = document.getElementById("themeIcon");
+    const mobBtn = document.getElementById("themeToggleMob");
     const label = document.getElementById("themeLabel");
-    if (icon) icon.innerHTML = state.theme === "dark" ? "&#9788;" : "&#9790;";
+    const sym = state.theme === "dark" ? "&#9788;" : "&#9790;";
+    if (icon) icon.innerHTML = sym;
+    if (mobBtn) mobBtn.innerHTML = sym;
     if (label) label.textContent = state.theme === "dark" ? "Light" : "Dark";
 
+    renderChartLegend();
     if (rerenderChart && state.selectedSymbol) {
       const payload = state.chartDataCache.get(state.selectedSymbol);
       if (payload) renderChart(payload);
@@ -79,51 +168,92 @@
     if (state.theme === "light") {
       return {
         bg: "#ffffff",
-        text: "#5a564c",
-        grid: "rgba(27, 26, 22, 0.08)",
-        border: "#dcd7c9",
+        text: "#333330",
+        grid: "rgba(17, 17, 17, 0.08)",
+        border: "#111111",
         up: "#15803d",
         down: "#b91c1c",
         upVol: "rgba(21, 128, 61, 0.28)",
         downVol: "rgba(185, 28, 28, 0.28)",
         trigger: "#c98a00",
         stop: "#b91c1c",
-        coil: "#8a5d00",
+        coil: "#9a6700",
         ema9: "#15803d",
         ema21: "#c98a00",
-        ema50: "#0369a1",
+        ema50: "#1d4ed8",
         ema200: "#7e22ce",
         pivotR2: "#b91c1c",
         pivotR1: "#dc2626",
-        pivotP: "#6b675b",
+        pivotP: "#5f5b52",
         pivotS1: "#16a34a",
         pivotS2: "#15803d",
       };
     }
     return {
-      bg: "#161615",
-      text: "#b8b3a6",
-      grid: "rgba(242, 239, 230, 0.06)",
-      border: "#2c2b27",
-      up: "#34d399",
-      down: "#f87171",
-      upVol: "rgba(52, 211, 153, 0.30)",
-      downVol: "rgba(248, 113, 113, 0.30)",
-      trigger: "#e5bf5b",
-      stop: "#f87171",
-      coil: "#e5bf5b",
-      ema9: "#34d399",
-      ema21: "#e5bf5b",
-      ema50: "#60a5fa",
-      ema200: "#c084fc",
-      pivotR2: "#f87171",
+      bg: "#171716",
+      text: "#d8d3c8",
+      grid: "rgba(244, 240, 232, 0.07)",
+      border: "#3e3d37",
+      up: "#b8f34a",
+      down: "#ff6b5e",
+      upVol: "rgba(184, 243, 74, 0.28)",
+      downVol: "rgba(255, 107, 94, 0.28)",
+      trigger: "#ffd84d",
+      stop: "#ff6b5e",
+      coil: "#ffd84d",
+      ema9: "#b8f34a",
+      ema21: "#ffd84d",
+      ema50: "#7fd8ff",
+      ema200: "#a78bfa",
+      pivotR2: "#ff6b5e",
       pivotR1: "#fca5a5",
-      pivotP: "#9a968a",
-      pivotS1: "#6ee7b7",
-      pivotS2: "#34d399",
+      pivotP: "#9f9a8e",
+      pivotS1: "#86efac",
+      pivotS2: "#b8f34a",
     };
   }
 
+  function renderChartLegend() {
+    const el = document.getElementById("chartLegend");
+    if (!el) return;
+    const pal = getChartPalette();
+    const showEmas = Boolean(document.getElementById("showEmas")?.checked);
+    const showLevels = Boolean(document.getElementById("showLevels")?.checked);
+    const showCoil = Boolean(document.getElementById("showCoil")?.checked);
+    const showPivots = Boolean(document.getElementById("showPivots")?.checked);
+
+    const swatches = [
+      ["showEmas", "EMA 9", pal.ema9, showEmas],
+      ["showEmas", "EMA 21", pal.ema21, showEmas],
+      ["showEmas", "EMA 50", pal.ema50, showEmas],
+      ["showEmas", "EMA 200", pal.ema200, showEmas],
+      ["showLevels", "Breakout", pal.trigger, showLevels],
+      ["showLevels", "Stop", pal.stop, showLevels],
+      ["showCoil", "Coil / Wedge", pal.coil, showCoil],
+      ["showPivots", "Pivots", pal.pivotP, showPivots],
+    ];
+    el.innerHTML = swatches
+      .map(
+        ([chkId, name, color, on]) =>
+          `<button type="button" class="legend-swatch" data-toggle="${chkId}" aria-pressed="${on ? "true" : "false"}"><span class="swatch-dot" style="background:${color}"></span>${esc(name)}</button>`
+      )
+      .join("");
+
+    el.querySelectorAll(".legend-swatch").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const chk = document.getElementById(btn.getAttribute("data-toggle"));
+        if (!chk) return;
+        chk.checked = !chk.checked;
+        renderChartLegend();
+        if (state.selectedSymbol) {
+          const payload = state.chartDataCache.get(state.selectedSymbol);
+          if (payload) renderChart(payload);
+        }
+      });
+    });
+  }
+
+  // ---- Filtering & Badges ----
   function universeMatch(rowUniv, filter) {
     if (filter === "ALL") return true;
     if (filter === "F&O") return rowUniv === "F&O" || rowUniv === "F&O+IPO";
@@ -155,68 +285,199 @@
   }
 
   function statusBadge(r) {
-    return r.is_forming
-      ? '<span class="tag tag-forming">Forming</span>'
-      : '<span class="tag tag-confirmed">Confirmed</span>';
+    const label = r.status_label || (r.status === "forming" || r.is_forming ? "Forming" : String(r.status || "Confirmed").replace(/_/g, " "));
+    const isForming = r.is_forming || r.status === "forming";
+    return `<span class="tag ${isForming ? "tag-forming" : "tag-confirmed"}">${esc(label)}</span>`;
   }
 
   function fmtPct(v) {
     const n = Number(v);
-    if (Number.isNaN(n)) return "-";
+    if (!Number.isFinite(n)) return "-";
     const cls = n >= 0 ? "pos" : "neg";
     const sign = n > 0 ? "+" : "";
     return `<span class="${cls}">${sign}${n.toFixed(2)}%</span>`;
   }
 
-  function renderTopPills() {
-    const el = document.getElementById("statusPills");
-    const s = state.summary;
-    if (!s) return;
-    const marketPill = s.is_holiday
-      ? '<span class="pill pill-closed">NSE Holiday</span>'
-      : s.market_open
-      ? '<span class="pill pill-live">Market Open</span>'
-      : '<span class="pill pill-closed">Market Closed</span>';
-    const counts = s.universe_counts || {};
-    el.innerHTML = [
-      marketPill,
-      `<span class="pill pill-muted">Updated: ${esc(s.generated_at_ist)}</span>`,
-      `<span class="pill pill-muted">F&amp;O: ${esc(counts["F&O"] ?? 0)} | Young IPO: ${esc(counts.YoungIPO ?? 0)}</span>`,
-    ].join("");
+  function fmtRisk(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "-";
+    const cls = n <= 5.0 ? "risk-low" : n <= 8.0 ? "risk-med" : "risk-high";
+    return `<span class="${cls}">${n.toFixed(2)}%</span>`;
   }
 
-  function renderKpis(breakouts, watchlist, nearMisses, evaluated) {
+  // ---- Top Pills & Hero Strip (Non-Duplicate) ----
+  function renderTopAndHero() {
+    const s = state.summary;
+    const pillsEl = document.getElementById("statusPills");
+    if (!s) return;
+
+    const clk = getIstClock();
+    const fresh = getFreshnessInfo();
+    const marketText = clk.isHoliday ? "NSE Holiday" : clk.marketOpen ? "Market Open" : "Market Closed";
+    const marketCls = clk.isHoliday ? "pill-closed" : clk.marketOpen ? "pill-live" : "pill-closed";
+    const counts = s.universe_counts || {};
+
+    if (pillsEl) {
+      pillsEl.innerHTML = [
+        `<span class="pill ${marketCls}">${esc(marketText)}</span>`,
+        `<span class="pill ${fresh.cls}">${esc(fresh.text)}</span>`,
+        `<span class="pill pill-muted">F&amp;O: ${esc(counts["F&O"] ?? 0)} | Young IPO: ${esc(counts.YoungIPO ?? 0)}</span>`,
+      ].join("");
+    }
+
+    const hm = document.getElementById("heroMarketStatus");
+    const hl = document.getElementById("heroLastScan");
+    const hc = document.getElementById("heroCoverageText");
+    if (hm) hm.textContent = marketText;
+    if (hl) hl.textContent = s.generated_at_ist || "-";
+
+    const evalN = s.evaluated_count ?? (s.results?.[state.tf]?.evaluated ?? 0);
+    const skipN = s.skipped_count ?? 0;
+    if (hc) hc.textContent = `${evalN} evaluated, ${skipN} skipped`;
+
+    const hp = document.getElementById("heroMarketPillText");
+    const hf = document.getElementById("heroFreshPill");
+    const mc = document.getElementById("mobileMarketChip");
+    if (hp) hp.textContent = marketText;
+    if (hf) hf.textContent = fresh.text;
+    if (mc) mc.innerHTML = `<span class="dot"></span>${esc(clk.marketOpen ? "OPEN" : clk.isHoliday ? "HOLIDAY" : "CLOSED")}`;
+
+    const uAll = document.getElementById("univCountAll");
+    const uFno = document.getElementById("univCountFno");
+    const uIpo = document.getElementById("univCountIpo");
+    const fnoN = Number(counts["F&O"] ?? 0);
+    const ipoN = Number(counts.YoungIPO ?? 0);
+    if (uAll) uAll.textContent = String(counts.ALL ?? (fnoN + ipoN));
+    if (uFno) uFno.textContent = String(fnoN);
+    if (uIpo) uIpo.textContent = String(ipoN);
+
+    const pop = document.getElementById("skippedPopover");
+    if (pop) {
+      const skipped = s.skipped_symbols || [];
+      pop.innerHTML = skipped.length
+        ? `<strong>Skipped symbols (${skipped.length})</strong><div style="margin-top:4px;">${esc(skipped.slice(0, 80).join(", "))}${skipped.length > 80 ? ` ... +${skipped.length - 80} more` : ""}</div>`
+        : "<strong>No symbols skipped</strong>";
+    }
+  }
+
+  function renderKpis(breakouts, watchlist, evaluated) {
     const tightWatch = watchlist.filter((r) => r.is_tight_coil).length;
     const ready4 = watchlist.filter((r) => Number(r.readiness_score) >= 4).length;
-
-    const hb = document.getElementById("heroBreakouts");
-    const hw = document.getElementById("heroWatchlist");
-    const hn = document.getElementById("heroNearMisses");
-    if (hb) hb.textContent = String(breakouts.length);
-    if (hw) hw.textContent = String(watchlist.length);
-    if (hn) hn.textContent = String(nearMisses.length);
 
     const crumbTf = document.getElementById("breadcrumbTf");
     if (crumbTf) crumbTf.textContent = state.tf.toUpperCase();
 
     const cards = [
-      { label: `Breakouts (${state.tf.toUpperCase()})`, val: breakouts.length, cls: "pos" },
-      { label: "Coiling Watchlist", val: watchlist.length, cls: "" },
-      { label: "TIGHT Coils", val: tightWatch, cls: "pos" },
-      { label: "Ready 4/4", val: ready4, cls: "" },
-      { label: "Evaluated Symbols", val: evaluated, cls: "" },
+      { label: `Breakouts (${state.tf.toUpperCase()})`, val: breakouts.length, cls: "pos", badge: "TRIGGER", bg: "bg-mint", sub: `${evaluated} scanned` },
+      { label: "Coiling Watchlist", val: watchlist.length, cls: "", badge: "COIL", bg: "bg-yellow", sub: "Pre-breakout setups" },
+      { label: "TIGHT Coils", val: tightWatch, cls: "pos", badge: "TIGHT", bg: "bg-cyan", sub: "Strict narrow box" },
+      { label: "Ready 4/4", val: ready4, cls: "", badge: "SCORE", bg: "bg-coral", sub: "All 4 readiness checks" },
     ];
     document.getElementById("kpiGrid").innerHTML = cards
       .map(
         (c) => `
-      <div class="kpi-card">
-        <div class="kpi-label">${esc(c.label)}</div>
-        <div class="kpi-val ${c.cls}">${esc(c.val)}</div>
+      <div class="bento-cell">
+        <div class="bento-cell-top">
+          <span class="bento-label">${esc(c.label)}</span>
+          <span class="bento-tag ${c.bg}">${esc(c.badge)}</span>
+        </div>
+        <div class="bento-val ${c.cls}">${esc(c.val)}</div>
+        <div class="bento-sub">${esc(c.sub)}</div>
       </div>`
       )
       .join("");
   }
 
+  // ---- Header Tooltips ("?") & How It Works Drawer ----
+  function getTermDefinition(term) {
+    const terms = (state.summary && state.summary.rules && state.summary.rules.terms) || {};
+    if (terms[term]) return terms[term];
+    const fallback = {
+      "CoilW%": "Consolidation box height as % of close.",
+      DryVol: "Average volume inside the coil is lower than prior baseline volume.",
+      RVol: "Time-of-day Relative Volume comparing cumulative 15m volume vs past 20 sessions.",
+      Conf: "Confluence across other timeframes (1D / 1H / 15M).",
+      "Dist%": "Percent distance below the breakout trigger price.",
+      Ready: "Pre-breakout tightness score (0-4): contraction, compact box, DryVol, EMA9 hug.",
+      "Risk%": "Stop distance from entry/trigger to coil low.",
+    };
+    return fallback[term] || "";
+  }
+
+  function showTermPopover(term, anchorEl) {
+    const pop = document.getElementById("termPopover");
+    const title = document.getElementById("termPopoverTitle");
+    const body = document.getElementById("termPopoverBody");
+    if (!pop || !title || !body) return;
+    title.textContent = term;
+    body.textContent = getTermDefinition(term);
+    pop.classList.remove("hidden");
+
+    const rect = anchorEl.getBoundingClientRect();
+    const top = Math.min(window.innerHeight - 160, rect.bottom + 8);
+    const left = Math.max(16, Math.min(window.innerWidth - 296, rect.left));
+    pop.style.top = `${top}px`;
+    pop.style.left = `${left}px`;
+  }
+
+  function closeTermPopover() {
+    document.getElementById("termPopover")?.classList.add("hidden");
+  }
+
+  function renderDrawerContent() {
+    const body = document.getElementById("drawerBody");
+    if (!body) return;
+    const rData = state.summary && state.summary.rules;
+    if (!rData) {
+      body.innerHTML = '<div class="empty-state-box">Rules documentation loads with summary.json.</div>';
+      return;
+    }
+    const rulesHtml = (rData.rules || [])
+      .map(
+        (r) => `
+      <div class="drawer-card">
+        <strong>${esc(r.label)} ${r.counts_toward_ready ? '<span class="ready-badge">Counts toward Ready</span>' : ""}</strong>
+        <div><b>Threshold:</b> ${esc(r.threshold)}</div>
+        <div style="margin-top:3px;color:var(--muted);">${esc(r.explanation)}</div>
+        ${r.ready_criterion ? `<div style="margin-top:3px;"><em>${esc(r.ready_criterion)}</em></div>` : ""}
+      </div>`
+      )
+      .join("");
+
+    const termsHtml = Object.entries(rData.terms || {})
+      .map(
+        ([k, v]) => `
+      <div class="drawer-card">
+        <strong>${esc(k)}</strong>
+        <div>${esc(v)}</div>
+      </div>`
+      )
+      .join("");
+
+    body.innerHTML = `<h3>Screening Rules</h3>${rulesHtml}<h3>Metrics &amp; Scoring Terms</h3>${termsHtml}`;
+  }
+
+  function openDrawer(triggerEl) {
+    renderDrawerContent();
+    state.lastFocusedEl = triggerEl || document.activeElement;
+    document.getElementById("drawerBackdrop")?.classList.remove("hidden");
+    const drawer = document.getElementById("rulesDrawer");
+    if (drawer) {
+      drawer.classList.remove("hidden");
+      drawer.focus();
+    }
+  }
+
+  function closeDrawer() {
+    document.getElementById("rulesDrawer")?.classList.add("hidden");
+    document.getElementById("drawerBackdrop")?.classList.add("hidden");
+    if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === "function") {
+      state.lastFocusedEl.focus();
+      state.lastFocusedEl = null;
+    }
+  }
+
+  // ---- Sorting ----
   function sortRows(tableId, rows, cols) {
     const s = state.sort[tableId];
     if (!s || !cols[s.idx] || !cols[s.idx].sort) return rows;
@@ -243,7 +504,7 @@
         const cur = state.sort[tableId];
         if (cur && cur.idx === idx) {
           if (cur.dir === "asc") state.sort[tableId] = { idx, dir: "desc" };
-          else delete state.sort[tableId]; // third click restores the scanner's default order
+          else delete state.sort[tableId];
         } else {
           state.sort[tableId] = { idx, dir: "asc" };
         }
@@ -251,45 +512,71 @@
         const again = document.querySelector(`#${tableId} th[data-idx="${idx}"]`);
         if (again) again.focus();
       };
-      th.addEventListener("click", toggle);
+      th.addEventListener("click", (e) => {
+        if (e.target.closest(".th-help")) return;
+        toggle();
+      });
       th.addEventListener("keydown", (e) => {
+        if (e.target.closest(".th-help")) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           toggle();
         }
       });
     });
+
+    table.querySelectorAll(".th-help").forEach((btn) => {
+      const open = (e) => {
+        e.stopPropagation();
+        showTermPopover(btn.getAttribute("data-term"), btn);
+      };
+      btn.addEventListener("click", open);
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open(e);
+        }
+      });
+    });
   }
 
-  function renderTable(tableId, rows, cols, emptyTitle, emptyHint) {
+  function renderHeaderCell(c, i, sortState) {
+    const helpBtn = HEADER_TERMS.has(c.label)
+      ? `<button type="button" class="th-help" data-term="${esc(c.label)}" aria-label="Explain ${esc(c.label)}">?</button>`
+      : "";
+    if (!c.sort) return `<th><span class="th-inner">${esc(c.label)}${helpBtn}</span></th>`;
+    const active = sortState && sortState.idx === i;
+    const aria = active ? (sortState.dir === "desc" ? "descending" : "ascending") : "none";
+    const arrow = active ? (sortState.dir === "desc" ? "&#9660;" : "&#9650;") : "";
+    return `<th class="sortable" data-idx="${i}" tabindex="0" aria-sort="${aria}" title="Sort by ${esc(c.label)}"><span class="th-inner">${esc(c.label)}${helpBtn}<span class="sort-ind" aria-hidden="true">${arrow}</span></span></th>`;
+  }
+
+  function renderTable(tableId, storeKey, rows, cols, emptyTitle, emptyHint) {
     const table = document.getElementById(tableId);
     const s = state.sort[tableId];
-    const thead = `<thead><tr>${cols
-      .map((c, i) => {
-        if (!c.sort) return `<th>${esc(c.label)}</th>`;
-        const active = s && s.idx === i;
-        const aria = active ? (s.dir === "desc" ? "descending" : "ascending") : "none";
-        const arrow = active ? (s.dir === "desc" ? "&#9660;" : "&#9650;") : "";
-        return `<th class="sortable" data-idx="${i}" tabindex="0" aria-sort="${aria}" title="Sort by ${esc(c.label)}">${esc(c.label)}<span class="sort-ind" aria-hidden="true">${arrow}</span></th>`;
-      })
-      .join("")}</tr></thead>`;
-    if (!rows.length) {
+    const sorted = sortRows(tableId, rows, cols);
+    state.renderedRows[storeKey] = sorted;
+
+    const thead = `<thead><tr>${cols.map((c, i) => renderHeaderCell(c, i, s)).join("")}</tr></thead>`;
+    if (!sorted.length) {
       table.innerHTML = `${thead}<tbody><tr><td class="empty-row" colspan="${cols.length}"><div class="empty-state-box"><strong>${esc(emptyTitle)}</strong><div>${esc(emptyHint)}</div></div></td></tr></tbody>`;
       wireSort(table, tableId);
       return;
     }
-    const tbody = sortRows(tableId, rows, cols)
+    const tbody = sorted
       .map((r) => {
         const sel = state.selectedSymbol === r.symbol;
+        const lowQual = storeKey === "breakouts" && (!r.is_tight_coil || !r.coil_dry_vol);
+        const clsList = [sel ? "selected" : "", lowQual ? "row-low-quality" : ""].filter(Boolean).join(" ");
         const tds = cols.map((c) => `<td>${c.render(r)}</td>`).join("");
-        return `<tr class="${sel ? "selected" : ""}" data-symbol="${esc(r.symbol)}" tabindex="0"${sel ? ' aria-current="true"' : ""}>${tds}</tr>`;
+        return `<tr class="${clsList}" data-symbol="${esc(r.symbol)}" tabindex="0"${sel ? ' aria-current="true"' : ""}>${tds}</tr>`;
       })
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
     wireSort(table, tableId);
 
     table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
-      const open = () => selectSymbol(tr.getAttribute("data-symbol"), state.tf);
+      const open = () => selectSymbol(tr.getAttribute("data-symbol"), state.tf, true);
       tr.addEventListener("click", open);
       tr.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -300,8 +587,88 @@
     });
   }
 
+  function renderMobileCards(containerId, storeKey, rows, emptyTitle, emptyHint) {
+    const host = document.getElementById(containerId);
+    if (!host) return;
+    if (!rows.length) {
+      host.innerHTML = `<div class="empty-state-box"><strong>${esc(emptyTitle)}</strong><div>${esc(emptyHint)}</div></div>`;
+      return;
+    }
+    host.innerHTML = rows
+      .map((r) => {
+        const sym = esc(r.symbol);
+        const isSelected = state.selectedSymbol === r.symbol;
+        const lowQual = storeKey === "breakouts" && (!r.is_tight_coil || !r.coil_dry_vol);
+        if (storeKey === "signals") {
+          return `
+          <div class="m-card" data-symbol="${sym}">
+            <div class="m-card-top"><strong>${sym} (${esc(String(r.timeframe || "").toUpperCase())})</strong>${fmtSignalCell("confirmed", r.confirmed)}</div>
+            <div class="m-card-grid">
+              <div class="m-kv"><span>Time</span>${esc(fmtSignalTime(r.timestamp))}</div>
+              <div class="m-kv"><span>Close</span>${fmtNum(r.close)}</div>
+            </div>
+          </div>`;
+        }
+        const secondMetric = storeKey === "breakouts"
+          ? `<div class="m-kv"><span>Chg%</span>${fmtPct(r.pct_change)}</div>`
+          : `<div class="m-kv"><span>Dist%</span>${fmtNum(r.dist_to_breakout_pct)}%</div>`;
+        const tags = [
+          univBadge(r.universe),
+          coilBadge(r),
+          r.readiness_score != null ? `<span class="tag tag-fno">Ready ${esc(r.readiness_score)}/4</span>` : "",
+        ].join(" ");
+        const detailsHtml = `
+          <div><span>CoilW%:</span> ${fmtNum(r.coil_width_pct)}%</div>
+          <div><span>Contr:</span> ${fmtNum(r.contraction_ratio)}</div>
+          <div><span>DryVol:</span> ${r.coil_dry_vol ? "Yes" : "No"}</div>
+          <div><span>Conf:</span> ${esc(r.confluence || "-")}</div>
+          ${r.rvol_ratio != null ? `<div><span>RVol:</span> ${fmtNum(r.rvol_ratio)}x</div>` : ""}
+          ${(r.failed_rules || []).length ? `<div style="grid-column:1/-1;"><span>Failed:</span> ${esc(r.failed_rules.map(humanRule).join(", "))}</div>` : ""}
+        `;
+        return `
+        <div class="m-card ${isSelected ? "selected" : ""} ${lowQual ? "row-low-quality" : ""}" data-symbol="${sym}">
+          <div class="m-card-top">
+            <div><strong>${sym}</strong> ${lowQual && !r.is_tight_coil ? '<span class="low-quality-note">Wide coil, lower quality</span>' : ""}</div>
+            ${statusBadge(r)}
+          </div>
+          <div class="m-card-grid">
+            <div class="m-kv"><span>Close</span>${fmtNum(r.close)}</div>
+            ${secondMetric}
+            <div class="m-kv"><span>Risk%</span>${fmtRisk(r.risk_pct)}</div>
+            <div class="m-kv"><span>Breakout</span>${fmtNum(r.breakout_level)}</div>
+            <div class="m-kv"><span>Stop</span>${fmtNum(r.stop)}</div>
+          </div>
+          <div class="m-card-foot">
+            <div>${tags}</div>
+            <button type="button" class="btn-sm m-details-btn" aria-expanded="false">Details</button>
+          </div>
+          <div class="m-details-body hidden">${detailsHtml}</div>
+        </div>`;
+      })
+      .join("");
+
+    host.querySelectorAll(".m-details-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const card = btn.closest(".m-card");
+        const body = card && card.querySelector(".m-details-body");
+        if (!body) return;
+        const hidden = body.classList.toggle("hidden");
+        btn.setAttribute("aria-expanded", hidden ? "false" : "true");
+        btn.textContent = hidden ? "Details" : "Hide";
+      });
+    });
+
+    host.querySelectorAll(".m-card[data-symbol]").forEach((card) => {
+      card.addEventListener("click", () => {
+        selectSymbol(card.getAttribute("data-symbol"), state.tf, true);
+      });
+    });
+  }
+
   function renderTables() {
     if (!state.summary) return;
+    const clk = getIstClock();
     const tfData = (state.summary.results || {})[state.tf] || {};
     const breakouts = filterRows(tfData.breakouts);
     const watchlist = filterRows(tfData.watchlist);
@@ -310,24 +677,44 @@
     document.getElementById("breakoutCount").textContent = String(breakouts.length);
     document.getElementById("watchlistCount").textContent = String(watchlist.length);
     document.getElementById("nearMissCount").textContent = String(nearMisses.length);
-    renderKpis(breakouts, watchlist, nearMisses, tfData.evaluated ?? 0);
+    renderTopAndHero();
+    renderKpis(breakouts, watchlist, tfData.evaluated ?? 0);
 
     const n = (k) => (r) => (r[k] == null || r[k] === "" ? null : Number(r[k]));
     const flag = (k) => (r) => (r[k] ? 1 : 0);
     const str = (k) => (r) => String(r[k] ?? "");
     const symCol = { label: "Symbol", render: (r) => `<strong>${esc(r.symbol)}</strong>`, sort: str("symbol") };
     const univCol = { label: "Univ", render: (r) => univBadge(r.universe), sort: str("universe") };
-    const coilCol = { label: "Coil", render: coilBadge, sort: flag("is_tight_coil") };
-    const statusCol = { label: "Status", render: statusBadge, sort: flag("is_forming") };
-    const closeCol = { label: "Close", render: (r) => Number(r.close).toFixed(2), sort: n("close") };
-    const stopCol = { label: "Stop", render: (r) => Number(r.stop).toFixed(2), sort: n("stop") };
-    const riskCol = { label: "Risk%", render: (r) => `${Number(r.risk_pct).toFixed(2)}%`, sort: n("risk_pct") };
-    const coilWCol = { label: "CoilW%", render: (r) => `${Number(r.coil_width_pct).toFixed(2)}%`, sort: n("coil_width_pct") };
+    const coilCol = {
+      label: "Coil",
+      render: (r) => {
+        const note = !r.is_tight_coil
+          ? '<span class="low-quality-note">Wide coil, lower quality</span>'
+          : !r.coil_dry_vol
+          ? '<span class="low-quality-note">Lower dry-vol quality</span>'
+          : "";
+        return `${coilBadge(r)}${note}`;
+      },
+      sort: flag("is_tight_coil"),
+    };
+    const statusCol = { label: "Status", render: statusBadge, sort: str("status") };
+    const closeCol = { label: "Close", render: (r) => fmtNum(r.close), sort: n("close") };
+    const stopCol = { label: "Stop", render: (r) => fmtNum(r.stop), sort: n("stop") };
+    const riskCol = { label: "Risk%", render: (r) => fmtRisk(r.risk_pct), sort: n("risk_pct") };
+    const coilWCol = { label: "CoilW%", render: (r) => `${fmtNum(r.coil_width_pct)}%`, sort: n("coil_width_pct") };
     const dryCol = { label: "DryVol", render: (r) => (r.coil_dry_vol ? "Yes" : "No"), sort: flag("coil_dry_vol") };
-    const confCol = { label: "Conf", render: (r) => esc(r.confluence), sort: str("confluence") };
+    const confCol = { label: "Conf", render: (r) => esc(r.confluence || "-"), sort: str("confluence") };
+
+    const emptyBkTitle = !clk.marketOpen
+      ? "Market closed, showing last session"
+      : `No breakouts yet today on ${state.tf.toUpperCase()}`;
+    const emptyBkHint = !clk.marketOpen
+      ? `No breakouts in the last session match your current filters. Next scan around ${nextScanHint()}.`
+      : `Next scan around ${nextScanHint()}. Try another timeframe or relax filters.`;
 
     renderTable(
       "breakoutTable",
+      "breakouts",
       breakouts,
       [
         symCol,
@@ -336,21 +723,26 @@
         statusCol,
         closeCol,
         { label: "Chg%", render: (r) => fmtPct(r.pct_change), sort: n("pct_change") },
-        { label: "Breakout", render: (r) => Number(r.breakout_level).toFixed(2), sort: n("breakout_level") },
+        { label: "Breakout", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
         stopCol,
         riskCol,
         coilWCol,
         dryCol,
-        { label: "RVol", render: (r) => (r.rvol_ratio != null ? `${Number(r.rvol_ratio).toFixed(2)}x` : "-"), sort: n("rvol_ratio") },
+        { label: "RVol", render: (r) => (r.rvol_ratio != null ? `${fmtNum(r.rvol_ratio)}x` : "-"), sort: n("rvol_ratio") },
         confCol,
-        { label: "Setup", render: (r) => esc(r.setup), sort: str("setup") },
+        { label: "Setup", render: (r) => esc(r.setup || "-"), sort: str("setup") },
       ],
-      "No active breakouts match your filters",
-      "Switch timeframe (1D / 1H / 15M), clear search, or turn off TIGHT/DryVol toggles."
+      emptyBkTitle,
+      emptyBkHint
     );
+    renderMobileCards("breakoutMobileCards", "breakouts", state.renderedRows.breakouts, emptyBkTitle, emptyBkHint);
 
+    const emptyWlHint = !clk.marketOpen
+      ? `Market closed, showing last session. Try switching timeframe or clearing filters.`
+      : `Try viewing All Equities or switching timeframe.`;
     renderTable(
       "watchlistTable",
+      "watchlist",
       watchlist,
       [
         symCol,
@@ -358,8 +750,8 @@
         coilCol,
         { label: "Ready", render: (r) => `<strong>${esc(r.readiness_score)}/4</strong>`, sort: n("readiness_score") },
         closeCol,
-        { label: "Trigger", render: (r) => Number(r.breakout_level).toFixed(2), sort: n("breakout_level") },
-        { label: "Dist%", render: (r) => `${Number(r.dist_to_breakout_pct).toFixed(2)}%`, sort: n("dist_to_breakout_pct") },
+        { label: "Trigger", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
+        { label: "Dist%", render: (r) => `${fmtNum(r.dist_to_breakout_pct)}%`, sort: n("dist_to_breakout_pct") },
         stopCol,
         riskCol,
         coilWCol,
@@ -368,18 +760,20 @@
         statusCol,
       ],
       "No coiling setups match your filters",
-      "Try viewing All Equities or switching to another timeframe."
+      emptyWlHint
     );
+    renderMobileCards("watchlistMobileCards", "watchlist", state.renderedRows.watchlist, "No coiling setups match your filters", emptyWlHint);
 
     renderTable(
       "nearMissTable",
+      "near_misses",
       nearMisses,
       [
         symCol,
         univCol,
         closeCol,
         coilWCol,
-        { label: "Dist%", render: (r) => `${Number(r.dist_to_breakout_pct).toFixed(2)}%`, sort: n("dist_to_breakout_pct") },
+        { label: "Dist%", render: (r) => `${fmtNum(r.dist_to_breakout_pct)}%`, sort: n("dist_to_breakout_pct") },
         {
           label: "Failed Rules",
           render: (r) => {
@@ -392,13 +786,15 @@
       "No near misses for this filter",
       "Clear symbol search or relax coil/volume filters to inspect near misses."
     );
+    renderMobileCards("nearMissMobileCards", "near_misses", state.renderedRows.near_misses, "No near misses for this filter", "Clear search or adjust toggles.");
 
     if (!state.selectedSymbol) {
       const firstRow = breakouts[0] || watchlist[0] || nearMisses[0];
-      if (firstRow) selectSymbol(firstRow.symbol, state.tf);
+      if (firstRow) selectSymbol(firstRow.symbol, state.tf, false);
     }
   }
 
+  // ---- Signals Log ----
   const SIGNAL_LABELS = { timestamp: "Time", timeframe: "TF", symbol: "Symbol", close: "Close", confirmed: "Status" };
 
   function dedupeSignals(rows) {
@@ -415,14 +811,12 @@
     if (key === "timestamp") return esc(fmtSignalTime(val));
     if (key === "timeframe") return esc(String(val || "").toUpperCase());
     if (key === "symbol") return `<strong>${esc(val)}</strong>`;
-    if (key === "close") {
-      const num = Number(val);
-      return val === "" || val == null || Number.isNaN(num) ? esc(val) : num.toFixed(2);
-    }
+    if (key === "close") return fmtNum(val);
     if (key === "confirmed") {
       const v = String(val ?? "").toLowerCase();
       if (v === "true") return '<span class="tag tag-confirmed">Confirmed</span>';
       if (v === "false") return '<span class="tag tag-forming">Unconfirmed</span>';
+      if (v === "faded") return '<span class="rule-chip">Faded</span>';
       return '<span class="muted-dash">&ndash;</span>';
     }
     return esc(val);
@@ -431,13 +825,16 @@
   function renderSignalsLog() {
     const raw = (state.summary && state.summary.recent_signals) || [];
     const rows = dedupeSignals(raw);
+    state.renderedRows.signals = rows;
     const countEl = document.getElementById("signalsCount");
     countEl.textContent = String(rows.length);
     const removed = raw.length - rows.length;
     countEl.title = removed > 0 ? `${removed} duplicate rows hidden` : "";
+
     const table = document.getElementById("signalsTable");
     if (!rows.length) {
       table.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>No historical triggered signals recorded yet</strong><div>Confirmed breakout logs from signals_log.csv appear here automatically.</div></div></td></tr></tbody>';
+      renderMobileCards("signalsMobileCards", "signals", [], "No historical triggered signals", "Signals log updates during scans.");
       return;
     }
     const headers = Object.keys(rows[0]).slice(0, 8);
@@ -446,21 +843,117 @@
       .map((r) => `<tr>${headers.map((h) => `<td>${fmtSignalCell(h, r[h])}</td>`).join("")}</tr>`)
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
+    renderMobileCards("signalsMobileCards", "signals", rows, "", "");
   }
 
-  async function selectSymbol(symbol, preferredTf) {
+  // ---- CSV & Copy Export ----
+  function exportTableCsv(key) {
+    const rows = state.renderedRows[key] || [];
+    if (!rows.length) {
+      announce(`No ${key} rows to export`);
+      return;
+    }
+    const cols = key === "signals"
+      ? Object.keys(rows[0])
+      : ["symbol", "universe", "timeframe", "status_label", "close", "pct_change", "breakout_level", "stop", "risk_pct", "dist_to_breakout_pct", "coil_width_pct", "coil_dry_vol", "rvol_ratio", "readiness_score", "confluence", "setup"];
+    const escapeCsv = (v) => {
+      const s = String(Array.isArray(v) ? v.join(";") : (v ?? ""));
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [cols.join(","), ...rows.map((r) => cols.map((c) => escapeCsv(r[c])).join(","))];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `tightcoil_${key}_${state.tf}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    announce(`Downloaded ${rows.length} ${key} rows as CSV`);
+  }
+
+  async function copyTableSymbols(key, btnEl) {
+    const rows = state.renderedRows[key] || [];
+    const seen = new Set();
+    const list = [];
+    for (const r of rows) {
+      const sym = String(r.symbol || "").trim().toUpperCase();
+      if (!sym || seen.has(sym)) continue;
+      seen.add(sym);
+      list.push(sym.includes(":") || sym.endsWith(".BO") ? sym : `NSE:${sym}`);
+    }
+    if (!list.length) {
+      announce("No symbols to copy");
+      return;
+    }
+    const text = list.join(",");
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      if (btnEl) {
+        const orig = btnEl.textContent;
+        btnEl.textContent = `Copied ${list.length}`;
+        setTimeout(() => { btnEl.textContent = orig; }, 1600);
+      }
+      announce(`Copied ${list.length} TradingView symbols`);
+    } catch (e) {
+      announce("Could not access clipboard");
+    }
+  }
+
+  // ---- Chart & Mobile Full-Screen Panel ----
+  function destroyChart() {
+    if (state.resizeObserver) {
+      state.resizeObserver.disconnect();
+      state.resizeObserver = null;
+    }
+    if (state.tvChart) {
+      state.tvChart.remove();
+      state.tvChart = null;
+    }
+  }
+
+  function openMobileChartModal() {
+    if (window.innerWidth > 960) return;
+    const sec = document.getElementById("chartInspectorSection");
+    if (!sec) return;
+    sec.classList.add("inspector-mobile-open");
+    document.body.style.overflow = "hidden";
+    if (!history.state || !history.state.mobileChart) {
+      history.pushState({ mobileChart: true }, "");
+    }
+  }
+
+  function closeMobileChartModal(fromPopstate) {
+    const sec = document.getElementById("chartInspectorSection");
+    if (!sec || !sec.classList.contains("inspector-mobile-open")) return;
+    sec.classList.remove("inspector-mobile-open");
+    document.body.style.overflow = "";
+    if (!fromPopstate && history.state && history.state.mobileChart) {
+      history.back();
+    }
+  }
+
+  async function selectSymbol(symbol, preferredTf, userInitiated) {
     state.selectedSymbol = symbol;
     if (preferredTf) state.chartTf = preferredTf;
     renderTablesHighlight();
+    if (userInitiated) openMobileChartModal();
 
     let payload = state.chartDataCache.get(symbol);
     if (!payload) {
       document.getElementById("chartTitle").textContent = symbol;
       document.getElementById("chartSubtitle").textContent = "Fetching chart bars and overlays...";
       const chartBox = document.getElementById("tvChart");
-      if (chartBox && !state.tvChart) {
-        chartBox.innerHTML = '<div class="skeleton skeleton-chart"></div>';
-      }
+      destroyChart();
+      if (chartBox) chartBox.innerHTML = '<div class="skeleton skeleton-chart"></div>';
       try {
         const resp = await fetch(`data/charts/${safeFilename(symbol)}.json`, { cache: "no-store" });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -483,14 +976,17 @@
 
     updateChartTfButtons(payload);
     renderChart(payload);
+    if (userInitiated) announce(`Loaded ${symbol} chart on ${state.chartTf.toUpperCase()}`);
   }
 
   function renderTablesHighlight() {
-    document.querySelectorAll(".data-table tbody tr[data-symbol]").forEach((tr) => {
-      const on = tr.getAttribute("data-symbol") === state.selectedSymbol;
-      tr.classList.toggle("selected", on);
-      if (on) tr.setAttribute("aria-current", "true");
-      else tr.removeAttribute("aria-current");
+    document.querySelectorAll(".data-table tbody tr[data-symbol], .m-card[data-symbol]").forEach((el) => {
+      const on = el.getAttribute("data-symbol") === state.selectedSymbol;
+      el.classList.toggle("selected", on);
+      if (el.tagName === "TR") {
+        if (on) el.setAttribute("aria-current", "true");
+        else el.removeAttribute("aria-current");
+      }
     });
   }
 
@@ -504,25 +1000,30 @@
 
   function renderChart(payload) {
     const tfData = (payload.timeframes || {})[state.chartTf];
-    if (!tfData || !tfData.candles || !tfData.candles.length) return;
+    const container = document.getElementById("tvChart");
+    destroyChart();
+
+    if (!tfData || !tfData.candles || !tfData.candles.length) {
+      document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())}`;
+      document.getElementById("chartSubtitle").textContent = "No candle data available for this timeframe";
+      if (container) {
+        container.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>No data for this timeframe</strong><div>Select another Chart timeframe above.</div></div>`;
+      }
+      renderMetricsAndChecklist(null, null);
+      return;
+    }
 
     const pal = getChartPalette();
     const ev = tfData.eval;
     document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())} ${univBadge(payload.universe)}`;
     document.getElementById("chartSubtitle").textContent = ev
-      ? `${ev.passed_required ? "BREAKOUT" : ev.is_coiling_watchlist ? "WATCHLIST" : "NEAR MISS"} | ${ev.status} | Ready ${ev.readiness_score}/4 | Coil ${ev.coil_tag}`
+      ? `${ev.passed_required ? "BREAKOUT" : ev.is_coiling_watchlist ? "WATCHLIST" : "NEAR MISS"} | ${ev.status_label || ev.status} | Ready ${ev.readiness_score}/4 | Coil ${ev.coil_tag}`
       : `Updated ${payload.generated_at_ist}`;
 
-    const container = document.getElementById("tvChart");
     container.innerHTML = "";
-    if (state.tvChart) {
-      state.tvChart.remove();
-      state.tvChart = null;
-    }
-
     const chart = LightweightCharts.createChart(container, {
       width: container.clientWidth || 640,
-      height: container.clientHeight || 430,
+      height: container.clientHeight || 440,
       layout: {
         background: { color: pal.bg },
         textColor: pal.text,
@@ -540,6 +1041,20 @@
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     });
     state.tvChart = chart;
+
+    if (typeof ResizeObserver === "function") {
+      state.resizeObserver = new ResizeObserver((entries) => {
+        if (!state.tvChart || !entries.length) return;
+        const w = Math.floor(entries[0].contentRect.width);
+        if (w > 0) state.tvChart.applyOptions({ width: w });
+      });
+      state.resizeObserver.observe(container);
+    }
+
+    const shotBtn = document.getElementById("shotBtn");
+    if (shotBtn) {
+      shotBtn.disabled = typeof chart.takeScreenshot !== "function";
+    }
 
     const candleSeries = chart.addCandlestickSeries({
       upColor: pal.up,
@@ -593,22 +1108,26 @@
     }
 
     if (document.getElementById("showLevels").checked && ev) {
-      candleSeries.createPriceLine({
-        price: ev.breakout_level,
-        color: pal.trigger,
-        lineWidth: 2,
-        lineStyle: LightweightCharts.LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: "Breakout",
-      });
-      candleSeries.createPriceLine({
-        price: ev.stop,
-        color: pal.stop,
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dotted,
-        axisLabelVisible: true,
-        title: "Stop",
-      });
+      if (Number.isFinite(Number(ev.breakout_level))) {
+        candleSeries.createPriceLine({
+          price: ev.breakout_level,
+          color: pal.trigger,
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "Breakout",
+        });
+      }
+      if (Number.isFinite(Number(ev.stop))) {
+        candleSeries.createPriceLine({
+          price: ev.stop,
+          color: pal.stop,
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: "Stop",
+        });
+      }
     }
 
     if (document.getElementById("showCoil").checked) {
@@ -620,20 +1139,8 @@
       } else if (tfData.coil_box) {
         const b = tfData.coil_box;
         if (b.start_time !== b.end_time) {
-          const topLine = chart.addLineSeries({
-            color: pal.coil,
-            lineWidth: 1.5,
-            lineStyle: LightweightCharts.LineStyle.Dashed,
-            priceLineVisible: false,
-            lastValueVisible: false,
-          });
-          const botLine = chart.addLineSeries({
-            color: pal.coil,
-            lineWidth: 1.5,
-            lineStyle: LightweightCharts.LineStyle.Dashed,
-            priceLineVisible: false,
-            lastValueVisible: false,
-          });
+          const topLine = chart.addLineSeries({ color: pal.coil, lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
+          const botLine = chart.addLineSeries({ color: pal.coil, lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
           topLine.setData([{ time: b.start_time, value: b.high }, { time: b.end_time, value: b.high }]);
           botLine.setData([{ time: b.start_time, value: b.low }, { time: b.end_time, value: b.low }]);
         }
@@ -642,6 +1149,7 @@
 
     if (document.getElementById("showPivots").checked && tfData.pivots) {
       const piv = tfData.pivots;
+      const modeChar = (piv.mode && String(piv.mode)[0]) || "P";
       const pSpecs = [
         ["R2", pal.pivotR2],
         ["R1", pal.pivotR1],
@@ -650,14 +1158,14 @@
         ["S2", pal.pivotS2],
       ];
       for (const [k, color] of pSpecs) {
-        if (piv[k] != null) {
+        if (piv[k] != null && Number.isFinite(Number(piv[k]))) {
           candleSeries.createPriceLine({
             price: piv[k],
             color,
             lineWidth: 1,
             lineStyle: LightweightCharts.LineStyle.SparseDotted,
             axisLabelVisible: true,
-            title: `${piv.mode[0]} ${k}`,
+            title: `${modeChar} ${k}`,
           });
         }
       }
@@ -670,22 +1178,26 @@
   function renderMetricsAndChecklist(ev, lastBar) {
     const metricsEl = document.getElementById("chartMetrics");
     const listEl = document.getElementById("ruleChecklist");
+    const sumEl = document.getElementById("checklistSummary");
     if (!ev) {
       metricsEl.innerHTML = lastBar
-        ? `<div class="metric-box">Last Close<strong>${Number(lastBar.close).toFixed(2)}</strong></div>`
+        ? `<div class="metric-box">Last Close<strong>${fmtNum(lastBar.close)}</strong></div>`
         : "";
+      if (sumEl) sumEl.textContent = "";
       listEl.innerHTML = '<div class="empty-state-box">No rule checklist attached for this bar.</div>';
+      updatePositionSizeHelper(null);
       return;
     }
+
     const boxes = [
-      ["Close", Number(ev.close).toFixed(2)],
-      ["Breakout", Number(ev.breakout_level).toFixed(2)],
-      ["Stop", Number(ev.stop).toFixed(2)],
-      ["Risk%", `${Number(ev.risk_pct).toFixed(2)}%`],
-      ["CoilW%", `${Number(ev.coil_width_pct).toFixed(2)}% (${ev.coil_bars}b)`],
-      ["Ready", `${ev.readiness_score}/4`],
+      ["Close", fmtNum(ev.close)],
+      ["Breakout", fmtNum(ev.breakout_level)],
+      ["Stop", fmtNum(ev.stop)],
+      ["Risk%", Number.isFinite(Number(ev.risk_pct)) ? `${fmtNum(ev.risk_pct)}%` : "-"],
+      ["CoilW%", `${fmtNum(ev.coil_width_pct)}% (${ev.coil_bars ?? "-"}b)`],
+      ["Ready", `${ev.readiness_score ?? 0}/4`],
       ["DryVol", ev.coil_dry_vol ? "Yes" : "No"],
-      ["Confluence", ev.confluence],
+      ["Confluence", ev.confluence || "-"],
     ];
     metricsEl.innerHTML = boxes
       .map(([k, v]) => `<div class="metric-box">${esc(k)}<strong>${esc(v)}</strong></div>`)
@@ -693,35 +1205,154 @@
 
     const failed = new Set(ev.failed_rules || []);
     const entries = Object.entries(ev.rule_details || {});
+    const reqRules = ev.timeframe === "1d"
+      ? ["trend", "emas_rising", "breakout", "fresh_breakout", "not_extended", "strong_close"]
+      : ["trend", "emas_rising", "breakout", "fresh_breakout", "not_extended", "strong_close", "coil_range", "coil_contraction"];
+    const reqPassed = reqRules.filter((r) => !failed.has(r)).length;
+    if (sumEl) {
+      sumEl.textContent = `${reqPassed} of ${reqRules.length} required rules passed · Ready ${ev.readiness_score ?? 0}/4`;
+    }
+
     if (!entries.length) {
       listEl.innerHTML = '<div class="empty-state-box">No individual rules recorded.</div>';
-      return;
+    } else {
+      const readyRuleIds = new Set(["coil_range", "coil_contraction"]);
+      listEl.innerHTML = entries
+        .map(([name, detail]) => {
+          const text = String(detail ?? "");
+          const m = text.match(/^\s*(PASS|FAIL|WARN(?:\s*\(optional\))?)\b\s*/i);
+          const tagWord = m ? m[1].toUpperCase() : "";
+          const body = m ? text.slice(m[0].length) : text;
+          let cls = "rule-pass";
+          let label = "PASS";
+          if (failed.has(name) || tagWord === "FAIL") {
+            cls = "rule-fail";
+            label = "FAIL";
+          } else if (tagWord.startsWith("WARN")) {
+            cls = "rule-warn";
+            label = "WARN";
+          }
+          const readyNote = readyRuleIds.has(name) ? '<span class="ready-badge">Ready rule</span>' : "";
+          return `<div class="rule-item ${cls}"><div class="rule-top"><strong>${label} &middot; ${esc(humanRule(name))}</strong>${readyNote}</div><div>${esc(body)}</div></div>`;
+        })
+        .join("");
     }
-    listEl.innerHTML = entries
-      .map(([name, detail]) => {
-        const text = String(detail ?? "");
-        const m = text.match(/^\s*(PASS|FAIL)\b\s*/i);
-        const detailSaysFail = !!m && m[1].toUpperCase() === "FAIL";
-        const body = m ? text.slice(m[0].length) : text;
-        // The scanner's detail text and failed_rules can disagree (e.g. volume reads FAIL
-        // but is not in failed_rules). Show that as a warning instead of a false PASS.
-        let cls = "rule-pass";
-        let label = "PASS";
-        if (failed.has(name)) {
-          cls = "rule-fail";
-          label = "FAIL";
-        } else if (detailSaysFail) {
-          cls = "rule-warn";
-          label = "WARN";
-        }
-        return `<div class="rule-item ${cls}"><strong>${label} &middot; ${esc(humanRule(name))}:</strong> ${esc(body)}</div>`;
-      })
-      .join("");
+    updatePositionSizeHelper(ev);
   }
 
+  // ---- Position Size Helper ----
+  function loadPosInputs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(POS_STORAGE_KEY) || "{}");
+      const cap = document.getElementById("posCapital");
+      const rsk = document.getElementById("posRiskPct");
+      if (cap && raw.capital) cap.value = raw.capital;
+      if (rsk && raw.riskPct) rsk.value = raw.riskPct;
+    } catch (e) {}
+  }
+
+  function savePosInputs() {
+    try {
+      const cap = document.getElementById("posCapital")?.value || "100000";
+      const rsk = document.getElementById("posRiskPct")?.value || "1.0";
+      localStorage.setItem(POS_STORAGE_KEY, JSON.stringify({ capital: cap, riskPct: rsk }));
+    } catch (e) {}
+  }
+
+  function updatePositionSizeHelper(evOpt) {
+    const outEl = document.getElementById("posOutput");
+    if (!outEl) return;
+    let ev = evOpt;
+    if (ev === undefined && state.selectedSymbol) {
+      const payload = state.chartDataCache.get(state.selectedSymbol);
+      ev = payload?.timeframes?.[state.chartTf]?.eval || null;
+    }
+    if (!ev) {
+      outEl.textContent = "Select a stock to calculate quantity.";
+      return;
+    }
+    const capital = Number(document.getElementById("posCapital")?.value);
+    const riskPct = Number(document.getElementById("posRiskPct")?.value);
+    const entry = Number(ev.passed_required ? ev.close : ev.breakout_level);
+    const stop = Number(ev.stop);
+    const perShare = entry - stop;
+
+    if (!Number.isFinite(capital) || !Number.isFinite(riskPct) || capital <= 0 || riskPct <= 0 || !Number.isFinite(perShare) || perShare <= 0) {
+      outEl.textContent = "Invalid entry/stop or inputs for sizing.";
+      return;
+    }
+    const riskAmt = capital * (riskPct / 100);
+    const qty = Math.floor(riskAmt / perShare);
+    const posVal = qty * entry;
+    outEl.innerHTML = `<strong>Qty: ${qty} shares</strong> &middot; Entry ${fmtNum(entry)} / Stop ${fmtNum(stop)}<br/>Position: &#8377;${Math.round(posVal).toLocaleString("en-IN")} &middot; Risk: &#8377;${Math.round(qty * perShare).toLocaleString("en-IN")}`;
+  }
+
+  // ---- Browser Notifications ----
+  function syncNotifyBtn() {
+    const btn = document.getElementById("notifyToggle");
+    const lbl = document.getElementById("notifyLabel");
+    if (!btn || !lbl) return;
+    btn.setAttribute("aria-pressed", state.notifyEnabled ? "true" : "false");
+    lbl.textContent = state.notifyEnabled ? "Notify: On" : "Notify: Off";
+  }
+
+  async function toggleBrowserNotify() {
+    if (state.notifyEnabled) {
+      state.notifyEnabled = false;
+      try { localStorage.setItem(NOTIFY_STORAGE_KEY, "off"); } catch (e) {}
+      syncNotifyBtn();
+      announce("Browser notifications turned off");
+      return;
+    }
+    if (typeof Notification === "undefined") {
+      announce("Browser notifications are not supported here");
+      return;
+    }
+    let perm = Notification.permission;
+    if (perm === "default") {
+      perm = await Notification.requestPermission();
+    }
+    if (perm !== "granted") {
+      announce("Notification permission was not granted");
+      return;
+    }
+    state.notifyEnabled = true;
+    try { localStorage.setItem(NOTIFY_STORAGE_KEY, "on"); } catch (e) {}
+    syncNotifyBtn();
+    checkBreakoutNotifications(false);
+    announce("Browser alerts enabled for new breakouts");
+  }
+
+  function checkBreakoutNotifications(fireAlerts) {
+    if (!state.summary) return;
+    const currentKeys = [];
+    const rowsByKey = new Map();
+    for (const [tf, obj] of Object.entries(state.summary.results || {})) {
+      for (const r of (obj.breakouts || [])) {
+        const k = `${tf}|${r.symbol}|${r.timestamp}`;
+        currentKeys.push(k);
+        rowsByKey.set(k, r);
+      }
+    }
+    let prev = [];
+    try { prev = JSON.parse(localStorage.getItem(SEEN_BK_KEY) || "[]"); } catch (e) {}
+    const prevSet = new Set(prev);
+    const fresh = currentKeys.filter((k) => !prevSet.has(k));
+    try { localStorage.setItem(SEEN_BK_KEY, JSON.stringify(currentKeys)); } catch (e) {}
+
+    if (fireAlerts && state.notifyEnabled && prev.length && fresh.length && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      const sample = fresh.slice(0, 3).map((k) => {
+        const r = rowsByKey.get(k);
+        return `${r.symbol} (${String(r.timeframe).toUpperCase()}) @ ${fmtNum(r.close)}`;
+      }).join(", ");
+      new Notification(`Tight-Coil: ${fresh.length} new breakout(s)`, { body: sample });
+    }
+  }
+
+  // ---- Navigation & Synced Filters ----
   function setUniverse(univVal) {
     state.univ = univVal;
-    document.querySelectorAll("#univTabs .seg-btn").forEach((b) => {
+    document.querySelectorAll("#univTabs .univ-item").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-univ") === univVal);
     });
     document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => {
@@ -751,12 +1382,7 @@
 
     const crumbSection = document.getElementById("breadcrumbSection");
     if (crumbSection) {
-      const labelMap = {
-        scanner: "Scanner",
-        signals: "Signals Log",
-        watchlist: "Watchlist",
-        nearmisses: "Near Misses",
-      };
+      const labelMap = { scanner: "Scanner", signals: "Signals Log", watchlist: "Watchlist", nearmisses: "Near Misses" };
       crumbSection.textContent = labelMap[scrollTargetId || view] || "Scanner";
     }
 
@@ -771,7 +1397,7 @@
   }
 
   function setNavActive(nav) {
-    document.querySelectorAll("#sidebarNav .nav-link, #mobileNav .seg-btn").forEach((n) => {
+    document.querySelectorAll("#sidebarNav .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((n) => {
       n.classList.toggle("active", n.getAttribute("data-nav") === nav);
     });
   }
@@ -780,27 +1406,6 @@
     setNavActive(nav);
     if (nav === "signals") switchView("signals", "signals");
     else switchView("scanner", nav === "scanner" ? null : nav);
-  }
-
-  // Section navigation for screens where the sidebar is hidden (<= 960px).
-  function buildMobileNav() {
-    const host = document.querySelector(".mobile-filters");
-    if (!host || document.getElementById("mobileNav")) return;
-    const items = [
-      ["scanner", "Scanner"],
-      ["watchlist", "Watchlist"],
-      ["nearmisses", "Near Misses"],
-      ["signals", "Signals"],
-    ];
-    const nav = document.createElement("div");
-    nav.className = "segmented mobile-nav";
-    nav.id = "mobileNav";
-    nav.setAttribute("role", "group");
-    nav.setAttribute("aria-label", "Dashboard sections");
-    nav.innerHTML = items
-      .map(([k, l], i) => `<button type="button" class="seg-btn${i === 0 ? " active" : ""}" data-nav="${k}">${l}</button>`)
-      .join("");
-    host.insertBefore(nav, host.firstChild);
   }
 
   function enhanceTabs() {
@@ -818,12 +1423,43 @@
   }
 
   function wireControls() {
-    const themeBtn = document.getElementById("themeToggle");
-    if (themeBtn) {
-      themeBtn.addEventListener("click", () => {
-        applyTheme(state.theme === "dark" ? "light" : "dark", true);
-      });
-    }
+    const toggleTheme = () => applyTheme(state.theme === "dark" ? "light" : "dark", true);
+    document.getElementById("themeToggle")?.addEventListener("click", toggleTheme);
+    document.getElementById("themeToggleMob")?.addEventListener("click", toggleTheme);
+
+    document.getElementById("howItWorksBtn")?.addEventListener("click", (e) => openDrawer(e.currentTarget));
+    document.getElementById("howItWorksSideBtn")?.addEventListener("click", (e) => openDrawer(e.currentTarget));
+    document.getElementById("howItWorksMobBtn")?.addEventListener("click", (e) => openDrawer(e.currentTarget));
+    document.getElementById("drawerCloseBtn")?.addEventListener("click", closeDrawer);
+    document.getElementById("drawerBackdrop")?.addEventListener("click", closeDrawer);
+    document.getElementById("termPopoverClose")?.addEventListener("click", closeTermPopover);
+    document.getElementById("notifyToggle")?.addEventListener("click", toggleBrowserNotify);
+    document.getElementById("closeMobileChartBtn")?.addEventListener("click", () => closeMobileChartModal(false));
+
+    document.getElementById("mobSearchJump")?.addEventListener("click", () => {
+      const mob = document.getElementById("mobileSearchInput");
+      if (mob) {
+        mob.scrollIntoView({ behavior: "smooth", block: "center" });
+        mob.focus();
+      }
+    });
+
+    document.getElementById("heroCoverageBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const pop = document.getElementById("skippedPopover");
+      const btn = e.currentTarget;
+      if (!pop) return;
+      const hidden = pop.classList.toggle("hidden");
+      btn.setAttribute("aria-expanded", hidden ? "false" : "true");
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#termPopover") && !e.target.closest(".th-help")) closeTermPopover();
+      if (!e.target.closest(".hero-coverage-wrap")) {
+        document.getElementById("skippedPopover")?.classList.add("hidden");
+        document.getElementById("heroCoverageBtn")?.setAttribute("aria-expanded", "false");
+      }
+    });
 
     document.querySelectorAll("#tfTabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -834,38 +1470,24 @@
       });
     });
 
-    document.querySelectorAll("#univTabs .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        setUniverse(btn.getAttribute("data-univ"));
-      });
+    document.querySelectorAll("#univTabs .univ-item").forEach((btn) => {
+      btn.addEventListener("click", () => setUniverse(btn.getAttribute("data-univ")));
     });
-
     document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        setUniverse(btn.getAttribute("data-muniv"));
-      });
+      btn.addEventListener("click", () => setUniverse(btn.getAttribute("data-muniv")));
     });
 
     document.getElementById("tightOnlyToggle").addEventListener("change", (e) => {
       state.tightOnly = e.target.checked;
       renderTables();
     });
-
     document.getElementById("dryVolOnlyToggle").addEventListener("change", (e) => {
       state.dryVolOnly = e.target.checked;
       renderTables();
     });
 
-    document.getElementById("searchInput").addEventListener("input", (e) => {
-      setSearchQuery(e.target.value);
-    });
-
-    const mobSearch = document.getElementById("mobileSearchInput");
-    if (mobSearch) {
-      mobSearch.addEventListener("input", (e) => {
-        setSearchQuery(e.target.value);
-      });
-    }
+    document.getElementById("searchInput").addEventListener("input", (e) => setSearchQuery(e.target.value));
+    document.getElementById("mobileSearchInput")?.addEventListener("input", (e) => setSearchQuery(e.target.value));
 
     document.querySelectorAll("#viewTabs .view-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -875,9 +1497,15 @@
       });
     });
 
-    buildMobileNav();
-    document.querySelectorAll("#sidebarNav .nav-link, #mobileNav .seg-btn").forEach((btn) => {
+    document.querySelectorAll("#sidebarNav .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
       btn.addEventListener("click", () => goTo(btn.getAttribute("data-nav")));
+    });
+
+    document.querySelectorAll("[data-export]").forEach((btn) => {
+      btn.addEventListener("click", () => exportTableCsv(btn.getAttribute("data-export")));
+    });
+    document.querySelectorAll("[data-copy]").forEach((btn) => {
+      btn.addEventListener("click", () => copyTableSymbols(btn.getAttribute("data-copy"), btn));
     });
 
     document.querySelectorAll("#chartTfTabs .seg-btn").forEach((btn) => {
@@ -895,14 +1523,22 @@
 
     ["showEmas", "showLevels", "showCoil", "showPivots"].forEach((id) => {
       document.getElementById(id).addEventListener("change", () => {
+        renderChartLegend();
         if (!state.selectedSymbol) return;
         const payload = state.chartDataCache.get(state.selectedSymbol);
         if (payload) renderChart(payload);
       });
     });
 
+    ["posCapital", "posRiskPct"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("input", () => {
+        savePosInputs();
+        updatePositionSizeHelper();
+      });
+    });
+
     document.getElementById("shotBtn").addEventListener("click", () => {
-      if (!state.tvChart) return;
+      if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function") return;
       const canvas = state.tvChart.takeScreenshot();
       const link = document.createElement("a");
       link.download = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
@@ -910,29 +1546,112 @@
       link.click();
     });
 
-    window.addEventListener("resize", () => {
-      if (!state.tvChart) return;
-      const container = document.getElementById("tvChart");
-      state.tvChart.applyOptions({ width: container.clientWidth || 640 });
+    // Global shortcuts: Ctrl/Cmd+K focuses search, Esc closes overlays or clears search
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const mob = document.getElementById("mobileSearchInput");
+        const target = (window.innerWidth <= 960 && mob) ? mob : document.getElementById("searchInput");
+        if (target) {
+          target.focus();
+          target.select();
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        if (!document.getElementById("rulesDrawer")?.classList.contains("hidden")) {
+          closeDrawer();
+        } else if (!document.getElementById("skippedPopover")?.classList.contains("hidden")) {
+          document.getElementById("skippedPopover")?.classList.add("hidden");
+          document.getElementById("heroCoverageBtn")?.setAttribute("aria-expanded", "false");
+        } else if (!document.getElementById("termPopover")?.classList.contains("hidden")) {
+          closeTermPopover();
+        } else if (document.getElementById("chartInspectorSection")?.classList.contains("inspector-mobile-open")) {
+          closeMobileChartModal(false);
+        } else if (document.activeElement === document.getElementById("searchInput") || document.activeElement === document.getElementById("mobileSearchInput")) {
+          setSearchQuery("");
+        }
+      }
     });
+
+    // Mobile Back button & horizontal swipe-right gesture closes full-screen chart
+    window.addEventListener("popstate", () => closeMobileChartModal(true));
+    let touchStartX = null;
+    const inspSec = document.getElementById("chartInspectorSection");
+    if (inspSec) {
+      inspSec.addEventListener("touchstart", (e) => {
+        touchStartX = e.touches[0] ? e.touches[0].clientX : null;
+      }, { passive: true });
+      inspSec.addEventListener("touchend", (e) => {
+        if (touchStartX != null && e.changedTouches[0] && e.changedTouches[0].clientX - touchStartX > 90) {
+          closeMobileChartModal(false);
+        }
+        touchStartX = null;
+      }, { passive: true });
+    }
   }
 
-  async function init() {
-    applyTheme(readSavedTheme(), false);
-    wireControls();
-    enhanceTabs();
+  async function loadSummary(isPoll) {
+    const errEl = document.getElementById("loadErrorBanner");
     try {
       const resp = await fetch("data/summary.json", { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.summary = await resp.json();
-      renderTopPills();
+      try {
+        if (state.summary.generated_at_ist) localStorage.setItem(LAST_GOOD_KEY, state.summary.generated_at_ist);
+      } catch (e) {}
+      errEl?.classList.add("hidden");
+      renderTopAndHero();
       renderTables();
       renderSignalsLog();
+      checkBreakoutNotifications(Boolean(isPoll));
     } catch (err) {
-      document.getElementById("statusPills").innerHTML = `<span class="pill pill-closed">Failed to load data/summary.json (${esc(err.message)})</span>`;
-      const kpi = document.getElementById("kpiGrid");
-      if (kpi) kpi.innerHTML = "";
+      let lastGood = "";
+      try { lastGood = localStorage.getItem(LAST_GOOD_KEY) || ""; } catch (e) {}
+      if (!isPoll) {
+        document.getElementById("statusPills").innerHTML = '<span class="pill pill-stale-danger">Data Unavailable</span>';
+        const hm = document.getElementById("heroMarketStatus");
+        const hl = document.getElementById("heroLastScan");
+        const hc = document.getElementById("heroCoverageText");
+        const hp = document.getElementById("heroMarketPillText");
+        const hf = document.getElementById("heroFreshPill");
+        const mkt = getIstClock().marketOpen ? "Market Open" : "Market Closed";
+        if (hm) hm.textContent = mkt;
+        if (hp) hp.textContent = mkt;
+        if (hf) hf.textContent = "Data unavailable";
+        if (hl) hl.textContent = lastGood || "-";
+        if (hc) hc.textContent = "Unavailable";
+        const kpi = document.getElementById("kpiGrid");
+        if (kpi) kpi.innerHTML = "";
+        ["breakoutCount", "watchlistCount", "nearMissCount", "signalsCount"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = "0";
+        });
+        destroyChart();
+        const chartEl = document.getElementById("tvChart");
+        if (chartEl) chartEl.innerHTML = '<div class="empty-state-box" style="margin:24px;">Chart data unavailable until summary.json loads.</div>';
+      }
+      if (errEl) {
+        errEl.classList.remove("hidden");
+        errEl.innerHTML = `<div><strong>Failed to load summary.json (${esc(err.message)})</strong>${lastGood ? `<div class="hint">Last good data: ${esc(lastGood)}</div>` : ""}</div><button type="button" class="btn-outline" id="retryLoadBtn">Retry</button>`;
+        document.getElementById("retryLoadBtn")?.addEventListener("click", () => loadSummary(false));
+      }
+      announce(`Failed to load summary.json: ${err.message}`);
     }
+  }
+
+  async function init() {
+    loadPosInputs();
+    try {
+      state.notifyEnabled = localStorage.getItem(NOTIFY_STORAGE_KEY) === "on" && typeof Notification !== "undefined" && Notification.permission === "granted";
+    } catch (e) {}
+    syncNotifyBtn();
+    applyTheme(readSavedTheme(), false);
+    wireControls();
+    enhanceTabs();
+    renderChartLegend();
+    await loadSummary(false);
+    setInterval(() => loadSummary(true), 5 * 60 * 1000);
   }
 
   init();
