@@ -48,5 +48,6 @@ jobs:
             echo "No changes in docs/data or signals_log.csv to commit."
           else
             git commit -m "chore: update screener site data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+            git pull --rebase origin main
             git push
           fi

@@ -285,8 +285,12 @@
   }
 
   function statusBadge(r) {
-    const label = r.status_label || (r.status === "forming" || r.is_forming ? "Forming" : String(r.status || "Confirmed").replace(/_/g, " "));
+    let label = r.status_label || (r.status === "forming" || r.is_forming ? "Forming" : String(r.status || "Confirmed").replace(/_/g, " "));
     const isForming = r.is_forming || r.status === "forming";
+    if (isForming && !getIstClock().marketOpen) {
+      const m = String(state.summary?.generated_at_ist || "").match(/(\d{2}:\d{2})/);
+      if (m) label = `${label} @ ${m[1]}`;
+    }
     return `<span class="tag ${isForming ? "tag-forming" : "tag-confirmed"}">${esc(label)}</span>`;
   }
 
