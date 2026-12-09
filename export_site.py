@@ -19,10 +19,12 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import html
 import json
 import logging
 import math
 import re
+import statistics
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -35,6 +37,7 @@ from providers import (
     fetch_nse_all_equity_symbols,
     fetch_nse_fno_symbols,
     fetch_nse_young_ipo_symbols,
+    format_yf_ticker,
     now_ist,
 )
 from screener import (
@@ -358,6 +361,10 @@ def build_rules_metadata(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "CoilW%": "Consolidation box height as percent of close: (Coil High - Coil Low) / Close * 100.",
         "Conf": "Multi-timeframe confluence: other timeframes (1D / 1H / 15M) where the symbol is also breaking out or coiling.",
         "Risk%": "Stop distance from entry/trigger to coil low: (Entry - Stop) / Entry * 100.",
+        "RSI(14)": "14-period Wilder Relative Strength Index showing momentum strength (typically 55-75 on healthy coils).",
+        "RS Nifty": "20-bar percentage outperformance of the stock relative to the Nifty 50 index (^NSEI).",
+        "2R / 3R": "Reward-to-risk target projections from Entry/Trigger using Risk = (Entry - Stop).",
+        "Sector": "NSE industry sector classification for spotting sector-wide momentum clusters.",
     }
     return {"rules": rules_list, "terms": terms}
 
@@ -383,6 +390,8 @@ def eval_to_dict(
     confluence_map: Dict[str, str],
     now_dt: Optional[dt.datetime] = None,
     cfg: Dict[str, Any] = CONFIG,
+    rs_map: Optional[Dict[str, float]] = None,
+    sector_map: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Serialize a RuleEval instance cleanly into JSON-friendly fields."""
     cur_dt = now_dt or now_ist()
@@ -391,9 +400,15 @@ def eval_to_dict(
     else:
         status = "forming" if ev.is_forming else "confirmed"
         status_label = "Forming" if ev.is_forming else "Confirmed"
+    entry_ref = float(ev.close if ev.passed_required else ev.breakout_level)
+    stop_val = float(ev.coil_low)
+    risk_ps = entry_ref - stop_val if (entry_ref > stop_val > 0) else 0.0
+    t2r = round(entry_ref + 2.0 * risk_ps, 2) if risk_ps > 0 else None
+    t3r = round(entry_ref + 3.0 * risk_ps, 2) if risk_ps > 0 else None
     return {
         "symbol": ev.symbol,
         "universe": universe_tag,
+        "sector": (sector_map or {}).get(ev.symbol, "Other"),
         "timeframe": ev.timeframe,
         "timestamp": str(ev.timestamp),
         "status": status,
@@ -405,7 +420,9 @@ def eval_to_dict(
         "pct_change": round(float(ev.pct_change), 2),
         "ext_ema21_pct": round(float(ev.ext_ema21_pct), 2),
         "breakout_level": round(float(ev.breakout_level), 2),
-        "stop": round(float(ev.coil_low), 2),
+        "stop": round(stop_val, 2),
+        "target_2r": t2r,
+        "target_3r": t3r,
         "risk_pct": round(float(ev.risk_pct), 2),
         "dist_to_breakout_pct": round(float(ev.dist_to_breakout_pct), 2),
         "coil_width_pct": round(float(ev.coil_width_pct), 2),
@@ -414,6 +431,8 @@ def eval_to_dict(
         "strong_close_ratio": round(float(ev.strong_close_ratio), 2),
         "vol_ratio": round(float(ev.vol_ratio), 2),
         "rvol_ratio": _safe_float(ev.rvol_ratio, 2),
+        "rsi14": _safe_float(ev.rsi14, 1),
+        "rs_nifty_pct": _safe_float((rs_map or {}).get(ev.symbol), 2),
         "coil_dry_vol": bool(ev.coil_dry_vol),
         "coil_vol_ratio": round(float(ev.coil_vol_ratio), 2),
         "is_tight_coil": bool(ev.is_tight_coil),
@@ -444,6 +463,8 @@ def build_symbol_chart_json(
     cfg: Dict[str, Any],
     generated_at: str,
     bars_to_show: int = DEFAULT_CHART_BARS,
+    rs_by_tf: Optional[Dict[str, Dict[str, float]]] = None,
+    sector_map: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Build lightweight chart JSON payload across available timeframes for one symbol."""
     tf_payloads: Dict[str, Any] = {}
@@ -460,6 +481,7 @@ def build_symbol_chart_json(
         ema21: List[Dict[str, Any]] = []
         ema50: List[Dict[str, Any]] = []
         ema200: List[Dict[str, Any]] = []
+        rsi14: List[Dict[str, Any]] = []
 
         for ts, row in view.iterrows():
             t_val = _chart_time(ts, tf)
@@ -480,14 +502,24 @@ def build_symbol_chart_json(
                     "volume": vol_v,
                 }
             )
-            for col, target in (("ema9", ema9), ("ema21", ema21), ("ema50", ema50), ("ema200", ema200)):
+            for col, target in (("ema9", ema9), ("ema21", ema21), ("ema50", ema50), ("ema200", ema200), ("rsi14", rsi14)):
                 if col in view.columns:
                     v = _safe_float(row[col], 2)
                     if v is not None:
                         target.append({"time": t_val, "value": v})
 
         ev = evals_by_tf.get(tf)
-        eval_dict = eval_to_dict(ev, universe_tag, confluence_by_tf.get(tf, {})) if ev else None
+        eval_dict = (
+            eval_to_dict(
+                ev,
+                universe_tag,
+                confluence_by_tf.get(tf, {}),
+                rs_map=(rs_by_tf or {}).get(tf),
+                sector_map=sector_map,
+            )
+            if ev
+            else None
+        )
 
         coil_box = None
         wedge_overlay = None
@@ -530,6 +562,7 @@ def build_symbol_chart_json(
             "ema21": ema21,
             "ema50": ema50,
             "ema200": ema200,
+            "rsi14": rsi14,
             "eval": eval_dict,
             "coil_box": coil_box,
             "wedge": wedge_overlay,
@@ -539,8 +572,260 @@ def build_symbol_chart_json(
     return {
         "symbol": symbol,
         "universe": universe_tag,
+        "sector": (sector_map or {}).get(symbol, "Other"),
         "generated_at_ist": generated_at,
         "timeframes": tf_payloads,
+    }
+
+
+_SECTOR_ALIASES: Dict[str, str] = {
+    "Financial Services": "Financials",
+    "Consumer Cyclical": "Consumer",
+    "Consumer Defensive": "FMCG",
+    "Technology": "IT",
+    "Communication Services": "Telecom",
+    "Basic Materials": "Materials",
+    "Healthcare": "Pharma & Health",
+    "Industrials": "Industrials",
+    "Energy": "Energy",
+    "Utilities": "Utilities",
+    "Real Estate": "Real Estate",
+}
+
+
+def _normalize_sector_name(raw: Optional[str]) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return "Other"
+    return _SECTOR_ALIASES.get(s, s)
+
+
+def _resolve_sectors(
+    symbols: Sequence[str],
+    cache_dir: Optional[Path],
+    provider: Any,
+    max_lookups: int = 180,
+) -> Dict[str, str]:
+    """Load cached sector names from ``cache/sectors.json`` and fetch missing ones via yfinance."""
+    sector_map: Dict[str, str] = {}
+    cache_file = (cache_dir / "sectors.json") if cache_dir is not None else None
+    if cache_file is not None and cache_file.exists():
+        try:
+            loaded = json.loads(cache_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                sector_map = {str(k).upper(): str(v) for k, v in loaded.items() if v}
+        except Exception:
+            sector_map = {}
+
+    missing = [s for s in symbols if s not in sector_map]
+    if missing and isinstance(provider, YFinanceProvider):
+        try:
+            import yfinance as yf
+        except Exception:
+            yf = None  # type: ignore[assignment]
+        if yf is not None:
+            dirty = False
+            for sym in missing[:max_lookups]:
+                try:
+                    info = yf.Ticker(format_yf_ticker(sym)).info or {}
+                    sec = _normalize_sector_name(info.get("sector"))
+                    sector_map[sym] = sec
+                    dirty = True
+                except Exception:
+                    sector_map[sym] = "Other"
+                    dirty = True
+            if dirty and cache_file is not None:
+                try:
+                    cache_file.parent.mkdir(parents=True, exist_ok=True)
+                    cache_file.write_text(json.dumps(sector_map, indent=2, sort_keys=True), encoding="utf-8")
+                except Exception:
+                    pass
+
+    return {s: sector_map.get(s, "Other") for s in symbols}
+
+
+def _compute_nifty_rs_for_tf(
+    provider: Any,
+    symbols: Sequence[str],
+    tf: str,
+    lookback_days: int,
+    bars_period: int = 20,
+) -> Dict[str, float]:
+    """Compute 20-bar percentage outperformance of each symbol vs Nifty 50 (``^NSEI``)."""
+    if not symbols:
+        return {}
+    try:
+        if getattr(provider, "name", "") == "angelone":
+            return {}
+        df_n = provider.fetch_ohlcv("^NSEI", tf, lookback_days=min(int(lookback_days), 120), refresh_cache=False)
+    except Exception:
+        df_n = None
+    if df_n is None or len(df_n) < bars_period + 1:
+        return {}
+    try:
+        n_base = float(df_n["close"].iloc[-(bars_period + 1)])
+        n_last = float(df_n["close"].iloc[-1])
+        if n_base <= 0:
+            return {}
+        nifty_ret = (n_last / n_base - 1.0) * 100.0
+    except Exception:
+        return {}
+
+    rs_out: Dict[str, float] = {}
+    for sym in symbols:
+        try:
+            df_s = provider.fetch_ohlcv(sym, tf, lookback_days=min(int(lookback_days), 120), refresh_cache=False)
+            if df_s is None or len(df_s) < bars_period + 1:
+                continue
+            s_base = float(df_s["close"].iloc[-(bars_period + 1)])
+            s_last = float(df_s["close"].iloc[-1])
+            if s_base > 0:
+                rs_out[sym] = round(((s_last / s_base - 1.0) * 100.0) - nifty_ret, 2)
+        except Exception:
+            continue
+    return rs_out
+
+
+def compute_signal_outcomes(
+    csv_path: Path,
+    recent_rows: List[Dict[str, str]],
+    provider: Any,
+    lookback_map: Dict[str, int],
+    max_eval: int = 150,
+) -> Dict[str, Any]:
+    """Measure post-trigger forward returns (+1/+3/+5/+10 bars & 10b max drawdown) for logged signals."""
+    horizons = (1, 3, 5, 10)
+    empty_payload: Dict[str, Any] = {
+        "evaluated_signals": 0,
+        "overall": {"count": 0, "win_rate_5b_pct": None, "avg_ret_5b_pct": None, "med_ret_5b_pct": None, "avg_mdd_10b_pct": None},
+        "by_timeframe": {},
+    }
+    if not csv_path.exists():
+        return empty_payload
+    try:
+        with csv_path.open("r", encoding="utf-8", errors="ignore", newline="") as fh:
+            all_rows = list(csv.DictReader(fh))
+    except Exception:
+        return empty_payload
+
+    dedup: Dict[Tuple[str, str, str], Dict[str, str]] = {}
+    for r in all_rows:
+        ts = str(r.get("timestamp", "")).strip()
+        tf = str(r.get("timeframe", "")).strip().lower()
+        sym = str(r.get("symbol", "")).strip().upper()
+        if not ts or not sym or tf not in ("1d", "1h", "15m"):
+            continue
+        conf = str(r.get("confirmed", "")).strip().lower()
+        if conf == "faded":
+            continue
+        k = (ts, tf, sym)
+        prev = dedup.get(k)
+        if prev is None or conf == "true":
+            dedup[k] = r
+
+    candidates = list(dedup.values())[-max_eval:]
+    df_cache: Dict[Tuple[str, str], pd.DataFrame] = {}
+    outcomes_by_key: Dict[Tuple[str, str, str], Dict[str, Optional[float]]] = {}
+    stats_bucket: Dict[str, Dict[str, List[float]]] = {}
+
+    for r in candidates:
+        sym = str(r.get("symbol", "")).strip().upper()
+        tf = str(r.get("timeframe", "")).strip().lower()
+        ts_raw = str(r.get("timestamp", "")).strip()
+        cache_k = (sym, tf)
+        if cache_k not in df_cache:
+            try:
+                lb = int(lookback_map.get(tf, 300))
+                df_cache[cache_k] = provider.fetch_ohlcv(sym, tf, lookback_days=lb, refresh_cache=False)
+            except Exception:
+                df_cache[cache_k] = pd.DataFrame()
+        df = df_cache[cache_k]
+        if df is None or df.empty:
+            continue
+        try:
+            sig_ts = pd.Timestamp(ts_raw)
+            if sig_ts.tzinfo is None:
+                sig_ts = sig_ts.tz_localize(IST)
+            else:
+                sig_ts = sig_ts.tz_convert(IST)
+            if tf == "1d":
+                sig_ts = sig_ts.normalize()
+            pos = int(df.index.searchsorted(sig_ts))
+            if pos >= len(df):
+                continue
+            if abs((df.index[pos] - sig_ts).total_seconds()) > (86400 * 2 if tf == "1d" else 7200):
+                continue
+            entry_px = float(r.get("close") or 0.0)
+            if entry_px <= 0:
+                entry_px = float(df["close"].iloc[pos])
+            if entry_px <= 0:
+                continue
+        except Exception:
+            continue
+
+        row_res: Dict[str, Optional[float]] = {}
+        bkt = stats_bucket.setdefault(tf, {f"{h}b": [] for h in horizons} | {"mdd10b": []})
+        for h in horizons:
+            if pos + h < len(df):
+                ret_h = (float(df["close"].iloc[pos + h]) / entry_px - 1.0) * 100.0
+                row_res[f"ret_{h}b_pct"] = round(ret_h, 2)
+                bkt[f"{h}b"].append(ret_h)
+        if pos + 1 < len(df):
+            fwd_lows = df["low"].iloc[pos + 1 : pos + 11]
+            if not fwd_lows.empty:
+                mdd = (float(fwd_lows.min()) / entry_px - 1.0) * 100.0
+                bkt["mdd10b"].append(mdd)
+            row_res["ret_latest_pct"] = round((float(df["close"].iloc[-1]) / entry_px - 1.0) * 100.0, 2)
+        outcomes_by_key[(ts_raw, tf, sym)] = row_res
+
+    for row in recent_rows:
+        k = (
+            str(row.get("timestamp", "")).strip(),
+            str(row.get("timeframe", "")).strip().lower(),
+            str(row.get("symbol", "")).strip().upper(),
+        )
+        res = outcomes_by_key.get(k)
+        if res:
+            if res.get("ret_5b_pct") is not None:
+                row["ret_5b_pct"] = f"{res['ret_5b_pct']:.2f}"
+            if res.get("ret_latest_pct") is not None:
+                row["ret_latest_pct"] = f"{res['ret_latest_pct']:.2f}"
+
+    by_tf_out: Dict[str, Any] = {}
+    all_5b: List[float] = []
+    all_mdd: List[float] = []
+    for tf, bkt in stats_bucket.items():
+        hz_out: Dict[str, Any] = {}
+        for h in horizons:
+            vals = bkt[f"{h}b"]
+            if not vals:
+                continue
+            wins = sum(1 for v in vals if v > 0)
+            hz_out[f"{h}b"] = {
+                "count": len(vals),
+                "win_rate_pct": round(wins / len(vals) * 100.0, 1),
+                "avg_ret_pct": round(statistics.mean(vals), 2),
+                "med_ret_pct": round(statistics.median(vals), 2),
+            }
+        all_5b.extend(bkt["5b"])
+        all_mdd.extend(bkt["mdd10b"])
+        by_tf_out[tf] = {
+            "count": max((v["count"] for v in hz_out.values()), default=0),
+            "horizons": hz_out,
+            "avg_mdd_10b_pct": round(statistics.mean(bkt["mdd10b"]), 2) if bkt["mdd10b"] else None,
+        }
+
+    overall = {
+        "count": len(outcomes_by_key),
+        "win_rate_5b_pct": round(sum(1 for v in all_5b if v > 0) / len(all_5b) * 100.0, 1) if all_5b else None,
+        "avg_ret_5b_pct": round(statistics.mean(all_5b), 2) if all_5b else None,
+        "med_ret_5b_pct": round(statistics.median(all_5b), 2) if all_5b else None,
+        "avg_mdd_10b_pct": round(statistics.mean(all_mdd), 2) if all_mdd else None,
+    }
+    return {
+        "evaluated_signals": len(outcomes_by_key),
+        "overall": overall,
+        "by_timeframe": by_tf_out,
     }
 
 
@@ -582,8 +867,8 @@ def run_export(
     )
 
     cfg = dict(CONFIG)
+    cache_dir: Optional[Path] = root / str(cfg.get("cache_dir", "cache"))
     if provider is None:
-        cache_dir = root / str(cfg.get("cache_dir", "cache"))
         provider = YFinanceProvider(
             cache_dir=cache_dir,
             cache_format=str(cfg.get("cache_format", "parquet")),
@@ -591,10 +876,12 @@ def run_export(
         )
 
     prev_summary_keys: Set[Tuple[str, str, str]] = set()
+    prev_daily_summary_date = ""
     summary_path = output_dir / "summary.json"
     if summary_path.exists():
         try:
             old_sum = json.loads(summary_path.read_text(encoding="utf-8"))
+            prev_daily_summary_date = str(old_sum.get("daily_summary_date", ""))
             for prev_tf, tf_obj in (old_sum.get("results") or {}).items():
                 for row in tf_obj.get("breakouts") or []:
                     prev_summary_keys.add((str(prev_tf), str(row.get("symbol", "")), str(row.get("timestamp", ""))))
@@ -631,12 +918,14 @@ def run_export(
         tf: compute_confluence_map(results_by_tf, current_tf=tf) for tf in tf_list
     }
 
-    tf_summary: Dict[str, Any] = {}
+    lookback_map = dict(cfg.get("lookback_days", {"15m": 60, "1h": 180, "1d": 500}))
+    grouped_evals: Dict[str, Tuple[List[RuleEval], List[RuleEval], List[RuleEval]]] = {}
     chart_targets: Set[str] = set()
     eval_lookup: Dict[str, Dict[str, RuleEval]] = {}
     all_evals_flat: List[RuleEval] = []
     new_breakouts_for_alert: List[RuleEval] = []
     evaluated_symbols_set: Set[str] = set()
+    rs_by_tf: Dict[str, Dict[str, float]] = {}
 
     for tf in tf_list:
         evals = results_by_tf.get(tf, [])
@@ -668,16 +957,30 @@ def run_export(
         near_misses.sort(key=lambda e: (len(e.failed_rules), -e.quality_score, e.symbol))
         near_misses = near_misses[:near_miss_limit]
 
-        cmap = confluence_by_tf[tf]
-        b_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg) for e in breakouts]
-        w_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg) for e in watchlist]
-        n_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg) for e in near_misses]
+        grouped_evals[tf] = (breakouts, watchlist, near_misses)
+        tf_syms = [e.symbol for e in (breakouts + watchlist + near_misses)]
+        chart_targets.update(tf_syms)
+        rs_by_tf[tf] = _compute_nifty_rs_for_tf(provider, tf_syms, tf, int(lookback_map.get(tf, 180)))
 
-        for row in b_rows + w_rows + n_rows:
-            chart_targets.add(row["symbol"])
+    sector_map = _resolve_sectors(sorted(chart_targets), cache_dir, provider)
+
+    tf_summary: Dict[str, Any] = {}
+    sector_counter: Dict[str, int] = {}
+    for tf in tf_list:
+        breakouts, watchlist, near_misses = grouped_evals[tf]
+        cmap = confluence_by_tf[tf]
+        rs_map = rs_by_tf.get(tf, {})
+        b_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg, rs_map=rs_map, sector_map=sector_map) for e in breakouts]
+        w_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg, rs_map=rs_map, sector_map=sector_map) for e in watchlist]
+        n_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg, rs_map=rs_map, sector_map=sector_map) for e in near_misses]
+
+        if tf == "1d" or len(tf_list) == 1:
+            for row in b_rows + w_rows:
+                sec = str(row.get("sector") or "Other")
+                sector_counter[sec] = sector_counter.get(sec, 0) + 1
 
         tf_summary[tf] = {
-            "evaluated": len(evals),
+            "evaluated": len(results_by_tf.get(tf, [])),
             "breakout_count": len(b_rows),
             "watchlist_count": len(w_rows),
             "tight_watchlist_count": sum(1 for r in w_rows if r["is_tight_coil"]),
@@ -700,13 +1003,45 @@ def run_export(
     )
 
     if prev_summary_keys and new_breakouts_for_alert:
-        alert_lines = ["Tight-Coil NSE New Breakout(s):"]
-        for bk in new_breakouts_for_alert[:15]:
+        alert_lines = ["🚨 Tight-Coil NSE Breakout Alert (@tradematricx)"]
+        for bk in new_breakouts_for_alert[:12]:
+            coil_tag = "TIGHT" if bk.is_tight_coil else "WIDE"
+            risk_ps = max(0.0, float(bk.close) - float(bk.coil_low))
+            t2r = float(bk.close) + 2.0 * risk_ps
+            rvol_txt = f"{bk.rvol_ratio:.2f}x" if bk.rvol_ratio is not None else f"{bk.vol_ratio:.2f}x"
             alert_lines.append(
-                f"• {bk.symbol} [{bk.timeframe}] Close={bk.close:.2f} | "
-                f"Breakout={bk.breakout_level:.2f} | Stop={bk.coil_low:.2f} | Risk={bk.risk_pct:.2f}%"
+                f"• {bk.symbol} [{bk.timeframe.upper()} · {coil_tag}] "
+                f"Close={bk.close:.2f} | Breakout={bk.breakout_level:.2f} | "
+                f"Stop={bk.coil_low:.2f} | Risk={bk.risk_pct:.2f}% | 2R={t2r:.2f} | Vol={rvol_txt}"
             )
+        alert_lines.append("Live Screener: https://sanjay-mech.github.io/Tight-coil/")
         send_telegram_alert("\n".join(alert_lines))
+
+    today_iso = now.strftime("%Y-%m-%d")
+    daily_summary_date = prev_daily_summary_date
+    if (
+        prev_summary_keys
+        and prev_daily_summary_date != today_iso
+        and now.weekday() < 5
+        and now.time() >= dt.time(15, 30)
+        and not is_holiday
+        and "1d" in grouped_evals
+    ):
+        b1d, w1d, _ = grouped_evals["1d"]
+        wrap_lines = [f"📊 Tight-Coil Daily Close Wrap ({today_iso}) · @tradematricx"]
+        if b1d:
+            wrap_lines.append(
+                "🔥 1D Breakouts: " + ", ".join(f"{e.symbol} ({e.close:.1f})" for e in b1d[:8])
+            )
+        top_w = [e for e in w1d if e.is_tight_coil][:6]
+        if top_w:
+            wrap_lines.append(
+                "🎯 Top Tight Coils for Tomorrow: "
+                + ", ".join(f"{e.symbol} ({e.readiness_score}/4, Dist {e.dist_to_breakout_pct:.2f}%)" for e in top_w)
+            )
+        wrap_lines.append("https://sanjay-mech.github.io/Tight-coil/")
+        send_telegram_alert("\n".join(wrap_lines))
+        daily_summary_date = today_iso
 
     # Prune old chart JSONs so repo stays small over repeated daily CI commits
     wanted_files = {f"{_safe_filename(sym)}.json" for sym in chart_targets}
@@ -718,7 +1053,6 @@ def run_export(
                 pass
 
     exported_charts = 0
-    lookback_map = dict(cfg.get("lookback_days", {"15m": 60, "1h": 180, "1d": 500}))
     for sym in sorted(chart_targets):
         bars_for_sym: Dict[str, pd.DataFrame] = {}
         for tf in tf_list:
@@ -743,12 +1077,20 @@ def run_export(
             cfg=cfg,
             generated_at=generated_at,
             bars_to_show=bars_to_show,
+            rs_by_tf=rs_by_tf,
+            sector_map=sector_map,
         )
         chart_path = charts_dir / f"{_safe_filename(sym)}.json"
         chart_path.write_text(json.dumps(chart_payload, separators=(",", ":")), encoding="utf-8")
         exported_charts += 1
 
     signals_tail = _read_recent_signals(signals_csv)
+    signal_outcomes = compute_signal_outcomes(signals_csv, signals_tail, provider, lookback_map)
+    sector_counts = [
+        {"sector": sec, "count": cnt}
+        for sec, cnt in sorted(sector_counter.items(), key=lambda x: (-x[1], x[0]))
+        if sec != "Other"
+    ]
     skipped_sym_set: Set[str] = set(no_data_symbols)
     for err_key in invalid_symbols:
         skipped_sym_set.add(err_key.split(":", 1)[0])
@@ -762,6 +1104,7 @@ def run_export(
         "generated_at_ist": generated_at,
         "generated_at_utc": generated_at_utc,
         "generated_iso": generated_iso,
+        "daily_summary_date": daily_summary_date,
         "market_open": bool(is_market_open(now, cfg)),
         "is_holiday": is_holiday,
         "closed_only": bool(closed_only),
@@ -774,6 +1117,8 @@ def run_export(
         "chart_symbols": exported_charts,
         "error_count": len(invalid_symbols) + int(scan_stats.get("fetch_errors", 0)),
         "scan_elapsed_s": round(elapsed_s, 2),
+        "sector_counts": sector_counts,
+        "signal_outcomes": signal_outcomes,
         "rules": build_rules_metadata(cfg),
         "results": tf_summary,
         "recent_signals": signals_tail,

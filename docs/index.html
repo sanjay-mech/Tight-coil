@@ -83,6 +83,10 @@
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
             <span>Signals Log</span>
           </button>
+          <button type="button" class="nav-item" data-nav="outcomes">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+            <span>Track Record</span>
+          </button>
         </div>
 
         <p class="side-section-label">Universes</p>
@@ -246,6 +250,11 @@
                       <input type="checkbox" id="dryVolOnlyToggle" />
                       <span>DryVol</span>
                     </label>
+                    <label class="toggle-chip" for="starredOnlyToggle">
+                      <input type="checkbox" id="starredOnlyToggle" />
+                      <span>&#9733; Starred (<span id="starredCountBadge">0</span>)</span>
+                    </label>
+                    <button type="button" class="press btn-sm preset-sort-btn" id="bestSetupsBtn" aria-pressed="false" title="Sort by TIGHT + Ready + Confluence + tightest Dist%">Best Setups</button>
                   </div>
                 </div>
               </div>
@@ -293,10 +302,14 @@
             </div>
           </section>
 
-          <!-- View Tabs (Scanner vs Signals Log) -->
+          <!-- Sector Rotation Heat Strip -->
+          <section class="sector-strip hidden" id="sectorStrip" aria-label="Sector filter"></section>
+
+          <!-- View Tabs (Scanner vs Signals Log vs Track Record) -->
           <div class="view-tabs" id="viewTabs" role="tablist">
             <button type="button" class="press view-tab active" data-view="scanner" role="tab" aria-selected="true">Scanner Tables</button>
             <button type="button" class="press view-tab" data-view="signals" role="tab" aria-selected="false">Triggered Signals Log</button>
+            <button type="button" class="press view-tab" data-view="outcomes" role="tab" aria-selected="false">Track Record</button>
           </div>
 
           <div id="scannerView" class="sections-stack">
@@ -423,6 +436,36 @@
             </section>
           </div>
 
+          <!-- TRACK RECORD & FORWARD OUTCOMES TAB -->
+          <div id="outcomesView" class="sections-stack hidden">
+            <section class="sec-block">
+              <header class="sec-head">
+                <div class="sec-title-col">
+                  <p class="sec-eyebrow"><span class="idx-chip bg-mint">STATS</span>Historical Follow-Through</p>
+                  <h2>Signal Track Record</h2>
+                  <p class="sec-sub">Live post-breakout forward returns computed from <code>signals_log.csv</code> (non-faded signals).</p>
+                </div>
+                <span class="sec-rule" aria-hidden="true"></span>
+                <div class="sec-meta-right">
+                  <div class="sec-big-count">
+                    <span class="mono-num" id="outcomesCount">0</span>
+                    <span class="label-mono">evaluated</span>
+                  </div>
+                </div>
+              </header>
+
+              <div class="outcomes-bento-grid" id="outcomesBento"></div>
+
+              <div class="card-frame">
+                <div class="table-scroll">
+                  <table class="data-table" id="outcomesTable">
+                    <tbody><tr><td><div class="skeleton skeleton-row"></div></td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          </div>
+
           <!-- 04 CHART INSPECTOR -->
           <section class="sec-block inspector-pane" id="chartInspectorSection" aria-label="Chart inspector">
             <header class="sec-head inspector-sec-head">
@@ -448,8 +491,11 @@
                 <div class="overlay-toggles">
                   <label for="showEmas"><input type="checkbox" id="showEmas" checked /> EMAs (9/21/50/200)</label>
                   <label for="showLevels"><input type="checkbox" id="showLevels" checked /> Trigger / Stop</label>
+                  <label for="showTargets"><input type="checkbox" id="showTargets" checked /> Targets (2R/3R)</label>
                   <label for="showCoil"><input type="checkbox" id="showCoil" checked /> Coil / Wedge</label>
                   <label for="showPivots"><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
+                  <label for="showRsi"><input type="checkbox" id="showRsi" checked /> RSI (14)</label>
+                  <span class="kbd-nav-hint" title="Flip charts with keyboard arrows"><kbd>&uarr;</kbd><kbd>&darr;</kbd> flip</span>
                 </div>
                 <div class="chart-legend" id="chartLegend" aria-label="Chart overlay legend"></div>
               </div>

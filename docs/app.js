@@ -6,8 +6,9 @@
   const NOTIFY_STORAGE_KEY = "tightcoil-notify";
   const SEEN_BK_KEY = "tightcoil-seen-breakouts";
   const LAST_GOOD_KEY = "tightcoil-last-good-time";
+  const STARRED_STORAGE_KEY = "tightcoil-starred";
 
-  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%"]);
+  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector"]);
   const CI_SCAN_SLOTS_IST = (() => {
     const slots = [];
     for (let t = 9 * 60 + 15; t <= 16 * 60; t += 15) {
@@ -22,6 +23,11 @@
     univ: "ALL",
     tightOnly: false,
     dryVolOnly: false,
+    starredOnly: false,
+    sectorFilter: "ALL",
+    bestSetups: false,
+    starred: new Set(),
+    activeTableKey: "breakouts",
     search: "",
     selectedSymbol: null,
     chartTf: "1d",
@@ -219,8 +225,10 @@
     const pal = getChartPalette();
     const showEmas = Boolean(document.getElementById("showEmas")?.checked);
     const showLevels = Boolean(document.getElementById("showLevels")?.checked);
+    const showTargets = Boolean(document.getElementById("showTargets")?.checked);
     const showCoil = Boolean(document.getElementById("showCoil")?.checked);
     const showPivots = Boolean(document.getElementById("showPivots")?.checked);
+    const showRsi = Boolean(document.getElementById("showRsi")?.checked);
 
     const swatches = [
       ["showEmas", "EMA 9", pal.ema9, showEmas],
@@ -229,8 +237,10 @@
       ["showEmas", "EMA 200", pal.ema200, showEmas],
       ["showLevels", "Breakout", pal.trigger, showLevels],
       ["showLevels", "Stop", pal.stop, showLevels],
+      ["showTargets", "2R / 3R Targets", pal.up, showTargets],
       ["showCoil", "Coil / Wedge", pal.coil, showCoil],
       ["showPivots", "Pivots", pal.pivotP, showPivots],
+      ["showRsi", "RSI(14)", pal.ema200, showRsi],
     ];
     el.innerHTML = swatches
       .map(
@@ -253,6 +263,73 @@
     });
   }
 
+  // ---- Starred Watchlist & Sector Filtering ----
+  function loadStarred() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(STARRED_STORAGE_KEY) || "[]");
+      if (Array.isArray(arr)) state.starred = new Set(arr.map((s) => String(s).toUpperCase()));
+    } catch (e) {}
+    updateStarBadge();
+  }
+
+  function saveStarred() {
+    try {
+      localStorage.setItem(STARRED_STORAGE_KEY, JSON.stringify(Array.from(state.starred)));
+    } catch (e) {}
+    updateStarBadge();
+  }
+
+  function updateStarBadge() {
+    const el = document.getElementById("starredCountBadge");
+    if (el) el.textContent = String(state.starred.size);
+  }
+
+  function toggleStar(sym) {
+    const s = String(sym || "").toUpperCase();
+    if (!s) return;
+    if (state.starred.has(s)) state.starred.delete(s);
+    else state.starred.add(s);
+    saveStarred();
+    renderTables();
+  }
+
+  function wireStarButtons(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll(".star-btn[data-star]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleStar(btn.getAttribute("data-star"));
+      });
+    });
+  }
+
+  function renderSectorStrip() {
+    const host = document.getElementById("sectorStrip");
+    if (!host) return;
+    const list = (state.summary && state.summary.sector_counts) || [];
+    if (!list.length) {
+      host.classList.add("hidden");
+      host.innerHTML = "";
+      return;
+    }
+    host.classList.remove("hidden");
+    const pills = [
+      `<button type="button" class="press sector-pill${state.sectorFilter === "ALL" ? " active" : ""}" data-sector="ALL">All Sectors</button>`,
+      ...list.slice(0, 10).map(
+        (item) =>
+          `<button type="button" class="press sector-pill${state.sectorFilter === item.sector ? " active" : ""}" data-sector="${esc(item.sector)}">${esc(item.sector)} <span class="sec-cnt">${esc(item.count)}</span></button>`
+      ),
+    ];
+    host.innerHTML = `<span class="label-mono">Sectors</span><div class="sector-pills">${pills.join("")}</div>`;
+    host.querySelectorAll(".sector-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sec = btn.getAttribute("data-sector") || "ALL";
+        state.sectorFilter = state.sectorFilter === sec && sec !== "ALL" ? "ALL" : sec;
+        renderTables();
+      });
+    });
+  }
+
   // ---- Filtering & Badges ----
   function universeMatch(rowUniv, filter) {
     if (filter === "ALL") return true;
@@ -267,8 +344,31 @@
       if (!universeMatch(r.universe, state.univ)) return false;
       if (state.tightOnly && !r.is_tight_coil) return false;
       if (state.dryVolOnly && !r.coil_dry_vol) return false;
+      if (state.starredOnly && !state.starred.has(String(r.symbol).toUpperCase())) return false;
+      if (state.sectorFilter !== "ALL" && (r.sector || "Other") !== state.sectorFilter) return false;
       if (q && !String(r.symbol).toUpperCase().includes(q)) return false;
       return true;
+    });
+  }
+
+  function applyBestSetupsOrder(rows, isBreakout) {
+    if (!state.bestSetups) return rows;
+    return rows.slice().sort((a, b) => {
+      const tDiff = (b.is_tight_coil ? 1 : 0) - (a.is_tight_coil ? 1 : 0);
+      if (tDiff !== 0) return tDiff;
+      const dVol = (b.coil_dry_vol ? 1 : 0) - (a.coil_dry_vol ? 1 : 0);
+      if (dVol !== 0) return dVol;
+      const rDiff = (Number(b.readiness_score) || 0) - (Number(a.readiness_score) || 0);
+      if (rDiff !== 0) return rDiff;
+      const cA = a.confluence && a.confluence !== "-" ? a.confluence.split("+").length : 0;
+      const cB = b.confluence && b.confluence !== "-" ? b.confluence.split("+").length : 0;
+      if (cB !== cA) return cB - cA;
+      if (!isBreakout) {
+        const distA = Number.isFinite(Number(a.dist_to_breakout_pct)) ? Number(a.dist_to_breakout_pct) : 99;
+        const distB = Number.isFinite(Number(b.dist_to_breakout_pct)) ? Number(b.dist_to_breakout_pct) : 99;
+        if (distA !== distB) return distA - distB;
+      }
+      return (Number(b.rs_nifty_pct) || -999) - (Number(a.rs_nifty_pct) || -999);
     });
   }
 
@@ -404,6 +504,10 @@
       "Dist%": "Percent distance below the breakout trigger price.",
       Ready: "Pre-breakout tightness score (0-4): contraction, compact box, DryVol, EMA9 hug.",
       "Risk%": "Stop distance from entry/trigger to coil low.",
+      "RSI(14)": "14-period Wilder RSI measuring momentum strength.",
+      "RS Nifty": "20-bar percentage outperformance of the stock relative to Nifty 50 (^NSEI).",
+      "2R Target": "Projected 2:1 Reward:Risk price target = Entry + 2 * (Entry - Stop).",
+      Sector: "NSE industry sector classification.",
     };
     return fallback[term] || "";
   }
@@ -578,9 +682,13 @@
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
     wireSort(table, tableId);
+    wireStarButtons(table);
 
     table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
-      const open = () => selectSymbol(tr.getAttribute("data-symbol"), state.tf, true);
+      const open = () => {
+        state.activeTableKey = storeKey;
+        selectSymbol(tr.getAttribute("data-symbol"), state.tf, true);
+      };
       tr.addEventListener("click", open);
       tr.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -610,6 +718,7 @@
             <div class="m-card-grid">
               <div class="m-kv"><span>Time</span>${esc(fmtSignalTime(r.timestamp))}</div>
               <div class="m-kv"><span>Close</span>${fmtNum(r.close)}</div>
+              <div class="m-kv"><span>+5b / Latest</span>${r.ret_5b_pct != null ? fmtPct(r.ret_5b_pct) : "-"} / ${r.ret_latest_pct != null ? fmtPct(r.ret_latest_pct) : "-"}</div>
             </div>
           </div>`;
         }
@@ -622,6 +731,10 @@
           r.readiness_score != null ? `<span class="tag tag-fno">Ready ${esc(r.readiness_score)}/4</span>` : "",
         ].join(" ");
         const detailsHtml = `
+          <div><span>2R Target:</span> ${fmtNum(r.target_2r)}</div>
+          <div><span>RSI(14):</span> ${fmtNum(r.rsi14, 1)}</div>
+          <div><span>RS Nifty:</span> ${r.rs_nifty_pct != null ? `${fmtNum(r.rs_nifty_pct)}%` : "-"}</div>
+          <div><span>Sector:</span> ${esc(r.sector || "-")}</div>
           <div><span>CoilW%:</span> ${fmtNum(r.coil_width_pct)}%</div>
           <div><span>Contr:</span> ${fmtNum(r.contraction_ratio)}</div>
           <div><span>DryVol:</span> ${r.coil_dry_vol ? "Yes" : "No"}</div>
@@ -629,10 +742,14 @@
           ${r.rvol_ratio != null ? `<div><span>RVol:</span> ${fmtNum(r.rvol_ratio)}x</div>` : ""}
           ${(r.failed_rules || []).length ? `<div style="grid-column:1/-1;"><span>Failed:</span> ${esc(r.failed_rules.map(humanRule).join(", "))}</div>` : ""}
         `;
+        const isStarred = state.starred.has(String(r.symbol).toUpperCase());
         return `
         <div class="m-card ${isSelected ? "selected" : ""} ${lowQual ? "row-low-quality" : ""}" data-symbol="${sym}">
           <div class="m-card-top">
-            <div><strong>${sym}</strong> ${lowQual && !r.is_tight_coil ? '<span class="low-quality-note">Wide coil, lower quality</span>' : ""}</div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="star-btn${isStarred ? " starred" : ""}" data-star="${sym}" aria-pressed="${isStarred ? "true" : "false"}" aria-label="Star ${sym}">${isStarred ? "&#9733;" : "&#9734;"}</button>
+              <div><strong>${sym}</strong> ${lowQual && !r.is_tight_coil ? '<span class="low-quality-note">Wide coil, lower quality</span>' : ""}</div>
+            </div>
             ${statusBadge(r)}
           </div>
           <div class="m-card-grid">
@@ -665,29 +782,44 @@
 
     host.querySelectorAll(".m-card[data-symbol]").forEach((card) => {
       card.addEventListener("click", () => {
+        state.activeTableKey = storeKey;
         selectSymbol(card.getAttribute("data-symbol"), state.tf, true);
       });
     });
+    wireStarButtons(host);
   }
 
   function renderTables() {
     if (!state.summary) return;
     const clk = getIstClock();
     const tfData = (state.summary.results || {})[state.tf] || {};
-    const breakouts = filterRows(tfData.breakouts);
-    const watchlist = filterRows(tfData.watchlist);
+    const breakouts = applyBestSetupsOrder(filterRows(tfData.breakouts), true);
+    const watchlist = applyBestSetupsOrder(filterRows(tfData.watchlist), false);
     const nearMisses = filterRows(tfData.near_misses);
 
     document.getElementById("breakoutCount").textContent = String(breakouts.length);
     document.getElementById("watchlistCount").textContent = String(watchlist.length);
     document.getElementById("nearMissCount").textContent = String(nearMisses.length);
     renderTopAndHero();
+    renderSectorStrip();
     renderKpis(breakouts, watchlist, tfData.evaluated ?? 0);
 
     const n = (k) => (r) => (r[k] == null || r[k] === "" ? null : Number(r[k]));
     const flag = (k) => (r) => (r[k] ? 1 : 0);
     const str = (k) => (r) => String(r[k] ?? "");
-    const symCol = { label: "Symbol", render: (r) => `<strong>${esc(r.symbol)}</strong>`, sort: str("symbol") };
+    const symCol = {
+      label: "Symbol",
+      render: (r) => {
+        const s = esc(r.symbol);
+        const on = state.starred.has(String(r.symbol).toUpperCase());
+        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button><strong>${s}</strong></span>`;
+      },
+      sort: str("symbol"),
+    };
+    const sectorCol = { label: "Sector", render: (r) => `<span class="sector-txt">${esc(r.sector || "-")}</span>`, sort: str("sector") };
+    const rsCol = { label: "RS Nifty", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "-"), sort: n("rs_nifty_pct") };
+    const rsiCol = { label: "RSI(14)", render: (r) => fmtNum(r.rsi14, 1), sort: n("rsi14") };
+    const targetCol = { label: "2R Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") };
     const univCol = { label: "Univ", render: (r) => univBadge(r.universe), sort: str("universe") };
     const coilCol = {
       label: "Coil",
@@ -723,15 +855,19 @@
       [
         symCol,
         univCol,
+        sectorCol,
         coilCol,
         statusCol,
         closeCol,
         { label: "Chg%", render: (r) => fmtPct(r.pct_change), sort: n("pct_change") },
         { label: "Breakout", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
         stopCol,
+        targetCol,
         riskCol,
         coilWCol,
         dryCol,
+        rsiCol,
+        rsCol,
         { label: "RVol", render: (r) => (r.rvol_ratio != null ? `${fmtNum(r.rvol_ratio)}x` : "-"), sort: n("rvol_ratio") },
         confCol,
         { label: "Setup", render: (r) => esc(r.setup || "-"), sort: str("setup") },
@@ -751,6 +887,7 @@
       [
         symCol,
         univCol,
+        sectorCol,
         coilCol,
         { label: "Ready", render: (r) => `<strong>${esc(r.readiness_score)}/4</strong>`, sort: n("readiness_score") },
         closeCol,
@@ -760,6 +897,8 @@
         riskCol,
         coilWCol,
         dryCol,
+        rsiCol,
+        rsCol,
         confCol,
         statusCol,
       ],
@@ -798,8 +937,16 @@
     }
   }
 
-  // ---- Signals Log ----
-  const SIGNAL_LABELS = { timestamp: "Time", timeframe: "TF", symbol: "Symbol", close: "Close", confirmed: "Status" };
+  // ---- Signals Log & Track Record ----
+  const SIGNAL_LABELS = {
+    timestamp: "Time",
+    timeframe: "TF",
+    symbol: "Symbol",
+    close: "Close",
+    confirmed: "Status",
+    ret_5b_pct: "+5b Ret%",
+    ret_latest_pct: "Latest%",
+  };
 
   function dedupeSignals(rows) {
     const seen = new Map();
@@ -816,6 +963,7 @@
     if (key === "timeframe") return esc(String(val || "").toUpperCase());
     if (key === "symbol") return `<strong>${esc(val)}</strong>`;
     if (key === "close") return fmtNum(val);
+    if (key === "ret_5b_pct" || key === "ret_latest_pct") return val !== "" && val != null ? fmtPct(val) : '<span class="muted-dash">&ndash;</span>';
     if (key === "confirmed") {
       const v = String(val ?? "").toLowerCase();
       if (v === "true") return '<span class="tag tag-confirmed">Confirmed</span>';
@@ -824,6 +972,62 @@
       return '<span class="muted-dash">&ndash;</span>';
     }
     return esc(val);
+  }
+
+  function renderOutcomesView() {
+    const out = state.summary && state.summary.signal_outcomes;
+    const countEl = document.getElementById("outcomesCount");
+    const bentoEl = document.getElementById("outcomesBento");
+    const tableEl = document.getElementById("outcomesTable");
+    if (!bentoEl || !tableEl) return;
+
+    if (!out || !out.evaluated_signals) {
+      if (countEl) countEl.textContent = "0";
+      bentoEl.innerHTML = "";
+      tableEl.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>No historical signal outcomes yet</strong><div>Forward returns accumulate automatically as logged signals advance across sessions.</div></div></td></tr></tbody>';
+      return;
+    }
+    const ov = out.overall || {};
+    if (countEl) countEl.textContent = String(out.evaluated_signals || 0);
+
+    const cards = [
+      { label: "Evaluated Signals", val: out.evaluated_signals ?? 0, tag: "LOG", bg: "bg-cyan", cls: "" },
+      { label: "5-Bar Win Rate", val: ov.win_rate_5b_pct != null ? `${fmtNum(ov.win_rate_5b_pct, 1)}%` : "-", tag: "HIT", bg: "bg-mint", cls: "pos" },
+      { label: "Avg 5-Bar Return", val: ov.avg_ret_5b_pct != null ? `${ov.avg_ret_5b_pct > 0 ? "+" : ""}${fmtNum(ov.avg_ret_5b_pct)}%` : "-", tag: "+5B", bg: "bg-yellow", cls: Number(ov.avg_ret_5b_pct) >= 0 ? "pos" : "neg" },
+      { label: "Avg 10-Bar MaxDD", val: ov.avg_mdd_10b_pct != null ? `${fmtNum(ov.avg_mdd_10b_pct)}%` : "-", tag: "RISK", bg: "bg-coral", cls: "neg" },
+    ];
+    bentoEl.innerHTML = cards
+      .map(
+        (c) => `
+      <div class="bento-cell outcome-tile">
+        <div class="bento-cell-top"><span class="bento-label">${esc(c.label)}</span><span class="bento-tag ${c.bg}">${esc(c.tag)}</span></div>
+        <div class="bento-val ${c.cls}">${esc(c.val)}</div>
+      </div>`
+      )
+      .join("");
+
+    const tfRows = Object.entries(out.by_timeframe || {});
+    if (!tfRows.length) {
+      tableEl.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box">Waiting for logged signals to gain forward bars.</div></td></tr></tbody>';
+      return;
+    }
+    const fmtHz = (hz) => (hz ? `${fmtNum(hz.win_rate_pct, 1)}% (${hz.avg_ret_pct > 0 ? "+" : ""}${fmtNum(hz.avg_ret_pct)}%)` : "-");
+    const thead = "<thead><tr><th>Timeframe</th><th>Signals</th><th>+1b Hit (Avg)</th><th>+3b Hit (Avg)</th><th>+5b Hit (Avg)</th><th>+10b Hit (Avg)</th><th>10b Avg MaxDD</th></tr></thead>";
+    const tbody = tfRows
+      .map(([tf, obj]) => {
+        const h = obj.horizons || {};
+        return `<tr>
+          <td><strong>${esc(tf.toUpperCase())}</strong></td>
+          <td>${esc(obj.count)}</td>
+          <td>${esc(fmtHz(h["1b"]))}</td>
+          <td>${esc(fmtHz(h["3b"]))}</td>
+          <td>${esc(fmtHz(h["5b"]))}</td>
+          <td>${esc(fmtHz(h["10b"]))}</td>
+          <td class="neg">${obj.avg_mdd_10b_pct != null ? `${fmtNum(obj.avg_mdd_10b_pct)}%` : "-"}</td>
+        </tr>`;
+      })
+      .join("");
+    tableEl.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
   }
 
   function renderSignalsLog() {
@@ -841,7 +1045,9 @@
       renderMobileCards("signalsMobileCards", "signals", [], "No historical triggered signals", "Signals log updates during scans.");
       return;
     }
-    const headers = Object.keys(rows[0]).slice(0, 8);
+    const keySet = new Set();
+    rows.forEach((r) => Object.keys(r || {}).forEach((k) => keySet.add(k)));
+    const headers = Array.from(keySet).slice(0, 8);
     const thead = `<thead><tr>${headers.map((h) => `<th>${esc(SIGNAL_LABELS[h] || h)}</th>`).join("")}</tr></thead>`;
     const tbody = rows
       .map((r) => `<tr>${headers.map((h) => `<td>${fmtSignalCell(h, r[h])}</td>`).join("")}</tr>`)
@@ -857,9 +1063,11 @@
       announce(`No ${key} rows to export`);
       return;
     }
+    const sigKeys = new Set();
+    if (key === "signals") rows.forEach((r) => Object.keys(r || {}).forEach((k) => sigKeys.add(k)));
     const cols = key === "signals"
-      ? Object.keys(rows[0])
-      : ["symbol", "universe", "timeframe", "status_label", "close", "pct_change", "breakout_level", "stop", "risk_pct", "dist_to_breakout_pct", "coil_width_pct", "coil_dry_vol", "rvol_ratio", "readiness_score", "confluence", "setup"];
+      ? Array.from(sigKeys)
+      : ["symbol", "universe", "sector", "timeframe", "status_label", "close", "pct_change", "breakout_level", "stop", "target_2r", "target_3r", "risk_pct", "rsi14", "rs_nifty_pct", "dist_to_breakout_pct", "coil_width_pct", "coil_dry_vol", "rvol_ratio", "readiness_score", "confluence", "setup"];
     const escapeCsv = (v) => {
       const s = String(Array.isArray(v) ? v.join(";") : (v ?? ""));
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -1077,10 +1285,16 @@
       }))
     );
 
+    const showRsi = Boolean(document.getElementById("showRsi")?.checked && tfData.rsi14 && tfData.rsi14.length);
+
+    if (showRsi) {
+      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.36 } });
+    }
+
     const volSeries = chart.addHistogramSeries({
       priceFormat: { type: "volume" },
       priceScaleId: "",
-      scaleMargins: { top: 0.8, bottom: 0 },
+      scaleMargins: showRsi ? { top: 0.66, bottom: 0.21 } : { top: 0.8, bottom: 0 },
     });
     volSeries.setData(
       tfData.candles.map((c) => ({
@@ -1089,6 +1303,31 @@
         color: c.close >= c.open ? pal.upVol : pal.downVol,
       }))
     );
+
+    if (showRsi) {
+      const rsiSeries = chart.addLineSeries({
+        color: pal.ema200,
+        lineWidth: 1.5,
+        priceScaleId: "rsi",
+        priceLineVisible: false,
+        lastValueVisible: true,
+        title: "RSI(14)",
+      });
+      chart.priceScale("rsi").applyOptions({
+        scaleMargins: { top: 0.82, bottom: 0.02 },
+        borderColor: pal.border,
+      });
+      rsiSeries.setData(tfData.rsi14);
+      [70, 50, 30].forEach((lvl) => {
+        rsiSeries.createPriceLine({
+          price: lvl,
+          color: pal.border,
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: false,
+        });
+      });
+    }
 
     if (document.getElementById("showEmas").checked) {
       const emaSpecs = [
@@ -1130,6 +1369,29 @@
           lineStyle: LightweightCharts.LineStyle.Dotted,
           axisLabelVisible: true,
           title: "Stop",
+        });
+      }
+    }
+
+    if (document.getElementById("showTargets")?.checked && ev) {
+      if (Number.isFinite(Number(ev.target_2r))) {
+        candleSeries.createPriceLine({
+          price: ev.target_2r,
+          color: pal.up,
+          lineWidth: 1.5,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "2R",
+        });
+      }
+      if (Number.isFinite(Number(ev.target_3r))) {
+        candleSeries.createPriceLine({
+          price: ev.target_3r,
+          color: pal.ema50,
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: "3R",
         });
       }
     }
@@ -1197,11 +1459,15 @@
       ["Close", fmtNum(ev.close)],
       ["Breakout", fmtNum(ev.breakout_level)],
       ["Stop", fmtNum(ev.stop)],
+      ["2R Target", fmtNum(ev.target_2r)],
       ["Risk%", Number.isFinite(Number(ev.risk_pct)) ? `${fmtNum(ev.risk_pct)}%` : "-"],
       ["CoilW%", `${fmtNum(ev.coil_width_pct)}% (${ev.coil_bars ?? "-"}b)`],
+      ["RSI(14)", fmtNum(ev.rsi14, 1)],
+      ["RS Nifty", ev.rs_nifty_pct != null ? `${ev.rs_nifty_pct > 0 ? "+" : ""}${fmtNum(ev.rs_nifty_pct)}%` : "-"],
       ["Ready", `${ev.readiness_score ?? 0}/4`],
       ["DryVol", ev.coil_dry_vol ? "Yes" : "No"],
       ["Confluence", ev.confluence || "-"],
+      ["Sector", ev.sector || "-"],
     ];
     metricsEl.innerHTML = boxes
       .map(([k, v]) => `<div class="metric-box">${esc(k)}<strong>${esc(v)}</strong></div>`)
@@ -1375,7 +1641,7 @@
   }
 
   function switchView(viewName, scrollTargetId) {
-    const view = viewName === "signals" ? "signals" : "scanner";
+    const view = (viewName === "signals" || viewName === "outcomes") ? viewName : "scanner";
     document.querySelectorAll("#viewTabs .view-tab").forEach((b) => {
       const active = b.getAttribute("data-view") === view;
       b.classList.toggle("active", active);
@@ -1383,10 +1649,11 @@
     });
     document.getElementById("scannerView").classList.toggle("hidden", view !== "scanner");
     document.getElementById("signalsView").classList.toggle("hidden", view !== "signals");
+    document.getElementById("outcomesView")?.classList.toggle("hidden", view !== "outcomes");
 
     const crumbSection = document.getElementById("breadcrumbSection");
     if (crumbSection) {
-      const labelMap = { scanner: "Scanner", signals: "Signals Log", watchlist: "Watchlist", nearmisses: "Near Misses" };
+      const labelMap = { scanner: "Scanner", signals: "Signals Log", outcomes: "Track Record", watchlist: "Watchlist", nearmisses: "Near Misses" };
       crumbSection.textContent = labelMap[scrollTargetId || view] || "Scanner";
     }
 
@@ -1409,11 +1676,12 @@
   function goTo(nav) {
     setNavActive(nav);
     if (nav === "signals") switchView("signals", "signals");
+    else if (nav === "outcomes") switchView("outcomes");
     else switchView("scanner", nav === "scanner" ? null : nav);
   }
 
   function enhanceTabs() {
-    const panels = { scanner: "scannerView", signals: "signalsView" };
+    const panels = { scanner: "scannerView", signals: "signalsView", outcomes: "outcomesView" };
     document.querySelectorAll("#viewTabs .view-tab").forEach((b) => {
       const v = b.getAttribute("data-view");
       const panel = document.getElementById(panels[v]);
@@ -1424,6 +1692,29 @@
         panel.setAttribute("aria-labelledby", b.id);
       }
     });
+  }
+
+  function stepSymbolSelection(delta) {
+    const order = [state.activeTableKey, "breakouts", "watchlist", "near_misses"];
+    let activeList = [];
+    for (const k of order) {
+      const rows = state.renderedRows[k] || [];
+      if (rows.length && (!activeList.length || rows.some((r) => r.symbol === state.selectedSymbol))) {
+        activeList = rows;
+        state.activeTableKey = k;
+        if (rows.some((r) => r.symbol === state.selectedSymbol)) break;
+      }
+    }
+    if (!activeList.length) return;
+    const curIdx = activeList.findIndex((r) => r.symbol === state.selectedSymbol);
+    const nextIdx = curIdx < 0 ? 0 : Math.max(0, Math.min(activeList.length - 1, curIdx + delta));
+    const nextSym = activeList[nextIdx].symbol;
+    if (nextSym && nextSym !== state.selectedSymbol) {
+      selectSymbol(nextSym, state.tf, false);
+      const rowEl = document.querySelector(`.data-table tbody tr[data-symbol="${CSS.escape(nextSym)}"]`);
+      rowEl?.scrollIntoView({ block: "nearest" });
+      announce(`Selected ${nextSym}`);
+    }
   }
 
   function wireControls() {
@@ -1489,6 +1780,21 @@
       state.dryVolOnly = e.target.checked;
       renderTables();
     });
+    document.getElementById("starredOnlyToggle")?.addEventListener("change", (e) => {
+      state.starredOnly = e.target.checked;
+      renderTables();
+    });
+    document.getElementById("bestSetupsBtn")?.addEventListener("click", (e) => {
+      state.bestSetups = !state.bestSetups;
+      const btn = e.currentTarget;
+      btn.classList.toggle("active", state.bestSetups);
+      btn.setAttribute("aria-pressed", state.bestSetups ? "true" : "false");
+      if (state.bestSetups) {
+        delete state.sort.breakoutTable;
+        delete state.sort.watchlistTable;
+      }
+      renderTables();
+    });
 
     document.getElementById("searchInput").addEventListener("input", (e) => setSearchQuery(e.target.value));
     document.getElementById("mobileSearchInput")?.addEventListener("input", (e) => setSearchQuery(e.target.value));
@@ -1525,8 +1831,8 @@
       });
     });
 
-    ["showEmas", "showLevels", "showCoil", "showPivots"].forEach((id) => {
-      document.getElementById(id).addEventListener("change", () => {
+    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("change", () => {
         renderChartLegend();
         if (!state.selectedSymbol) return;
         const payload = state.chartDataCache.get(state.selectedSymbol);
@@ -1550,7 +1856,7 @@
       link.click();
     });
 
-    // Global shortcuts: Ctrl/Cmd+K focuses search, Esc closes overlays or clears search
+    // Global shortcuts: Ctrl/Cmd+K focuses search, Up/Down/j/k flip charts, Esc closes overlays
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -1561,6 +1867,20 @@
           target.select();
         }
         return;
+      }
+      const activeTag = (document.activeElement && document.activeElement.tagName) || "";
+      const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "ArrowDown" || e.key.toLowerCase() === "j") {
+          e.preventDefault();
+          stepSymbolSelection(1);
+          return;
+        }
+        if (e.key === "ArrowUp" || e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          stepSymbolSelection(-1);
+          return;
+        }
       }
       if (e.key === "Escape") {
         if (!document.getElementById("rulesDrawer")?.classList.contains("hidden")) {
@@ -1608,6 +1928,7 @@
       renderTopAndHero();
       renderTables();
       renderSignalsLog();
+      renderOutcomesView();
       checkBreakoutNotifications(Boolean(isPoll));
     } catch (err) {
       let lastGood = "";
@@ -1646,6 +1967,7 @@
 
   async function init() {
     loadPosInputs();
+    loadStarred();
     try {
       state.notifyEnabled = localStorage.getItem(NOTIFY_STORAGE_KEY) === "on" && typeof Notification !== "undefined" && Notification.permission === "granted";
     } catch (e) {}

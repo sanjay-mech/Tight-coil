@@ -239,6 +239,7 @@ class RuleEval:
     is_tight_coil: bool = False
     is_fresh: bool = True
     readiness_score: int = 0
+    rsi14: Optional[float] = None
 
 
 def setup_logging(verbose: bool = False) -> None:
@@ -387,6 +388,14 @@ def compute_indicators(df: pd.DataFrame, cfg: Dict[str, Any] = CONFIG) -> pd.Dat
     out["atr14"] = tr.ewm(alpha=1.0 / cfg["atr_period"], adjust=False).mean()
     out["bar_range"] = out["high"] - out["low"]
     out["vol_avg20"] = out["volume"].shift(1).rolling(cfg["volume_avg_bars"]).mean()
+
+    delta = out["close"].diff()
+    gain = delta.clip(lower=0.0).ewm(alpha=1.0 / 14.0, adjust=False).mean()
+    loss = (-delta).clip(lower=0.0).ewm(alpha=1.0 / 14.0, adjust=False).mean()
+    rs = gain / loss.replace(0.0, np.nan)
+    rsi = 100.0 - (100.0 / (1.0 + rs))
+    rsi = rsi.where(loss > 0.0, np.where(gain > 0.0, 100.0, 50.0))
+    out["rsi14"] = rsi
     return out
 
 
@@ -830,6 +839,7 @@ def evaluate_bar_at(
         is_tight_coil=is_tight_coil,
         is_fresh=fresh_ok,
         readiness_score=readiness_score,
+        rsi14=(float(row["rsi14"]) if "rsi14" in df_ind.columns and pd.notna(row["rsi14"]) else None),
     )
 
 
@@ -867,7 +877,7 @@ def evaluate_latest_bar(
     )
 
 
-def send_telegram_alert(text: str) -> bool:
+def send_telegram_alert(text: str, parse_mode: Optional[str] = None) -> bool:
     """Send a Telegram notification if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -875,8 +885,15 @@ def send_telegram_alert(text: str) -> bool:
         logger.debug("Telegram alert skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set")
         return False
     url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload: Dict[str, Any] = {
+        "chat_id": chat_id,
+        "text": text,
+        "disable_web_page_preview": True,
+    }
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
     try:
-        resp = requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=10)
+        resp = requests.post(url, json=payload, timeout=10)
         resp.raise_for_status()
         return True
     except Exception as exc:

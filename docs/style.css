@@ -600,6 +600,12 @@ a {
   }
 }
 
+@media (max-width: 1480px) {
+  .status-pills .pill:nth-child(3) {
+    display: none;
+  }
+}
+
 .pill-live {
   background: var(--mint);
   color: #111111;
@@ -2148,5 +2154,128 @@ th.sortable:hover {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Phase 8 Features: Starred Watchlist, Sector Strip, Preset Sort, Outcomes Bento & Chart Hints */
+.sym-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1.5px solid var(--edge);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 90ms ease, background 90ms ease, color 90ms ease;
+}
+
+.star-btn:hover {
+  transform: scale(1.08);
+  color: var(--ink);
+}
+
+.star-btn.starred {
+  background: var(--yellow);
+  color: #111111;
+}
+
+.preset-sort-btn.active {
+  background: var(--yellow);
+  color: #111111;
+}
+
+.sector-txt {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.sector-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sector-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sector-pill {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sector-pill.active {
+  background: var(--cyan);
+  color: #111111;
+}
+
+.sector-pill .sec-cnt {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+.outcomes-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.outcome-tile {
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+}
+
+.kbd-nav-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+
+.kbd-nav-hint kbd {
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1.5px solid var(--edge);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 10px;
+  text-align: center;
+  box-shadow: 1px 1px 0 var(--shadow-color);
+}
+
+@media (max-width: 960px) {
+  .outcomes-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kbd-nav-hint {
+    display: none;
   }
 }

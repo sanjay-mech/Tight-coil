@@ -1599,3 +1599,90 @@ def test_phase1_volume_consistency_signals_dedup_and_summary_rules(
     assert len(sent_alerts) == 1
     assert "NEWBK" in sent_alerts[0] and "Risk=" in sent_alerts[0]
     assert summary2["evaluated_count"] == 2
+
+
+def test_phase8_rsi_targets_nifty_rs_outcomes_and_daily_wrap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import export_site
+
+    df_bk = _make_coiled_breakout_df(n_trend=230, coil_bars=12)
+    # Match 1d dates cleanly against ^NSEI flat benchmark
+    idx_1d = pd.bdate_range(end="2026-12-09", periods=len(df_bk), tz=IST)
+    df_sym_1d = df_bk.copy()
+    df_sym_1d.index = idx_1d
+    df_nifty_1d = pd.DataFrame(
+        {
+            "open": [100.0] * len(idx_1d),
+            "high": [101.0] * len(idx_1d),
+            "low": [99.0] * len(idx_1d),
+            "close": [100.0] * len(idx_1d),
+            "volume": [1_000_000.0] * len(idx_1d),
+        },
+        index=idx_1d,
+    )
+
+    # Historical winning signal 8 bars ago in signals_log.csv
+    sig_bar = idx_1d[-9]
+    sig_close = float(df_sym_1d.loc[sig_bar, "close"])
+    (tmp_path / "signals_log.csv").write_text(
+        f"timestamp,timeframe,symbol,close,confirmed\n{sig_bar.strftime('%Y-%m-%d 00:00:00+0530')},1d,COILBK,{sig_close:.2f},True\n",
+        encoding="utf-8",
+    )
+
+    class _StubRsProvider:
+        name = "stub"
+
+        def reset_scan_stats(self):
+            pass
+
+        def get_scan_stats(self):
+            return {"rest_calls": 0, "throttle_events": 0}
+
+        def prepare(self, symbols, refresh_cache=False):
+            return list(symbols), []
+
+        def fetch_ohlcv(self, symbol, timeframe, lookback_days=300, refresh_cache=False, asof=None):
+            if timeframe == "1d":
+                if symbol == "^NSEI":
+                    return df_nifty_1d.copy()
+                if symbol == "COILBK":
+                    return df_sym_1d.copy()
+            return pd.DataFrame()
+
+    # Seed prior summary so Telegram new breakout + daily wrap fire cleanly on post-close Wednesday 15:45 IST
+    out_dir = tmp_path / "site_data"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "summary.json").write_text(
+        json.dumps({"results": {"1d": {"breakouts": [{"symbol": "OTHER", "timestamp": "2026-12-08"}]}}, "daily_summary_date": "2026-12-08"}),
+        encoding="utf-8",
+    )
+    alerts: List[str] = []
+    monkeypatch.setattr(export_site, "send_telegram_alert", lambda txt: alerts.append(txt) or True)
+    monkeypatch.setattr(export_site, "now_ist", lambda: dt.datetime(2026, 12, 9, 15, 45, tzinfo=IST))
+
+    summary = export_site.run_export(
+        output_dir=out_dir,
+        base_dir=tmp_path,
+        timeframes=("1d",),
+        explicit_symbols=("COILBK",),
+        provider=_StubRsProvider(),
+        bars_to_show=60,
+    )
+
+    bk = summary["results"]["1d"]["breakouts"][0]
+    assert bk["rsi14"] is not None and 0.0 <= bk["rsi14"] <= 100.0
+    assert bk["target_2r"] > bk["close"]
+    assert bk["target_3r"] > bk["target_2r"]
+    assert bk["rs_nifty_pct"] is not None
+    assert summary["signal_outcomes"]["evaluated_signals"] == 2
+    assert summary["signal_outcomes"]["by_timeframe"]["1d"]["count"] == 1
+    assert summary["daily_summary_date"] == "2026-12-09"
+    assert len(alerts) == 2
+    assert "@tradematricx" in alerts[0] and "2R=" in alerts[0]
+    assert "Daily Close Wrap" in alerts[1]
+
+    chart_json = json.loads((out_dir / "charts" / "COILBK.json").read_text(encoding="utf-8"))
+    assert len(chart_json["timeframes"]["1d"]["rsi14"]) > 0
+
