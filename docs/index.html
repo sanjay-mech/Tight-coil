@@ -1,150 +1,289 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NSE Tight-Coil Breakout Screener</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("tightcoil-theme");
+        var theme = (saved === "light" || saved === "dark") ? saved : "dark";
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-badge">TC</div>
-        <div>
-          <h1>NSE Tight-Coil Breakout Screener</h1>
-          <p class="subtitle">F&amp;O + Young IPOs (&lt; 1 Year) &middot; Momentum &amp; Volatility Contraction</p>
-        </div>
-      </div>
-      <div class="status-pills" id="statusPills">
-        <span class="pill pill-muted">Loading...</span>
-      </div>
-    </header>
-
-    <section class="toolbar">
-      <div class="control-group" role="group" aria-label="Timeframe">
-        <span class="control-label">TF</span>
-        <div class="segmented" id="tfTabs">
-          <button type="button" class="seg-btn active" data-tf="1d">1D</button>
-          <button type="button" class="seg-btn" data-tf="1h">1H</button>
-          <button type="button" class="seg-btn" data-tf="15m">15M</button>
+  <div class="dashboard-layout">
+    <!-- Sticky Left Sidebar (248px, hidden on mobile) -->
+    <aside class="sidebar" aria-label="Screener navigation and filters">
+      <div class="sidebar-brand">
+        <div class="brand-badge" aria-hidden="true">TC</div>
+        <div class="brand-copy">
+          <span class="brand-name">Tight-Coil</span>
+          <span class="brand-sub">NSE Workbench</span>
         </div>
       </div>
 
-      <div class="control-group" role="group" aria-label="Universe">
-        <span class="control-label">Universe</span>
-        <div class="segmented" id="univTabs">
-          <button type="button" class="seg-btn active" data-univ="ALL">All</button>
-          <button type="button" class="seg-btn" data-univ="F&O">F&amp;O</button>
-          <button type="button" class="seg-btn" data-univ="YoungIPO">Young IPOs</button>
+      <div class="sidebar-block">
+        <label class="sidebar-label" for="searchInput">Symbol Search</label>
+        <div class="search-wrap">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="searchInput" placeholder="TRENT, M&amp;M, HAL..." autocomplete="off" />
         </div>
       </div>
 
-      <label class="toggle-chip">
-        <input type="checkbox" id="tightOnlyToggle" />
-        <span>TIGHT Coil Only</span>
-      </label>
+      <nav class="sidebar-block" aria-label="Dashboard sections">
+        <span class="sidebar-label">Sections</span>
+        <ul class="nav-list" id="sidebarNav">
+          <li><button type="button" class="nav-link active" data-nav="scanner">Scanner</button></li>
+          <li><button type="button" class="nav-link" data-nav="signals">Signals Log</button></li>
+          <li><button type="button" class="nav-link" data-nav="watchlist">Watchlist</button></li>
+          <li><button type="button" class="nav-link" data-nav="nearmisses">Near Misses</button></li>
+        </ul>
+      </nav>
 
-      <label class="toggle-chip">
-        <input type="checkbox" id="dryVolOnlyToggle" />
-        <span>DryVol Only</span>
-      </label>
-
-      <div class="search-wrap">
-        <input type="search" id="searchInput" placeholder="Search symbol (e.g. TRENT, M&amp;M)..." autocomplete="off" />
+      <div class="sidebar-block">
+        <span class="sidebar-label">Universe</span>
+        <div class="univ-stack" id="univTabs" role="group" aria-label="Universe filter">
+          <button type="button" class="seg-btn active" data-univ="ALL">All Equities</button>
+          <button type="button" class="seg-btn" data-univ="F&O">NSE F&amp;O</button>
+          <button type="button" class="seg-btn" data-univ="YoungIPO">Young IPOs (&lt; 1Y)</button>
+        </div>
       </div>
-    </section>
 
-    <section class="kpi-grid" id="kpiGrid"></section>
+      <div class="sidebar-footer-note">
+        <span>Static GitHub Pages build</span>
+        <span>Updated via GitHub Actions</span>
+      </div>
+    </aside>
 
-    <main class="workspace">
-      <section class="tables-pane">
-        <div class="view-tabs" id="viewTabs">
-          <button type="button" class="view-tab active" data-view="scanner">Scanner Tables</button>
-          <button type="button" class="view-tab" data-view="signals">Triggered Signals Log</button>
+    <!-- Main Content Column -->
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand" aria-hidden="true">TC</div>
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <span>Tight-Coil</span>
+            <span class="crumb-sep">/</span>
+            <span id="breadcrumbSection">Scanner</span>
+            <span class="crumb-sep">/</span>
+            <span class="crumb-current" id="breadcrumbTf">1D</span>
+          </nav>
         </div>
 
-        <div id="scannerView">
-          <div class="card">
-            <div class="card-head">
-              <h2>Breakouts <span class="count-badge" id="breakoutCount">0</span></h2>
-              <span class="hint">Click any row to inspect interactive chart &rarr;</span>
-            </div>
-            <div class="table-scroll">
-              <table class="data-table" id="breakoutTable"></table>
-            </div>
+        <div class="topbar-right">
+          <div class="status-pills" id="statusPills">
+            <span class="skeleton skeleton-pill" aria-label="Loading scan metadata"></span>
+            <span class="skeleton skeleton-pill skeleton-pill-wide" aria-hidden="true"></span>
           </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h2>Coiling Watchlist &mdash; Ready to Break Out <span class="count-badge" id="watchlistCount">0</span></h2>
-              <span class="hint">Sorted by TIGHT coil, Ready score &amp; closest distance</span>
-            </div>
-            <div class="table-scroll">
-              <table class="data-table" id="watchlistTable"></table>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h2>Near Misses <span class="count-badge" id="nearMissCount">0</span></h2>
-              <span class="hint">Closest failing setups</span>
-            </div>
-            <div class="table-scroll">
-              <table class="data-table" id="nearMissTable"></table>
-            </div>
-          </div>
+          <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch color theme" title="Toggle Light / Dark theme">
+            <span class="theme-icon" id="themeIcon" aria-hidden="true">&#9788;</span>
+            <span id="themeLabel">Light</span>
+          </button>
         </div>
+      </header>
 
-        <div id="signalsView" class="hidden">
-          <div class="card">
-            <div class="card-head">
-              <h2>Recent Triggered Signals <span class="count-badge" id="signalsCount">0</span></h2>
-              <span class="hint">From signals_log.csv</span>
-            </div>
-            <div class="table-scroll">
-              <table class="data-table" id="signalsTable"></table>
-            </div>
+      <section class="hero-strip">
+        <div class="hero-copy">
+          <h1>NSE Momentum &amp; <span class="hero-highlight">Tight-Coil</span> Breakout Screener</h1>
+          <p class="subtitle">Volatility contraction across NSE F&amp;O and Young IPOs (&lt; 1 Year) on 1D, 1H &amp; 15M timeframes.</p>
+        </div>
+        <div class="hero-stats" id="heroStats">
+          <div class="hero-stat-chip">
+            <span class="hero-stat-label">Breakouts</span>
+            <strong class="hero-stat-val" id="heroBreakouts"><span class="skeleton skeleton-num"></span></strong>
+          </div>
+          <div class="hero-stat-chip">
+            <span class="hero-stat-label">Watchlist</span>
+            <strong class="hero-stat-val" id="heroWatchlist"><span class="skeleton skeleton-num"></span></strong>
+          </div>
+          <div class="hero-stat-chip">
+            <span class="hero-stat-label">Near Misses</span>
+            <strong class="hero-stat-val" id="heroNearMisses"><span class="skeleton skeleton-num"></span></strong>
           </div>
         </div>
       </section>
 
-      <aside class="inspector-pane">
-        <div class="card inspector-card">
-          <div class="inspector-head">
-            <div>
-              <h2 id="chartTitle">Select a stock</h2>
-              <p class="subtitle" id="chartSubtitle">Click any row from the tables to view TradingView chart &amp; rule checklist</p>
-            </div>
-            <div class="inspector-actions">
-              <div class="segmented segmented-sm" id="chartTfTabs">
-                <button type="button" class="seg-btn" data-ctf="1d">1D</button>
-                <button type="button" class="seg-btn" data-ctf="1h">1H</button>
-                <button type="button" class="seg-btn" data-ctf="15m">15M</button>
-              </div>
-              <button type="button" class="btn-outline" id="shotBtn" title="Download PNG chart screenshot">PNG</button>
-            </div>
-          </div>
-
-          <div class="overlay-toggles">
-            <label><input type="checkbox" id="showEmas" checked /> EMAs (9/21/50/200)</label>
-            <label><input type="checkbox" id="showLevels" checked /> Trigger / Stop</label>
-            <label><input type="checkbox" id="showCoil" checked /> Coil / Wedge</label>
-            <label><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
-          </div>
-
-          <div id="tvChart" class="chart-canvas"></div>
-
-          <div id="chartMetrics" class="metrics-strip"></div>
-          <div id="ruleChecklist" class="checklist"></div>
+      <!-- Mobile-only fallback filters when sidebar collapses below 960px -->
+      <section class="mobile-filters" aria-label="Mobile universe and search">
+        <div class="search-wrap">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="mobileSearchInput" placeholder="Search symbol (TRENT, HAL)..." autocomplete="off" />
         </div>
-      </aside>
-    </main>
+        <div class="segmented" id="mobileUnivTabs" role="group" aria-label="Mobile universe filter">
+          <button type="button" class="seg-btn active" data-muniv="ALL">All</button>
+          <button type="button" class="seg-btn" data-muniv="F&O">F&amp;O</button>
+          <button type="button" class="seg-btn" data-muniv="YoungIPO">Young IPO</button>
+        </div>
+      </section>
 
-    <footer class="footer">
-      <span>Auto-updated via GitHub Actions on NSE market hours (Mon&ndash;Fri IST) &middot; Educational screener only, not financial advice.</span>
-    </footer>
+      <section class="controls-bar" aria-label="Screener controls">
+        <div class="control-group" role="group" aria-label="Timeframe">
+          <span class="control-label">Timeframe</span>
+          <div class="segmented" id="tfTabs">
+            <button type="button" class="seg-btn active" data-tf="1d">1D</button>
+            <button type="button" class="seg-btn" data-tf="1h">1H</button>
+            <button type="button" class="seg-btn" data-tf="15m">15M</button>
+          </div>
+        </div>
+
+        <div class="controls-toggles">
+          <label class="toggle-chip">
+            <input type="checkbox" id="tightOnlyToggle" />
+            <span>TIGHT Coil Only</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="dryVolOnlyToggle" />
+            <span>DryVol Only</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+        <div class="kpi-card"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+        <div class="kpi-card"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+        <div class="kpi-card"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+        <div class="kpi-card"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+      </section>
+
+      <main class="workspace">
+        <!-- View Tabs + Scanner / Signals Tables -->
+        <section class="tables-pane">
+          <div class="view-tabs" id="viewTabs" role="tablist">
+            <button type="button" class="view-tab active" data-view="scanner" role="tab" aria-selected="true">Scanner Tables</button>
+            <button type="button" class="view-tab" data-view="signals" role="tab" aria-selected="false">Triggered Signals Log</button>
+          </div>
+
+          <div id="scannerView">
+            <div class="card" id="breakoutCard">
+              <div class="card-head">
+                <h2>Breakouts <span class="count-badge" id="breakoutCount"><span class="skeleton skeleton-badge"></span></span></h2>
+                <span class="hint">Click any row to load interactive chart below</span>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table" id="breakoutTable">
+                  <tbody>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card" id="watchlistCard">
+              <div class="card-head">
+                <h2>Coiling Watchlist &mdash; Ready to Break Out <span class="count-badge" id="watchlistCount"><span class="skeleton skeleton-badge"></span></span></h2>
+                <span class="hint">Sorted by TIGHT coil, Ready score &amp; closest distance</span>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table" id="watchlistTable">
+                  <tbody>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card" id="nearMissCard">
+              <div class="card-head">
+                <h2>Near Misses <span class="count-badge" id="nearMissCount"><span class="skeleton skeleton-badge"></span></span></h2>
+                <span class="hint">Closest setups failing 1+ rule</span>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table" id="nearMissTable">
+                  <tbody>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div id="signalsView" class="hidden">
+            <div class="card">
+              <div class="card-head">
+                <h2>Recent Triggered Signals <span class="count-badge" id="signalsCount"><span class="skeleton skeleton-badge"></span></span></h2>
+                <span class="hint">From signals_log.csv</span>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table" id="signalsTable">
+                  <tbody>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                    <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Large Chart Card + Rule Checklist Beside It -->
+        <section class="inspector-pane" id="chartInspectorSection">
+          <div class="card inspector-card">
+            <div class="inspector-head">
+              <div>
+                <h2 id="chartTitle">Chart Inspector</h2>
+                <p class="subtitle" id="chartSubtitle">Select any stock from the tables above to inspect candles, EMAs &amp; rule pass/fail breakdown</p>
+              </div>
+              <div class="inspector-actions">
+                <div class="segmented segmented-sm" id="chartTfTabs" role="group" aria-label="Chart timeframe">
+                  <button type="button" class="seg-btn" data-ctf="1d">1D</button>
+                  <button type="button" class="seg-btn" data-ctf="1h">1H</button>
+                  <button type="button" class="seg-btn" data-ctf="15m">15M</button>
+                </div>
+                <button type="button" class="btn-outline" id="shotBtn" title="Download PNG chart screenshot">Export PNG</button>
+              </div>
+            </div>
+
+            <div class="overlay-toggles">
+              <label><input type="checkbox" id="showEmas" checked /> EMAs (9/21/50/200)</label>
+              <label><input type="checkbox" id="showLevels" checked /> Trigger / Stop</label>
+              <label><input type="checkbox" id="showCoil" checked /> Coil / Wedge</label>
+              <label><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
+            </div>
+
+            <div class="inspector-body">
+              <div class="chart-stage">
+                <div id="tvChart" class="chart-canvas">
+                  <div class="skeleton skeleton-chart"></div>
+                </div>
+                <div id="chartMetrics" class="metrics-strip"></div>
+              </div>
+
+              <aside class="checklist-panel">
+                <div class="checklist-head">
+                  <span>Rule Checklist</span>
+                </div>
+                <div id="ruleChecklist" class="checklist">
+                  <div class="empty-state-box">Pick a row in any table to inspect rule criteria.</div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>Auto-updated via GitHub Actions on NSE market hours (Mon&ndash;Fri 09:30&ndash;16:00 IST) &middot; Educational screener only, not investment or financial advice.</span>
+      </footer>
+    </div>
   </div>
 
   <script src="app.js"></script>

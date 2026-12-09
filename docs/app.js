@@ -1,6 +1,8 @@
 (function () {
   "use strict";
 
+  const THEME_STORAGE_KEY = "tightcoil-theme";
+
   const state = {
     summary: null,
     tf: "1d",
@@ -12,6 +14,7 @@
     chartTf: "1d",
     chartDataCache: new Map(),
     tvChart: null,
+    theme: "dark",
   };
 
   function esc(val) {
@@ -24,6 +27,85 @@
 
   function safeFilename(sym) {
     return String(sym || "").replace(/[^A-Za-z0-9._-]+/g, "_");
+  }
+
+  function readSavedTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") return saved;
+    } catch (e) {}
+    return "dark";
+  }
+
+  function saveTheme(theme) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch (e) {}
+  }
+
+  function applyTheme(theme, rerenderChart) {
+    state.theme = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    saveTheme(state.theme);
+
+    const icon = document.getElementById("themeIcon");
+    const label = document.getElementById("themeLabel");
+    if (icon) icon.innerHTML = state.theme === "dark" ? "&#9788;" : "&#9790;";
+    if (label) label.textContent = state.theme === "dark" ? "Light" : "Dark";
+
+    if (rerenderChart && state.selectedSymbol) {
+      const payload = state.chartDataCache.get(state.selectedSymbol);
+      if (payload) renderChart(payload);
+    }
+  }
+
+  function getChartPalette() {
+    if (state.theme === "light") {
+      return {
+        bg: "#ffffff",
+        text: "#5a564c",
+        grid: "rgba(27, 26, 22, 0.08)",
+        border: "#dcd7c9",
+        up: "#15803d",
+        down: "#b91c1c",
+        upVol: "rgba(21, 128, 61, 0.28)",
+        downVol: "rgba(185, 28, 28, 0.28)",
+        trigger: "#c98a00",
+        stop: "#b91c1c",
+        coil: "#8a5d00",
+        ema9: "#15803d",
+        ema21: "#c98a00",
+        ema50: "#0369a1",
+        ema200: "#7e22ce",
+        pivotR2: "#b91c1c",
+        pivotR1: "#dc2626",
+        pivotP: "#6b675b",
+        pivotS1: "#16a34a",
+        pivotS2: "#15803d",
+      };
+    }
+    return {
+      bg: "#161615",
+      text: "#b8b3a6",
+      grid: "rgba(242, 239, 230, 0.06)",
+      border: "#2c2b27",
+      up: "#34d399",
+      down: "#f87171",
+      upVol: "rgba(52, 211, 153, 0.30)",
+      downVol: "rgba(248, 113, 113, 0.30)",
+      trigger: "#e5bf5b",
+      stop: "#f87171",
+      coil: "#e5bf5b",
+      ema9: "#34d399",
+      ema21: "#e5bf5b",
+      ema50: "#60a5fa",
+      ema200: "#c084fc",
+      pivotR2: "#f87171",
+      pivotR1: "#fca5a5",
+      pivotP: "#9a968a",
+      pivotS1: "#6ee7b7",
+      pivotS2: "#34d399",
+    };
   }
 
   function universeMatch(rowUniv, filter) {
@@ -87,9 +169,20 @@
     ].join("");
   }
 
-  function renderKpis(breakouts, watchlist, evaluated) {
+  function renderKpis(breakouts, watchlist, nearMisses, evaluated) {
     const tightWatch = watchlist.filter((r) => r.is_tight_coil).length;
     const ready4 = watchlist.filter((r) => Number(r.readiness_score) >= 4).length;
+
+    const hb = document.getElementById("heroBreakouts");
+    const hw = document.getElementById("heroWatchlist");
+    const hn = document.getElementById("heroNearMisses");
+    if (hb) hb.textContent = String(breakouts.length);
+    if (hw) hw.textContent = String(watchlist.length);
+    if (hn) hn.textContent = String(nearMisses.length);
+
+    const crumbTf = document.getElementById("breadcrumbTf");
+    if (crumbTf) crumbTf.textContent = state.tf.toUpperCase();
+
     const cards = [
       { label: `Breakouts (${state.tf.toUpperCase()})`, val: breakouts.length, cls: "pos" },
       { label: "Coiling Watchlist", val: watchlist.length, cls: "" },
@@ -108,11 +201,11 @@
       .join("");
   }
 
-  function renderTable(tableId, rows, cols, emptyMsg) {
+  function renderTable(tableId, rows, cols, emptyTitle, emptyHint) {
     const table = document.getElementById(tableId);
     const thead = `<thead><tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead>`;
     if (!rows.length) {
-      table.innerHTML = `${thead}<tbody><tr><td class="empty-row" colspan="${cols.length}">${esc(emptyMsg)}</td></tr></tbody>`;
+      table.innerHTML = `${thead}<tbody><tr><td class="empty-row" colspan="${cols.length}"><div class="empty-state-box"><strong>${esc(emptyTitle)}</strong><div>${esc(emptyHint)}</div></div></td></tr></tbody>`;
       return;
     }
     const tbody = rows
@@ -141,7 +234,7 @@
     document.getElementById("breakoutCount").textContent = String(breakouts.length);
     document.getElementById("watchlistCount").textContent = String(watchlist.length);
     document.getElementById("nearMissCount").textContent = String(nearMisses.length);
-    renderKpis(breakouts, watchlist, tfData.evaluated ?? 0);
+    renderKpis(breakouts, watchlist, nearMisses, tfData.evaluated ?? 0);
 
     renderTable(
       "breakoutTable",
@@ -162,7 +255,8 @@
         { label: "Conf", render: (r) => esc(r.confluence) },
         { label: "Setup", render: (r) => esc(r.setup) },
       ],
-      "No active breakouts match your current filters."
+      "No active breakouts match your filters",
+      "Switch timeframe (1D / 1H / 15M), clear search, or turn off TIGHT/DryVol toggles."
     );
 
     renderTable(
@@ -183,7 +277,8 @@
         { label: "Conf", render: (r) => esc(r.confluence) },
         { label: "Status", render: statusBadge },
       ],
-      "No coiling setups match your current filters."
+      "No coiling setups match your filters",
+      "Try viewing All Equities or switching to another timeframe."
     );
 
     renderTable(
@@ -197,7 +292,8 @@
         { label: "Dist%", render: (r) => `${Number(r.dist_to_breakout_pct).toFixed(2)}%` },
         { label: "Failed Rules", render: (r) => esc((r.failed_rules || []).join(", ") || "-") },
       ],
-      "No near misses for this filter."
+      "No near misses for this filter",
+      "Clear symbol search or relax coil/volume filters to inspect near misses."
     );
 
     if (!state.selectedSymbol) {
@@ -211,7 +307,7 @@
     document.getElementById("signalsCount").textContent = String(rows.length);
     const table = document.getElementById("signalsTable");
     if (!rows.length) {
-      table.innerHTML = '<tbody><tr><td class="empty-row">No historical triggered signals recorded yet.</td></tr></tbody>';
+      table.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>No historical triggered signals recorded yet</strong><div>Confirmed breakout logs from signals_log.csv appear here automatically.</div></div></td></tr></tbody>';
       return;
     }
     const headers = Object.keys(rows[0]).slice(0, 8);
@@ -229,7 +325,12 @@
 
     let payload = state.chartDataCache.get(symbol);
     if (!payload) {
-      document.getElementById("chartTitle").textContent = `${symbol} (Loading...)`;
+      document.getElementById("chartTitle").textContent = symbol;
+      document.getElementById("chartSubtitle").textContent = "Fetching chart bars and overlays...";
+      const chartBox = document.getElementById("tvChart");
+      if (chartBox && !state.tvChart) {
+        chartBox.innerHTML = '<div class="skeleton skeleton-chart"></div>';
+      }
       try {
         const resp = await fetch(`data/charts/${safeFilename(symbol)}.json`, { cache: "no-store" });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -238,6 +339,9 @@
       } catch (err) {
         document.getElementById("chartTitle").textContent = symbol;
         document.getElementById("chartSubtitle").textContent = `Chart data unavailable (${err.message})`;
+        if (chartBox) {
+          chartBox.innerHTML = `<div class="empty-state-box" style="margin:24px;">Chart payload unavailable (${esc(err.message)})</div>`;
+        }
         return;
       }
     }
@@ -269,6 +373,7 @@
     const tfData = (payload.timeframes || {})[state.chartTf];
     if (!tfData || !tfData.candles || !tfData.candles.length) return;
 
+    const pal = getChartPalette();
     const ev = tfData.eval;
     document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())} ${univBadge(payload.universe)}`;
     document.getElementById("chartSubtitle").textContent = ev
@@ -284,31 +389,31 @@
 
     const chart = LightweightCharts.createChart(container, {
       width: container.clientWidth || 640,
-      height: container.clientHeight || 410,
+      height: container.clientHeight || 430,
       layout: {
-        background: { color: "#0d131f" },
-        textColor: "#b8c7dc",
+        background: { color: pal.bg },
+        textColor: pal.text,
       },
       grid: {
-        vertLines: { color: "rgba(34, 48, 73, 0.45)" },
-        horzLines: { color: "rgba(34, 48, 73, 0.45)" },
+        vertLines: { color: pal.grid },
+        horzLines: { color: pal.grid },
       },
       timeScale: {
-        borderColor: "#223049",
+        borderColor: pal.border,
         timeVisible: state.chartTf !== "1d",
         secondsVisible: false,
       },
-      rightPriceScale: { borderColor: "#223049" },
+      rightPriceScale: { borderColor: pal.border },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     });
     state.tvChart = chart;
 
     const candleSeries = chart.addCandlestickSeries({
-      upColor: "#22c55e",
-      downColor: "#ef4444",
+      upColor: pal.up,
+      downColor: pal.down,
       borderVisible: false,
-      wickUpColor: "#22c55e",
-      wickDownColor: "#ef4444",
+      wickUpColor: pal.up,
+      wickDownColor: pal.down,
     });
     candleSeries.setData(
       tfData.candles.map((c) => ({
@@ -329,16 +434,16 @@
       tfData.candles.map((c) => ({
         time: c.time,
         value: c.volume,
-        color: c.close >= c.open ? "rgba(34, 197, 94, 0.32)" : "rgba(239, 68, 68, 0.32)",
+        color: c.close >= c.open ? pal.upVol : pal.downVol,
       }))
     );
 
     if (document.getElementById("showEmas").checked) {
       const emaSpecs = [
-        ["ema9", "#22c55e", "EMA 9"],
-        ["ema21", "#f59e0b", "EMA 21"],
-        ["ema50", "#38bdf8", "EMA 50"],
-        ["ema200", "#a855f7", "EMA 200"],
+        ["ema9", pal.ema9, "EMA 9"],
+        ["ema21", pal.ema21, "EMA 21"],
+        ["ema50", pal.ema50, "EMA 50"],
+        ["ema200", pal.ema200, "EMA 200"],
       ];
       for (const [key, color, title] of emaSpecs) {
         if (tfData[key] && tfData[key].length) {
@@ -357,7 +462,7 @@
     if (document.getElementById("showLevels").checked && ev) {
       candleSeries.createPriceLine({
         price: ev.breakout_level,
-        color: "#38bdf8",
+        color: pal.trigger,
         lineWidth: 2,
         lineStyle: LightweightCharts.LineStyle.Dashed,
         axisLabelVisible: true,
@@ -365,7 +470,7 @@
       });
       candleSeries.createPriceLine({
         price: ev.stop,
-        color: "#ef4444",
+        color: pal.stop,
         lineWidth: 1,
         lineStyle: LightweightCharts.LineStyle.Dotted,
         axisLabelVisible: true,
@@ -375,22 +480,22 @@
 
     if (document.getElementById("showCoil").checked) {
       if (tfData.wedge && tfData.wedge.upper && tfData.wedge.lower) {
-        const uLine = chart.addLineSeries({ color: "#facc15", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-        const lLine = chart.addLineSeries({ color: "#facc15", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        const uLine = chart.addLineSeries({ color: pal.coil, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        const lLine = chart.addLineSeries({ color: pal.coil, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
         uLine.setData(tfData.wedge.upper);
         lLine.setData(tfData.wedge.lower);
       } else if (tfData.coil_box) {
         const b = tfData.coil_box;
         if (b.start_time !== b.end_time) {
           const topLine = chart.addLineSeries({
-            color: "#38bdf8",
+            color: pal.coil,
             lineWidth: 1.5,
             lineStyle: LightweightCharts.LineStyle.Dashed,
             priceLineVisible: false,
             lastValueVisible: false,
           });
           const botLine = chart.addLineSeries({
-            color: "#38bdf8",
+            color: pal.coil,
             lineWidth: 1.5,
             lineStyle: LightweightCharts.LineStyle.Dashed,
             priceLineVisible: false,
@@ -405,11 +510,11 @@
     if (document.getElementById("showPivots").checked && tfData.pivots) {
       const piv = tfData.pivots;
       const pSpecs = [
-        ["R2", "#fb7185"],
-        ["R1", "#fda4af"],
-        ["P", "#cbd5e1"],
-        ["S1", "#6ee7b7"],
-        ["S2", "#34d399"],
+        ["R2", pal.pivotR2],
+        ["R1", pal.pivotR1],
+        ["P", pal.pivotP],
+        ["S1", pal.pivotS1],
+        ["S2", pal.pivotS2],
       ];
       for (const [k, color] of pSpecs) {
         if (piv[k] != null) {
@@ -436,7 +541,7 @@
       metricsEl.innerHTML = lastBar
         ? `<div class="metric-box">Last Close<strong>${Number(lastBar.close).toFixed(2)}</strong></div>`
         : "";
-      listEl.innerHTML = "";
+      listEl.innerHTML = '<div class="empty-state-box">No rule checklist attached for this bar.</div>';
       return;
     }
     const boxes = [
@@ -455,6 +560,10 @@
 
     const failed = new Set(ev.failed_rules || []);
     const entries = Object.entries(ev.rule_details || {});
+    if (!entries.length) {
+      listEl.innerHTML = '<div class="empty-state-box">No individual rules recorded.</div>';
+      return;
+    }
     listEl.innerHTML = entries
       .map(([name, detail]) => {
         const isFail = failed.has(name);
@@ -463,7 +572,65 @@
       .join("");
   }
 
+  function setUniverse(univVal) {
+    state.univ = univVal;
+    document.querySelectorAll("#univTabs .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-univ") === univVal);
+    });
+    document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-muniv") === univVal);
+    });
+    renderTables();
+  }
+
+  function setSearchQuery(val) {
+    state.search = val || "";
+    const desk = document.getElementById("searchInput");
+    const mob = document.getElementById("mobileSearchInput");
+    if (desk && desk.value !== state.search) desk.value = state.search;
+    if (mob && mob.value !== state.search) mob.value = state.search;
+    renderTables();
+  }
+
+  function switchView(viewName, scrollTargetId) {
+    const view = viewName === "signals" ? "signals" : "scanner";
+    document.querySelectorAll("#viewTabs .view-tab").forEach((b) => {
+      const active = b.getAttribute("data-view") === view;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.getElementById("scannerView").classList.toggle("hidden", view !== "scanner");
+    document.getElementById("signalsView").classList.toggle("hidden", view !== "signals");
+
+    const crumbSection = document.getElementById("breadcrumbSection");
+    if (crumbSection) {
+      const labelMap = {
+        scanner: "Scanner",
+        signals: "Signals Log",
+        watchlist: "Watchlist",
+        nearmisses: "Near Misses",
+      };
+      crumbSection.textContent = labelMap[scrollTargetId || view] || "Scanner";
+    }
+
+    if (scrollTargetId) {
+      const map = { watchlist: "watchlistCard", nearmisses: "nearMissCard" };
+      const el = document.getElementById(map[scrollTargetId]);
+      if (el) {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      }
+    }
+  }
+
   function wireControls() {
+    const themeBtn = document.getElementById("themeToggle");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        applyTheme(state.theme === "dark" ? "light" : "dark", true);
+      });
+    }
+
     document.querySelectorAll("#tfTabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.tf = btn.getAttribute("data-tf");
@@ -475,9 +642,13 @@
 
     document.querySelectorAll("#univTabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.univ = btn.getAttribute("data-univ");
-        document.querySelectorAll("#univTabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        renderTables();
+        setUniverse(btn.getAttribute("data-univ"));
+      });
+    });
+
+    document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setUniverse(btn.getAttribute("data-muniv"));
       });
     });
 
@@ -492,16 +663,35 @@
     });
 
     document.getElementById("searchInput").addEventListener("input", (e) => {
-      state.search = e.target.value || "";
-      renderTables();
+      setSearchQuery(e.target.value);
     });
+
+    const mobSearch = document.getElementById("mobileSearchInput");
+    if (mobSearch) {
+      mobSearch.addEventListener("input", (e) => {
+        setSearchQuery(e.target.value);
+      });
+    }
 
     document.querySelectorAll("#viewTabs .view-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const view = btn.getAttribute("data-view");
-        document.querySelectorAll("#viewTabs .view-tab").forEach((b) => b.classList.toggle("active", b === btn));
-        document.getElementById("scannerView").classList.toggle("hidden", view !== "scanner");
-        document.getElementById("signalsView").classList.toggle("hidden", view !== "signals");
+        const v = btn.getAttribute("data-view");
+        document.querySelectorAll("#sidebarNav .nav-link").forEach((n) => {
+          n.classList.toggle("active", n.getAttribute("data-nav") === v);
+        });
+        switchView(v);
+      });
+    });
+
+    document.querySelectorAll("#sidebarNav .nav-link").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nav = btn.getAttribute("data-nav");
+        document.querySelectorAll("#sidebarNav .nav-link").forEach((n) => n.classList.toggle("active", n === btn));
+        if (nav === "signals") {
+          switchView("signals", "signals");
+        } else {
+          switchView("scanner", nav === "scanner" ? null : nav);
+        }
       });
     });
 
@@ -543,6 +733,7 @@
   }
 
   async function init() {
+    applyTheme(readSavedTheme(), false);
     wireControls();
     try {
       const resp = await fetch("data/summary.json", { cache: "no-store" });
@@ -553,6 +744,8 @@
       renderSignalsLog();
     } catch (err) {
       document.getElementById("statusPills").innerHTML = `<span class="pill pill-closed">Failed to load data/summary.json (${esc(err.message)})</span>`;
+      const kpi = document.getElementById("kpiGrid");
+      if (kpi) kpi.innerHTML = "";
     }
   }
 
