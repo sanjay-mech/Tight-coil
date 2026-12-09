@@ -1864,4 +1864,95 @@ def test_phase10_7d_forward_testing_trades(tmp_path):
     assert out["overall"]["win_rate_7d_pct"] == pytest.approx(66.7, abs=0.2)
 
 
+def test_phase11_weekly_timeframe(tmp_path, monkeypatch):
+    """Weekly (1w) bars resample cleanly, respect Friday 15:30 close, avoid Tue-Fri staleness loops, and export."""
+    import export_site
+    from providers import resample_daily_to_weekly
+
+    # 1. Resampling 5 daily bars of a week into 1 Monday-anchored weekly bar
+    days = pd.date_range("2026-12-07 00:00", periods=5, freq="D", tz=IST)
+    daily_one_wk = pd.DataFrame(
+        {
+            "open": [100.0, 102.0, 103.0, 104.0, 106.0],
+            "high": [103.0, 105.0, 108.0, 107.0, 111.0],
+            "low": [99.0, 101.0, 102.0, 103.0, 105.0],
+            "close": [102.0, 103.0, 104.0, 106.0, 110.0],
+            "volume": [1000, 1200, 1100, 900, 1500],
+        },
+        index=days,
+    )
+    wk_df = resample_daily_to_weekly(daily_one_wk)
+    assert len(wk_df) == 1
+    assert wk_df.index[0].date() == dt.date(2026, 12, 7)
+    assert float(wk_df["open"].iloc[0]) == 100.0
+    assert float(wk_df["high"].iloc[0]) == 111.0
+    assert float(wk_df["low"].iloc[0]) == 99.0
+    assert float(wk_df["close"].iloc[0]) == 110.0
+    assert float(wk_df["volume"].iloc[0]) == 5700.0
+
+    # 2. Weekly bar closes Friday 15:30 IST
+    w_idx = pd.to_datetime(["2026-11-30", "2026-12-07"]).tz_localize(IST)
+    w_two = pd.DataFrame(
+        {"open": [100.0, 104.0], "high": [105.0, 112.0], "low": [98.0, 103.0], "close": [104.0, 110.0], "volume": [1000, 1200]},
+        index=w_idx,
+    )
+    assert len(drop_open_bar(w_two, "1w", now=dt.datetime(2026, 12, 10, 14, 0, tzinfo=IST))) == 1
+    assert len(drop_open_bar(w_two, "1w", now=dt.datetime(2026, 12, 11, 15, 30, tzinfo=IST))) == 2
+
+    # 3. YFinance _plan_fetch does not consider a Monday-anchored 1w bar stale on Tuesday evening after refresh
+    yp = YFinanceProvider(tmp_path / "yf_cache")
+    tue_evening = dt.datetime(2026, 12, 8, 16, 0, tzinfo=IST)
+    long_w_idx = pd.date_range("2020-01-06", periods=280, freq="W-MON", tz=IST)
+    long_w = pd.DataFrame(
+        {"open": 100.0, "high": 105.0, "low": 99.0, "close": 102.0, "volume": 50000},
+        index=long_w_idx[:-1].append(pd.DatetimeIndex([pd.Timestamp("2026-12-07", tz=IST)])),
+    )
+    yp.cache.save("WKSYM", "1w", long_w, mtime=tue_evening)
+    _, need_bf, need_rec, _ = yp._plan_fetch("WKSYM", "1w", 1800, False, tue_evening, tue_evening)
+    assert not need_bf and not need_rec
+
+    # 4. Evaluate weekly coiled breakout + export JSON with "1w"
+    wk_dates = pd.date_range("2025-01-06", periods=70, freq="W-MON", tz=IST)
+    rows = []
+    for i in range(70):
+        if i < 63:
+            c = 100.0 + i * 1.2
+            rows.append((c - 4.0, c + 6.0, c - 6.0, c, 500000))
+        elif i < 69:
+            rows.append((174.0, 177.0, 171.0, 175.0, 300000))
+        else:
+            rows.append((175.5, 195.0, 175.0, 194.0, 1400000))
+    df_1w = pd.DataFrame(rows, index=wk_dates, columns=["open", "high", "low", "close", "volume"])
+    ev_1w = evaluate_latest_bar(df_1w, symbol="WKSYM", timeframe="1w", cfg=CONFIG, now=wk_dates[-1].to_pydatetime() + dt.timedelta(days=5))
+    assert ev_1w is not None and ev_1w.passed_required and ev_1w.is_tight_coil
+
+    class _Stub1wProvider:
+        def prepare(self, symbols, refresh_cache=False):
+            return list(symbols), []
+        def reset_scan_stats(self):
+            pass
+        def get_scan_stats(self):
+            return {"rest_calls": 0, "throttle_events": 0}
+        def prefetch_scan(self, *args, **kwargs):
+            pass
+        def fetch_ohlcv(self, sym, tf, lookback_days=300, refresh_cache=False, asof=None):
+            if sym == "WKSYM" and tf == "1w":
+                return df_1w
+            return pd.DataFrame()
+
+    monkeypatch.setattr(export_site, "now_ist", lambda: wk_dates[-1].to_pydatetime() + dt.timedelta(days=5))
+    monkeypatch.setattr(export_site, "send_telegram_alert", lambda txt: False)
+    summary = export_site.run_export(
+        output_dir=tmp_path / "site_1w",
+        base_dir=tmp_path,
+        timeframes=("1w",),
+        explicit_symbols=("WKSYM",),
+        provider=_Stub1wProvider(),
+        bars_to_show=60,
+    )
+    assert summary["results"]["1w"]["breakout_count"] == 1
+    assert summary["results"]["1w"]["breakouts"][0]["symbol"] == "WKSYM"
+
+
+
 

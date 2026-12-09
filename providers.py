@@ -48,6 +48,7 @@ TIMEFRAME_MINUTES: Dict[str, int] = {
     "15m": 15,
     "1h": 60,
     "1d": 1440,
+    "1w": 10080,
 }
 
 NON_STOCK_FNO_UNDERLYINGS = {
@@ -234,7 +235,7 @@ def normalize_ohlcv_df(df: pd.DataFrame, timeframe: str) -> pd.DataFrame:
         idx = idx.tz_localize(IST)
     else:
         idx = idx.tz_convert(IST)
-    if timeframe == "1d":
+    if timeframe in ("1d", "1w"):
         idx = idx.normalize()
     out.index = idx
     out.index.name = "timestamp"
@@ -246,6 +247,32 @@ def normalize_ohlcv_df(df: pd.DataFrame, timeframe: str) -> pd.DataFrame:
     out = out.sort_index()
     out = out[~out.index.duplicated(keep="last")]
     return out
+
+
+def resample_daily_to_weekly(daily_df: Optional[pd.DataFrame]) -> pd.DataFrame:
+    """Aggregate daily IST OHLCV candles into Monday-anchored weekly candles."""
+    cols = ["open", "high", "low", "close", "volume"]
+    if daily_df is None or daily_df.empty:
+        return pd.DataFrame(columns=cols)
+    work = daily_df.sort_index()
+    idx = work.index
+    if idx.tz is None:
+        idx = idx.tz_localize(IST)
+    else:
+        idx = idx.tz_convert(IST)
+    week_starts = idx.normalize() - pd.to_timedelta(idx.weekday, unit="D")
+    grouped = work.groupby(week_starts, sort=True)
+    weekly = pd.DataFrame(
+        {
+            "open": grouped["open"].first(),
+            "high": grouped["high"].max(),
+            "low": grouped["low"].min(),
+            "close": grouped["close"].last(),
+            "volume": grouped["volume"].sum(),
+        }
+    )
+    weekly.index.name = "timestamp"
+    return weekly.dropna(subset=["open", "high", "low", "close"])
 
 
 def merge_candles(existing: Optional[pd.DataFrame], new_df: Optional[pd.DataFrame], timeframe: str) -> pd.DataFrame:
@@ -1533,6 +1560,15 @@ class AngelOneProvider(MarketDataProvider):
         asof: Optional[dt.datetime] = None,
     ) -> pd.DataFrame:
         symbol = symbol.strip().upper()
+        if timeframe == "1w":
+            daily_df = self.fetch_ohlcv(
+                symbol,
+                "1d",
+                lookback_days=lookback_days,
+                refresh_cache=refresh_cache,
+                asof=asof,
+            )
+            return resample_daily_to_weekly(daily_df)
         token = self.symbol_tokens.get(symbol)
         if not token:
             raise KeyError(f"Symbol {symbol} has no Angel One token mapping")
@@ -1607,7 +1643,7 @@ class AngelOneProvider(MarketDataProvider):
             self._latest_intraday[symbol] = df
 
         if asof is not None and df is not None and not df.empty:
-            if timeframe == "1d":
+            if timeframe in ("1d", "1w"):
                 df = df[df.index <= pd.Timestamp(asof.date(), tz=IST)]
             else:
                 df = df[df.index <= pd.Timestamp(asof)]
@@ -1674,8 +1710,13 @@ class YFinanceProvider(MarketDataProvider):
                 while latest_session.weekday() >= 5:
                     latest_session -= dt.timedelta(days=1)
                 session_close = dt.datetime.combine(latest_session, dt.time(15, 32), tzinfo=IST)
+                if timeframe == "1w":
+                    week_anchor = latest_session - dt.timedelta(days=latest_session.weekday())
+                    bar_stale = last_ts.date() < week_anchor
+                else:
+                    bar_stale = last_ts.date() < latest_session
                 if end_dt >= session_close:
-                    if cache_mtime is None or cache_mtime < session_close or last_ts.date() < latest_session:
+                    if cache_mtime is None or cache_mtime < session_close or bar_stale:
                         need_recent = True
                 else:
                     if cache_mtime is None or (now - cache_mtime).total_seconds() >= 60:
@@ -1717,6 +1758,8 @@ class YFinanceProvider(MarketDataProvider):
         for tf in timeframes:
             lookback_days = int(lookback_by_tf.get(tf, 60))
             eff_days = self._effective_days(tf, lookback_days)
+            recent_days = 14 if tf == "1w" else 5
+            yf_interval = "1wk" if tf == "1w" else tf
             groups: Dict[int, List[Tuple[str, Optional[pd.DataFrame], bool]]] = {}
             for raw_sym in symbols:
                 sym = raw_sym.strip().upper()
@@ -1726,7 +1769,7 @@ class YFinanceProvider(MarketDataProvider):
                     sym, tf, lookback_days, refresh_cache, now, end_dt
                 )
                 if need_backfill or need_recent:
-                    fetch_days = max(eff_days, 5) if need_backfill else 5
+                    fetch_days = max(eff_days, recent_days) if need_backfill else recent_days
                     groups.setdefault(fetch_days, []).append((sym, cached, need_backfill))
                 else:
                     self._prefetched_in_scan.add((sym, tf))
@@ -1747,7 +1790,7 @@ class YFinanceProvider(MarketDataProvider):
                         raw = yf.download(
                             arg,
                             period=period,
-                            interval=tf,
+                            interval=yf_interval,
                             group_by="ticker",
                             auto_adjust=False,
                             progress=False,
@@ -1809,15 +1852,17 @@ class YFinanceProvider(MarketDataProvider):
             )
         )
         if (need_backfill or need_recent) and not skip_seq:
-            fetch_days = max(effective_days, 5) if need_backfill else 5
+            recent_days = 14 if timeframe == "1w" else 5
+            fetch_days = max(effective_days, recent_days) if need_backfill else recent_days
             period = f"{fetch_days}d"
+            yf_interval = "1wk" if timeframe == "1w" else timeframe
             self._rest_calls += 1
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 raw = yf.download(
                     ticker,
                     period=period,
-                    interval=timeframe,
+                    interval=yf_interval,
                     auto_adjust=False,
                     progress=False,
                     threads=False,
@@ -1831,7 +1876,7 @@ class YFinanceProvider(MarketDataProvider):
                     raw = yf.download(
                         bo_ticker,
                         period=period,
-                        interval=timeframe,
+                        interval=yf_interval,
                         auto_adjust=False,
                         progress=False,
                         threads=False,
@@ -1849,7 +1894,7 @@ class YFinanceProvider(MarketDataProvider):
                 df = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
 
         if asof is not None and df is not None and not df.empty:
-            if timeframe == "1d":
+            if timeframe in ("1d", "1w"):
                 df = df[df.index <= pd.Timestamp(asof.date(), tz=IST)]
             else:
                 df = df[df.index <= pd.Timestamp(asof)]

@@ -46,18 +46,20 @@ CONFIG: Dict[str, Any] = {
         "15m": 60,
         "1h": 180,
         "1d": 500,
+        "1w": 1800,
     },
     "backtest_lookback_days": {
         "15m": 60,
         "1h": 365,
         "1d": 1000,
+        "1w": 2500,
     },
     "backtest_60d_window_days": 60,
     # Backtest realism controls (Fix 13): entry timing, round-trip costs, and per-symbol cooldowns.
     "backtest": {
         "entry_mode": "next_open",   # "next_open" (bar after signal) or "close" (signal bar close)
         "cost_bps": 10.0,            # round-trip brokerage/slippage/STT deducted in bps (10 bps = 0.10%)
-        "dedup_bars": {"1d": 5, "1h": 8, "15m": 12},
+        "dedup_bars": {"1w": 4, "1d": 5, "1h": 8, "15m": 12},
         "nifty_symbol": "^NSEI",
     },
     "strong_close_min": 0.70,
@@ -113,6 +115,15 @@ CONFIG: Dict[str, Any] = {
             "coil_max_range_pct": 6.0,
             "require_coil": False,  # Bonus on 1d by default, switchable here
         },
+        "1w": {
+            "trend_mode": "close_above_50_200",  # close > EMA50 > EMA200 (IPO fallback when < min_bars)
+            "ema_rising_lookback": 4,
+            "breakout_lookback": 26,
+            "max_ext_ema21_pct": 25.0,
+            "coil_bars": 6,
+            "coil_max_range_pct": 12.0,
+            "require_coil": False,  # Bonus on 1w by default, switchable here
+        },
     },
     "rate_limit": {
         "min_interval_sec": 0.40,
@@ -137,9 +148,10 @@ CONFIG: Dict[str, Any] = {
     # Separate universes (kept completely distinct from F&O):
     "default_all_nse_file": "all_nse_symbols.txt",
     "default_young_ipo_file": "young_ipo_symbols.txt",
-    # Adaptive 3..N bar coil lookback minimum & Young IPO daily bar warmup threshold.
+    # Adaptive 3..N bar coil lookback minimum & Young IPO bar warmup thresholds.
     "coil_min_bars": 3,
     "min_daily_ipo_bars": 60,
+    "min_weekly_bars": 40,
 }
 
 DEFAULT_SYMBOLS: List[str] = [
@@ -310,6 +322,10 @@ def bar_close_dt(
         return last_dt + dt.timedelta(hours=1)
     if timeframe == "1d":
         return dt.datetime.combine(last_dt.date(), close_time, tzinfo=IST)
+    if timeframe == "1w":
+        week_start = last_dt.date() - dt.timedelta(days=last_dt.weekday())
+        week_friday = week_start + dt.timedelta(days=4)
+        return dt.datetime.combine(week_friday, close_time, tzinfo=IST)
     raise ValueError(f"Unsupported timeframe: {timeframe}")
 
 
@@ -515,11 +531,12 @@ def evaluate_bar_at(
     base_bars = int(cfg["contraction_baseline_bars"])
     n_rise = int(tf_cfg["ema_rising_lookback"])
     n_bo = int(tf_cfg["breakout_lookback"])
-    min_bars_req = (
-        min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 60)))
-        if timeframe == "1d"
-        else int(cfg["min_bars"])
-    )
+    if timeframe == "1d":
+        min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 60)))
+    elif timeframe == "1w":
+        min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_weekly_bars", 40)))
+    else:
+        min_bars_req = int(cfg["min_bars"])
     needed = max(min_bars_req, min_k + base_bars + 1, n_bo + 1, n_rise + 1)
 
     if idx < needed - 1 or idx >= len(df_ind):
@@ -542,14 +559,18 @@ def evaluate_bar_at(
     pct_change = (close - float(prev_row["close"])) / float(prev_row["close"]) * 100.0
     ext_ema21_pct = (close - ema21) / ema21 * 100.0
 
-    # 1. Trend (for Young IPOs on 1d with < min_bars history, validate against EMA50 cleanly)
-    is_ipo_short = (timeframe == "1d") and (idx + 1 < int(cfg["min_bars"]))
+    # 1. Trend (for Young IPOs/shorter histories on 1d/1w < min_bars, validate against EMA50 / EMA21 cleanly)
+    is_ipo_short = timeframe in ("1d", "1w") and (idx + 1 < int(cfg["min_bars"]))
     if tf_cfg["trend_mode"] == "ema_stack":
         trend_ok = ema9 > ema21 > ema50 > ema200
         trend_detail = f"EMA9={ema9:.2f},21={ema21:.2f},50={ema50:.2f},200={ema200:.2f}"
     elif is_ipo_short:
-        trend_ok = close > ema50
-        trend_detail = f"C={close:.2f},EMA50={ema50:.2f} (IPO<{cfg['min_bars']}b)"
+        if idx + 1 >= 50:
+            trend_ok = close > ema50
+            trend_detail = f"C={close:.2f},EMA50={ema50:.2f} (IPO<{cfg['min_bars']}b)"
+        else:
+            trend_ok = close > ema21
+            trend_detail = f"C={close:.2f},EMA21={ema21:.2f} (young<{cfg['min_bars']}b)"
     else:
         trend_ok = close > ema50 > ema200
         trend_detail = f"C={close:.2f},EMA50={ema50:.2f},EMA200={ema200:.2f}"
@@ -623,7 +644,7 @@ def evaluate_bar_at(
             prev_c = float(df_ind["close"].iloc[prev_i])
             prev_hi = float(df_ind["high"].iloc[prev_i - n_bo : prev_i].max())
             if prev_c > prev_hi:
-                prior_bo_bar = df_ind.index[prev_i].strftime("%Y-%m-%d %H:%M") if timeframe != "1d" else df_ind.index[prev_i].strftime("%Y-%m-%d")
+                prior_bo_bar = df_ind.index[prev_i].strftime("%Y-%m-%d %H:%M") if timeframe not in ("1d", "1w") else df_ind.index[prev_i].strftime("%Y-%m-%d")
                 break
     fresh_ok = prior_bo_bar is None
     fresh_detail = (
@@ -694,7 +715,7 @@ def evaluate_bar_at(
         and not is_bar_closed_at(bar_ts, timeframe, now=eval_now, cfg=cfg)
     )
     rvol_ratio: Optional[float] = None
-    vol_src = df_ind if timeframe == "15m" else intraday_15m_df
+    vol_src = df_ind if timeframe == "15m" else (intraday_15m_df if timeframe in ("1h", "1d") else None)
     if vol_src is not None and not vol_src.empty:
         if eval_now is not None and bar_ts.date() == (eval_now.astimezone(IST) if eval_now.tzinfo else eval_now.replace(tzinfo=IST)).date():
             close_cap = dt.datetime.combine(bar_ts.date(), dt.time(15, 29), tzinfo=IST)
@@ -856,11 +877,12 @@ def evaluate_latest_bar(
 ) -> Optional[RuleEval]:
     """Drop open bar if requested, compute indicators, and evaluate the latest bar."""
     work = drop_open_bar(df, timeframe, now=now, cfg=cfg) if closed_only else df
-    min_req = (
-        min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 60)))
-        if timeframe == "1d"
-        else int(cfg["min_bars"])
-    )
+    if timeframe == "1d":
+        min_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 60)))
+    elif timeframe == "1w":
+        min_req = min(int(cfg["min_bars"]), int(cfg.get("min_weekly_bars", 40)))
+    else:
+        min_req = int(cfg["min_bars"])
     if work is None or len(work) < min_req:
         return None
     df_ind = compute_indicators(work, cfg)
@@ -1247,7 +1269,7 @@ def run_scan_once(
     first_fetch_error: Optional[str] = None
 
     # Fetch intraday timeframes before 1d so AngelOne can rebuild today's forming daily bar without extra calls.
-    ordered_tfs = sorted(timeframes, key=lambda t: {"15m": 0, "1h": 1, "1d": 2}.get(t, 9))
+    ordered_tfs = sorted(timeframes, key=lambda t: {"15m": 0, "1h": 1, "1d": 2, "1w": 3}.get(t, 9))
     intraday_cache_for_asof: Dict[str, pd.DataFrame] = {}
     intraday_15m_by_sym: Dict[str, pd.DataFrame] = {}
 
@@ -1534,7 +1556,7 @@ def _prepare_backtest_frames(
     frames_by_tf: Dict[str, Dict[str, pd.DataFrame]] = {}
     fwd_by_tf: Dict[str, Dict[str, pd.DataFrame]] = {}
     nifty_by_tf: Dict[str, Optional[pd.DataFrame]] = {}
-    tfs = [tf for tf in timeframes if tf in ("1d", "1h", "15m")]
+    tfs = [tf for tf in timeframes if tf in ("1w", "1d", "1h", "15m")]
     total_steps = max(1, len(tfs) * len(symbols))
     done_steps = 0
 
@@ -1545,6 +1567,7 @@ def _prepare_backtest_frames(
         )
         tf_data: Dict[str, pd.DataFrame] = {}
         tf_fwd: Dict[str, pd.DataFrame] = {}
+        bt_min_bars = int(cfg.get("min_weekly_bars", 40)) if tf == "1w" else int(cfg["min_bars"])
         for sym in symbols:
             done_steps += 1
             try:
@@ -1554,7 +1577,7 @@ def _prepare_backtest_frames(
                 if progress_callback is not None:
                     progress_callback(done_steps, total_steps, f"{sym} {tf}")
                 continue
-            if df is None or len(df) < int(cfg["min_bars"]) + max_h + 5:
+            if df is None or len(df) < bt_min_bars + max_h + 5:
                 if progress_callback is not None:
                     progress_callback(done_steps, total_steps, f"{sym} {tf}")
                 continue
@@ -1874,7 +1897,7 @@ def run_backtest_suite(
     """Run full-history (1d, 1h) and 60-day (1d, 1h, 15m) backtests with shared data fetching."""
     horizons = (1, 3, 5, 10)
     max_h = max(horizons)
-    fetch_tfs = ("1d", "1h", "15m") if (include_60d or custom_window_days is not None) else ("1d", "1h")
+    fetch_tfs = ("1w", "1d", "1h", "15m") if (include_60d or custom_window_days is not None) else ("1w", "1d", "1h")
     fetch_total = max(1, len(fetch_tfs) * len(symbols))
     overall_total = max(1, int(fetch_total * 1.45))  # ~70% fetch/prep, ~30% rule evaluation
 
@@ -1926,7 +1949,7 @@ def run_backtest_suite(
         )
         return "\n".join(lines), structured
 
-    tf_windows: Dict[str, Sequence[str]] = {"full": ("1d", "1h")}
+    tf_windows: Dict[str, Sequence[str]] = {"full": ("1w", "1d", "1h")}
     day_windows: Dict[str, Optional[int]] = {"full": None}
     if include_60d:
         days_60 = int(cfg.get("backtest_60d_window_days", 60))
@@ -2154,7 +2177,7 @@ def parse_asof(value: Optional[str]) -> Optional[dt.datetime]:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="NSE tight-coil momentum-breakout stock screener")
-    p.add_argument("--tf", default="15m,1h,1d", help="Comma-separated timeframes (default: 15m,1h,1d)")
+    p.add_argument("--tf", default="15m,1h,1d,1w", help="Comma-separated timeframes (default: 15m,1h,1d,1w)")
     p.add_argument("--symbols", type=Path, default=None, help="Path to text file of NSE symbols")
     p.add_argument("--refresh-fno", nargs="?", const=CONFIG["default_fno_file"], default=None,
                    help="Download NSE F&O symbols list to file (default: fno_symbols.txt) and use it")
@@ -2203,7 +2226,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     timeframes = [t.strip().lower() for t in args.tf.split(",") if t.strip()]
     for tf in timeframes:
         if tf not in CONFIG["timeframes"]:
-            print(f"Unsupported timeframe '{tf}'. Valid choices: 15m, 1h, 1d", file=sys.stderr)
+            print(f"Unsupported timeframe '{tf}'. Valid choices: 15m, 1h, 1d, 1w", file=sys.stderr)
             return 2
 
     if args.refresh_fno is not None:

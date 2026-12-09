@@ -54,7 +54,7 @@ from screener import (
 
 log = logging.getLogger("export_site")
 
-DEFAULT_TIMEFRAMES: Tuple[str, ...] = ("1d", "1h", "15m")
+DEFAULT_TIMEFRAMES: Tuple[str, ...] = ("1w", "1d", "1h", "15m")
 DEFAULT_CHART_BARS = 120
 DEFAULT_NEAR_MISS_LIMIT = 20
 DEFAULT_SIGNALS_TAIL = 60
@@ -159,9 +159,9 @@ def compute_confluence_map(
     results_by_tf: Dict[str, List[RuleEval]],
     current_tf: Optional[str] = None,
 ) -> Dict[str, str]:
-    """Map SYMBOL -> active setup timeframes across 1d/1h/15m (breakouts + watchlist)."""
+    """Map SYMBOL -> active setup timeframes across 1w/1d/1h/15m (breakouts + watchlist)."""
     hits: Dict[str, List[str]] = {}
-    for tf in ("1d", "1h", "15m"):
+    for tf in ("1w", "1d", "1h", "15m"):
         for ev in results_by_tf.get(tf, []):
             if ev.passed_required or ev.is_coiling_watchlist:
                 hits.setdefault(ev.symbol, []).append(tf)
@@ -238,7 +238,7 @@ def _chart_time(ts: pd.Timestamp, timeframe: str) -> Any:
         local = ts.tz_convert(IST).tz_localize(None)
     else:
         local = ts
-    if timeframe == "1d":
+    if timeframe in ("1d", "1w"):
         return local.strftime("%Y-%m-%d")
     return int(local.to_pydatetime().replace(tzinfo=dt.timezone.utc).timestamp())
 
@@ -247,6 +247,7 @@ def build_rules_metadata(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Build exact rule & glossary documentation directly from scanner ``CONFIG``."""
     tfs = cfg["timeframes"]
     tf15, tf1h, tf1d = tfs["15m"], tfs["1h"], tfs["1d"]
+    tf1w = tfs.get("1w", tf1d)
     bonus = cfg["bonus"]
     wedge = cfg["wedge"]
     contr_max = float(cfg["contraction_ratio_max"])
@@ -264,28 +265,28 @@ def build_rules_metadata(cfg: Dict[str, Any]) -> Dict[str, Any]:
         {
             "id": "trend",
             "label": "Trend alignment",
-            "threshold": "1D: Close > EMA50 > EMA200 | 1H/15M: EMA9 > EMA21 > EMA50 > EMA200",
+            "threshold": "1W/1D: Close > EMA50 > EMA200 | 1H/15M: EMA9 > EMA21 > EMA50 > EMA200",
             "explanation": "Confirms an established uptrend before looking for breakouts.",
-            "required_on": ["1d", "1h", "15m"],
+            "required_on": ["1w", "1d", "1h", "15m"],
             "counts_toward_ready": False,
         },
         {
             "id": "emas_rising",
             "label": "Rising EMAs",
-            "threshold": f"EMA21 & EMA50 higher vs {tf1d['ema_rising_lookback']}b (1D) / {tf1h['ema_rising_lookback']}b (1H) / {tf15['ema_rising_lookback']}b (15M)",
+            "threshold": f"EMA21 & EMA50 higher vs {tf1w['ema_rising_lookback']}b (1W) / {tf1d['ema_rising_lookback']}b (1D) / {tf1h['ema_rising_lookback']}b (1H) / {tf15['ema_rising_lookback']}b (15M)",
             "explanation": "Medium- and fast-trend averages must be sloping upward.",
-            "required_on": ["1d", "1h", "15m"],
+            "required_on": ["1w", "1d", "1h", "15m"],
             "counts_toward_ready": False,
         },
         {
             "id": "breakout",
             "label": "Price breakout",
             "threshold": (
-                f"Close > prior {tf1d['breakout_lookback']}b high (1D) / "
+                f"Close > prior {tf1w['breakout_lookback']}b high (1W) / {tf1d['breakout_lookback']}b (1D) / "
                 f"{tf1h['breakout_lookback']}b (1H) / {tf15['breakout_lookback']}b (15M), or descending wedge ({wedge['min_age']}-{wedge['max_age']}b)"
             ),
             "explanation": "Triggers when price closes decisively above horizontal resistance or a converging wedge upper trendline.",
-            "required_on": ["1d", "1h", "15m"],
+            "required_on": ["1w", "1d", "1h", "15m"],
             "counts_toward_ready": False,
         },
         {
@@ -293,15 +294,15 @@ def build_rules_metadata(cfg: Dict[str, Any]) -> Dict[str, Any]:
             "label": "Fresh breakout",
             "threshold": f"No prior breakout in last {fresh_n} bars",
             "explanation": "Filters out late, already-extended continuation bars.",
-            "required_on": ["1d", "1h", "15m"],
+            "required_on": ["1w", "1d", "1h", "15m"],
             "counts_toward_ready": False,
         },
         {
             "id": "not_extended",
             "label": "Not extended above EMA21",
-            "threshold": f"1D <= {tf1d['max_ext_ema21_pct']:.1f}% | 1H <= {tf1h['max_ext_ema21_pct']:.1f}% | 15M <= {tf15['max_ext_ema21_pct']:.1f}%",
+            "threshold": f"1W <= {tf1w['max_ext_ema21_pct']:.1f}% | 1D <= {tf1d['max_ext_ema21_pct']:.1f}% | 1H <= {tf1h['max_ext_ema21_pct']:.1f}% | 15M <= {tf15['max_ext_ema21_pct']:.1f}%",
             "explanation": "Prevents chasing stocks stretched far above their 21-period EMA.",
-            "required_on": ["1d", "1h", "15m"],
+            "required_on": ["1w", "1d", "1h", "15m"],
             "counts_toward_ready": False,
         },
         {
@@ -309,13 +310,14 @@ def build_rules_metadata(cfg: Dict[str, Any]) -> Dict[str, Any]:
             "label": "Strong candle close",
             "threshold": f"(Close - Low) / (High - Low) >= {strong_min:.2f}",
             "explanation": "Breakout bar must close in the top 30% of its intraday/bar range.",
-            "required_on": ["1d", "1h", "15m"],
+            "required_on": ["1w", "1d", "1h", "15m"],
             "counts_toward_ready": False,
         },
         {
             "id": "coil_range",
             "label": "Tight coil range",
             "threshold": (
+                f"{coil_min}-{tf1w['coil_bars']}b <= {tf1w['coil_max_range_pct']:.1f}% (1W, bonus) | "
                 f"{coil_min}-{tf1d['coil_bars']}b <= {tf1d['coil_max_range_pct']:.1f}% (1D, bonus) | "
                 f"{coil_min}-{tf1h['coil_bars']}b <= {tf1h['coil_max_range_pct']:.1f}% (1H) | "
                 f"{coil_min}-{tf15['coil_bars']}b <= {tf15['coil_max_range_pct']:.1f}% (15M)"
@@ -378,7 +380,7 @@ def _breakout_status(ev: RuleEval, now_dt: dt.datetime, cfg: Dict[str, Any]) -> 
     close_dt = bar_close_dt(ev.timestamp, ev.timeframe, cfg)
     now_ist_dt = now_dt.astimezone(IST) if now_dt.tzinfo else now_dt.replace(tzinfo=IST)
     elapsed_h = max(0, int((now_ist_dt - close_dt).total_seconds() // 3600))
-    if ev.timeframe == "1d" and close_dt.date() == now_ist_dt.date():
+    if ev.timeframe in ("1d", "1w") and close_dt.date() == now_ist_dt.date():
         return "triggered_today", "Triggered today"
     if elapsed_h < 1 and close_dt.date() == now_ist_dt.date():
         return "triggered_today", "Triggered today"
@@ -829,7 +831,7 @@ def compute_signal_outcomes(
         ts = str(r.get("timestamp", "")).strip()
         tf = str(r.get("timeframe", "")).strip().lower()
         sym = str(r.get("symbol", "")).strip().upper()
-        if not ts or not sym or tf not in ("1d", "1h", "15m"):
+        if not ts or not sym or tf not in ("1w", "1d", "1h", "15m"):
             continue
         conf = str(r.get("confirmed", "")).strip().lower()
         if conf == "faded":
@@ -873,12 +875,13 @@ def compute_signal_outcomes(
                 sig_ts = sig_ts.tz_localize(IST)
             else:
                 sig_ts = sig_ts.tz_convert(IST)
-            if tf == "1d":
+            if tf in ("1d", "1w"):
                 sig_ts = sig_ts.normalize()
             pos = int(df.index.searchsorted(sig_ts))
             if pos >= len(df):
                 continue
-            if abs((df.index[pos] - sig_ts).total_seconds()) > (86400 * 2 if tf == "1d" else 7200):
+            max_gap_s = 86400 * 7 if tf == "1w" else (86400 * 2 if tf == "1d" else 7200)
+            if abs((df.index[pos] - sig_ts).total_seconds()) > max_gap_s:
                 continue
             entry_px = float(r.get("close") or 0.0)
             if entry_px <= 0:
@@ -918,13 +921,14 @@ def compute_signal_outcomes(
 
         df_daily = _get_bars(sym, "1d") if tf != "1d" else df
         sig_date = sig_ts.date()
+        after_cutoff = sig_date + dt.timedelta(days=4 - sig_date.weekday()) if tf == "1w" else sig_date
         if df_daily is not None and not df_daily.empty:
-            fwd_after = df_daily[df_daily.index.date > sig_date].iloc[:7]
+            fwd_after = df_daily[df_daily.index.date > after_cutoff].iloc[:7]
             days_tracked = len(fwd_after)
             seq_bars = fwd_after
         else:
             # Fallback to intraday sessions if 1d frame unavailable
-            after_intra = df[df.index.date > sig_date]
+            after_intra = df[df.index.date > after_cutoff]
             dates_uniq = list(dict.fromkeys(after_intra.index.date))[:7]
             days_tracked = len(dates_uniq)
             seq_bars = after_intra[after_intra.index.map(lambda ts_i: ts_i.date() in set(dates_uniq))]
@@ -1117,7 +1121,7 @@ def run_export(
         except Exception:
             prev_summary_keys = set()
 
-    tf_list = [tf for tf in timeframes if tf in ("1d", "1h", "15m")] or list(DEFAULT_TIMEFRAMES)
+    tf_list = [tf for tf in timeframes if tf in ("1w", "1d", "1h", "15m")] or list(DEFAULT_TIMEFRAMES)
     scan_stats: Dict[str, Any] = {}
     t0 = time.monotonic()
     results_by_tf, no_data_symbols, skipped_short, invalid_symbols, saw_today_bar = run_scan_once(
@@ -1147,7 +1151,7 @@ def run_export(
         tf: compute_confluence_map(results_by_tf, current_tf=tf) for tf in tf_list
     }
 
-    lookback_map = dict(cfg.get("lookback_days", {"15m": 60, "1h": 180, "1d": 500}))
+    lookback_map = dict(cfg.get("lookback_days", {"15m": 60, "1h": 180, "1d": 500, "1w": 1800}))
     grouped_evals: Dict[str, Tuple[List[RuleEval], List[RuleEval], List[RuleEval]]] = {}
     chart_targets: Set[str] = set()
     eval_lookup: Dict[str, Dict[str, RuleEval]] = {}

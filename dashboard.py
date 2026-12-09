@@ -361,7 +361,7 @@ def build_chart_figure(
     """Build a Plotly candlestick + EMA + coil box + breakout level + volume chart."""
     df_ind = compute_indicators(df, cfg)
     view = df_ind.tail(bars_to_show).copy()
-    x_labels = [ts.strftime("%Y-%m-%d %H:%M") if timeframe != "1d" else ts.strftime("%Y-%m-%d") for ts in view.index]
+    x_labels = [ts.strftime("%Y-%m-%d %H:%M") if timeframe not in ("1d", "1w") else ts.strftime("%Y-%m-%d") for ts in view.index]
 
     fig = make_subplots(
         rows=2,
@@ -437,7 +437,7 @@ def build_chart_figure(
         )
         if ev.wedge_coords:
             wc = ev.wedge_coords
-            fmt = "%Y-%m-%d %H:%M" if timeframe != "1d" else "%Y-%m-%d"
+            fmt = "%Y-%m-%d %H:%M" if timeframe not in ("1d", "1w") else "%Y-%m-%d"
             wx0 = wc["x_start"].strftime(fmt)
             wx1 = wc["x_end"].strftime(fmt)
             if wx0 in x_labels and wx1 in x_labels:
@@ -528,8 +528,8 @@ def build_chart_figure(
 
 
 def _to_tv_time(ts: pd.Timestamp, timeframe: str) -> Any:
-    """Format timestamp for TradingView Lightweight Charts (date string for 1d, IST-shifted epoch for intraday)."""
-    if timeframe == "1d":
+    """Format timestamp for TradingView Lightweight Charts (date string for 1d/1w, IST-shifted epoch for intraday)."""
+    if timeframe in ("1d", "1w"):
         return ts.strftime("%Y-%m-%d")
     # Lightweight Charts displays UTC epoch; shift by +5h30m so x-axis renders IST wall-clock times.
     return int(ts.timestamp()) + 19800
@@ -750,7 +750,7 @@ def build_lightweight_chart_payload(
             }
         )
 
-    is_intraday = timeframe != "1d"
+    is_intraday = timeframe not in ("1d", "1w")
     base_chart_opts = {
         "layout": {
             "background": {"type": "solid", "color": "#0e1117"},
@@ -1163,7 +1163,7 @@ def main() -> None:
                         else:
                             st.error(f"NSE download failed and no cached {ipo_file} found: {exc}")
 
-        timeframes = st.multiselect("Timeframes", ["15m", "1h", "1d"], default=["15m", "1h", "1d"])
+        timeframes = st.multiselect("Timeframes", ["15m", "1h", "1d", "1w"], default=["15m", "1h", "1d", "1w"])
         closed_only = st.checkbox("Closed bars only (--closed-only)", value=False)
         require_volume = st.checkbox("Require Volume > 1.5x (--volume)", value=False)
         show_near = st.checkbox("Show near-misses (failed 1 rule)", value=True)

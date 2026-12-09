@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261209e" />
+  <link rel="stylesheet" href="style.css?v=20261209f" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -228,7 +228,7 @@
                 </h1>
 
                 <p class="hero-desc">
-                  Volatility contraction &amp; EMA-stacked breakouts across <strong>NSE F&amp;O</strong> and <strong>Young IPOs (&lt; 1Y)</strong> on 1D, 1H &amp; 15M charts.
+                  Volatility contraction &amp; EMA-stacked breakouts across <strong>NSE F&amp;O</strong> and <strong>Young IPOs (&lt; 1Y)</strong> on 1W, 1D, 1H &amp; 15M charts.
                 </p>
               </div>
 
@@ -240,6 +240,7 @@
                 </div>
                 <div class="scan-box-row">
                   <div class="segmented" id="tfTabs" role="group" aria-label="Scan timeframe">
+                    <button type="button" class="seg-btn" data-tf="1w">1W</button>
                     <button type="button" class="seg-btn active" data-tf="1d">1D</button>
                     <button type="button" class="seg-btn" data-tf="1h">1H</button>
                     <button type="button" class="seg-btn" data-tf="15m">15M</button>
@@ -471,6 +472,7 @@
                 <div class="forward-controls">
                   <div class="segmented segmented-sm" id="forwardTfTabs" role="group" aria-label="Forward trade timeframe">
                     <button type="button" class="seg-btn active" data-ftf="ALL">ALL</button>
+                    <button type="button" class="seg-btn" data-ftf="1w">1W</button>
                     <button type="button" class="seg-btn" data-ftf="1d">1D</button>
                     <button type="button" class="seg-btn" data-ftf="1h">1H</button>
                     <button type="button" class="seg-btn" data-ftf="15m">15M</button>
@@ -519,6 +521,7 @@
                 </div>
                 <span class="label-mono">Chart TF</span>
                 <div class="segmented segmented-sm" id="chartTfTabs" role="group" aria-label="Chart timeframe">
+                  <button type="button" class="seg-btn" data-ctf="1w">1W</button>
                   <button type="button" class="seg-btn" data-ctf="1d">1D</button>
                   <button type="button" class="seg-btn" data-ctf="1h">1H</button>
                   <button type="button" class="seg-btn" data-ctf="15m">15M</button>
@@ -640,6 +643,6 @@
     <div id="drawerBody" class="drawer-body"></div>
   </aside>
 
-  <script src="app.js?v=20261209e"></script>
+  <script src="app.js?v=20261209f"></script>
 </body>
 </html>

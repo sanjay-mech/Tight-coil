@@ -1407,7 +1407,7 @@
       },
       timeScale: {
         borderColor: pal.border,
-        timeVisible: state.chartTf !== "1d",
+        timeVisible: state.chartTf !== "1d" && state.chartTf !== "1w",
         secondsVisible: false,
       },
       rightPriceScale: { borderColor: pal.border },
@@ -1637,7 +1637,7 @@
 
     const failed = new Set(ev.failed_rules || []);
     const entries = Object.entries(ev.rule_details || {});
-    const reqRules = ev.timeframe === "1d"
+    const reqRules = (ev.timeframe === "1d" || ev.timeframe === "1w")
       ? ["trend", "emas_rising", "breakout", "fresh_breakout", "not_extended", "strong_close"]
       : ["trend", "emas_rising", "breakout", "fresh_breakout", "not_extended", "strong_close", "coil_range", "coil_contraction"];
     const reqPassed = reqRules.filter((r) => !failed.has(r)).length;
@@ -2129,13 +2129,13 @@
     try {
       const p = new URLSearchParams(window.location.search);
       const tf = p.get("tf");
-      if (tf === "1d" || tf === "1h" || tf === "15m") {
+      if (tf === "1w" || tf === "1d" || tf === "1h" || tf === "15m") {
         state.tf = tf;
         state.chartTf = tf;
         document.querySelectorAll("#tfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tf") === tf));
       }
       const ctf = p.get("ctf");
-      if (ctf === "1d" || ctf === "1h" || ctf === "15m") state.chartTf = ctf;
+      if (ctf === "1w" || ctf === "1d" || ctf === "1h" || ctf === "15m") state.chartTf = ctf;
       const univ = p.get("univ");
       if (univ === "ALL" || univ === "F&O" || univ === "YoungIPO") {
         state.univ = univ;
