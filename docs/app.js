@@ -8,7 +8,7 @@
   const LAST_GOOD_KEY = "tightcoil-last-good-time";
   const STARRED_STORAGE_KEY = "tightcoil-starred";
 
-  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector"]);
+  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
     const slots = [];
     for (let t = 9 * 60 + 15; t <= 16 * 60; t += 15) {
@@ -36,7 +36,8 @@
     resizeObserver: null,
     theme: "dark",
     sort: {},
-    renderedRows: { breakouts: [], watchlist: [], near_misses: [], signals: [] },
+    renderedRows: { breakouts: [], watchlist: [], near_misses: [], signals: [], forward: [] },
+    forwardTf: "ALL",
     notifyEnabled: false,
     lastFocusedEl: null,
   };
@@ -508,6 +509,7 @@
       "RS Nifty": "20-bar percentage outperformance of the stock relative to Nifty 50 (^NSEI).",
       "2R Target": "Projected 2:1 Reward:Risk price target = Entry + 2 * (Entry - Stop).",
       Sector: "NSE industry sector classification.",
+      "52W High%": "Percent distance of close from the 52-week (252-session) daily high (0.00% = at high).",
     };
     return fallback[term] || "";
   }
@@ -677,7 +679,7 @@
         const lowQual = storeKey === "breakouts" && (!r.is_tight_coil || !r.coil_dry_vol);
         const clsList = [sel ? "selected" : "", lowQual ? "row-low-quality" : ""].filter(Boolean).join(" ");
         const tds = cols.map((c) => `<td>${c.render(r)}</td>`).join("");
-        return `<tr class="${clsList}" data-symbol="${esc(r.symbol)}" tabindex="0"${sel ? ' aria-current="true"' : ""}>${tds}</tr>`;
+        return `<tr class="${clsList}" data-symbol="${esc(r.symbol)}" data-tf="${esc(r.timeframe || "")}" tabindex="0"${sel ? ' aria-current="true"' : ""}>${tds}</tr>`;
       })
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
@@ -687,7 +689,11 @@
     table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
       const open = () => {
         state.activeTableKey = storeKey;
-        selectSymbol(tr.getAttribute("data-symbol"), state.tf, true);
+        const tf = tr.getAttribute("data-tf") || state.tf;
+        selectSymbol(tr.getAttribute("data-symbol"), tf, true);
+        if (storeKey === "forward" && window.innerWidth > 960) {
+          document.getElementById("chartInspectorSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
       };
       tr.addEventListener("click", open);
       tr.addEventListener("keydown", (e) => {
@@ -711,9 +717,30 @@
         const sym = esc(r.symbol);
         const isSelected = state.selectedSymbol === r.symbol;
         const lowQual = storeKey === "breakouts" && (!r.is_tight_coil || !r.coil_dry_vol);
+        if (storeKey === "forward") {
+          const isStarred = state.starred.has(String(r.symbol).toUpperCase());
+          return `
+          <div class="m-card" data-symbol="${sym}" data-tf="${esc(r.timeframe || "")}">
+            <div class="m-card-top">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="star-btn${isStarred ? " starred" : ""}" data-star="${sym}" aria-pressed="${isStarred ? "true" : "false"}" aria-label="Star ${sym}">${isStarred ? "&#9733;" : "&#9734;"}</button>
+                <strong>${sym} (${esc(String(r.timeframe || "").toUpperCase())})</strong>
+              </div>
+              ${fmtOutcomeTag(r)}
+            </div>
+            <div class="m-card-grid">
+              <div class="m-kv"><span>Date</span>${esc(r.date || "-")}</div>
+              <div class="m-kv"><span>Price</span>${fmtNum(r.price)}</div>
+              <div class="m-kv"><span>% Gain (7D)</span>${r.gain_7d_pct != null ? fmtPct(r.gain_7d_pct) : "-"}</div>
+              <div class="m-kv"><span>SL</span>${fmtNum(r.sl)}</div>
+              <div class="m-kv"><span>Target</span>${fmtNum(r.target)}</div>
+              <div class="m-kv"><span>Peak 7D%</span>${r.peak_7d_pct != null ? fmtPct(r.peak_7d_pct) : "-"}</div>
+            </div>
+          </div>`;
+        }
         if (storeKey === "signals") {
           return `
-          <div class="m-card" data-symbol="${sym}">
+          <div class="m-card" data-symbol="${sym}" data-tf="${esc(r.timeframe || "")}">
             <div class="m-card-top"><strong>${sym} (${esc(String(r.timeframe || "").toUpperCase())})</strong>${fmtSignalCell("confirmed", r.confirmed)}</div>
             <div class="m-card-grid">
               <div class="m-kv"><span>Time</span>${esc(fmtSignalTime(r.timestamp))}</div>
@@ -783,10 +810,48 @@
     host.querySelectorAll(".m-card[data-symbol]").forEach((card) => {
       card.addEventListener("click", () => {
         state.activeTableKey = storeKey;
-        selectSymbol(card.getAttribute("data-symbol"), state.tf, true);
+        const tf = card.getAttribute("data-tf") || state.tf;
+        selectSymbol(card.getAttribute("data-symbol"), tf, true);
       });
     });
     wireStarButtons(host);
+  }
+
+  function renderEarlyEntryStrip() {
+    const host = document.getElementById("earlyEntryStrip");
+    if (!host) return;
+    const list = (state.summary && state.summary.early_entries) || [];
+    const filtered = list.filter((item) => {
+      if (!universeMatch(item.universe, state.univ)) return false;
+      if (state.sectorFilter !== "ALL" && (item.sector || "Other") !== state.sectorFilter) return false;
+      if (state.starredOnly && !state.starred.has(String(item.symbol).toUpperCase())) return false;
+      return true;
+    });
+    if (!filtered.length) {
+      host.classList.add("hidden");
+      host.innerHTML = "";
+      return;
+    }
+    host.classList.remove("hidden");
+    const pills = filtered
+      .slice(0, 12)
+      .map((item) => {
+        const tfsLabel = (item.trigger_tfs || [item.trigger_tf]).map((t) => String(t).toUpperCase()).join("+");
+        const tightTag = item.is_tight_1d ? '<span class="early-tight">1D TIGHT</span>' : '<span class="early-tight">1D COIL</span>';
+        return `<button type="button" class="press early-pill" data-early-sym="${esc(item.symbol)}" data-early-tf="${esc(item.trigger_tf)}"><strong>${esc(item.symbol)}</strong>${tightTag}<span class="early-trig">${esc(tfsLabel)} Trigger @ ${fmtNum(item.close)}</span></button>`;
+      })
+      .join("");
+    host.innerHTML = `<div class="early-head"><span class="idx-chip bg-mint">EARLY ENTRY</span><span class="label-mono">1D Coils breaking out early on 15M / 1H</span></div><div class="early-pills">${pills}</div>`;
+    host.querySelectorAll(".early-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sym = btn.getAttribute("data-early-sym");
+        const tf = btn.getAttribute("data-early-tf") || "15m";
+        if (sym) {
+          selectSymbol(sym, tf, true);
+          document.getElementById("chartInspectorSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
   }
 
   function renderTables() {
@@ -802,21 +867,35 @@
     document.getElementById("nearMissCount").textContent = String(nearMisses.length);
     renderTopAndHero();
     renderSectorStrip();
+    renderEarlyEntryStrip();
     renderKpis(breakouts, watchlist, tfData.evaluated ?? 0);
+    syncUrlState();
 
     const n = (k) => (r) => (r[k] == null || r[k] === "" ? null : Number(r[k]));
     const flag = (k) => (r) => (r[k] ? 1 : 0);
     const str = (k) => (r) => String(r[k] ?? "");
+    const earningsBadge = (r) => {
+      if (r.earnings_days == null || r.earnings_days < 0 || r.earnings_days > 7) return "";
+      const txt = r.earnings_days === 0 ? "Earnings today" : `Earnings ${r.earnings_days}d`;
+      return `<span class="earn-badge" title="Upcoming results: ${esc(r.earnings_date || "")}">${esc(txt)}</span>`;
+    };
+    const fmt52w = (v) => {
+      const val = Number(v);
+      if (!Number.isFinite(val)) return "-";
+      const cls = val >= -5.0 ? "pos" : val >= -15.0 ? "" : "neg";
+      return `<span class="${cls}">${val.toFixed(2)}%</span>`;
+    };
     const symCol = {
       label: "Symbol",
       render: (r) => {
         const s = esc(r.symbol);
         const on = state.starred.has(String(r.symbol).toUpperCase());
-        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button><strong>${s}</strong></span>`;
+        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button><strong>${s}</strong>${earningsBadge(r)}</span>`;
       },
       sort: str("symbol"),
     };
     const sectorCol = { label: "Sector", render: (r) => `<span class="sector-txt">${esc(r.sector || "-")}</span>`, sort: str("sector") };
+    const high52Col = { label: "52W High%", render: (r) => fmt52w(r.pct_from_52w_high), sort: n("pct_from_52w_high") };
     const rsCol = { label: "RS Nifty", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "-"), sort: n("rs_nifty_pct") };
     const rsiCol = { label: "RSI(14)", render: (r) => fmtNum(r.rsi14, 1), sort: n("rsi14") };
     const targetCol = { label: "2R Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") };
@@ -868,6 +947,7 @@
         dryCol,
         rsiCol,
         rsCol,
+        high52Col,
         { label: "RVol", render: (r) => (r.rvol_ratio != null ? `${fmtNum(r.rvol_ratio)}x` : "-"), sort: n("rvol_ratio") },
         confCol,
         { label: "Setup", render: (r) => esc(r.setup || "-"), sort: str("setup") },
@@ -899,6 +979,7 @@
         dryCol,
         rsiCol,
         rsCol,
+        high52Col,
         confCol,
         statusCol,
       ],
@@ -935,6 +1016,7 @@
       const firstRow = breakouts[0] || watchlist[0] || nearMisses[0];
       if (firstRow) selectSymbol(firstRow.symbol, state.tf, false);
     }
+    renderOutcomesView();
   }
 
   // ---- Signals Log & Track Record ----
@@ -974,6 +1056,16 @@
     return esc(val);
   }
 
+  function fmtOutcomeTag(r) {
+    const out = String(r.outcome || "PENDING").toUpperCase();
+    const daySuffix = r.hit_day ? ` (D${r.hit_day})` : "";
+    if (out === "TARGET HIT") return `<span class="tag tag-hit-target">TARGET HIT${esc(daySuffix)}</span>`;
+    if (out === "SL HIT") return `<span class="tag tag-hit-sl">SL HIT${esc(daySuffix)}</span>`;
+    if (out.startsWith("TRACKING")) return `<span class="tag tag-tracking">${esc(out)}</span>`;
+    if (out === "CLOSED 7D") return `<span class="tag tag-closed">CLOSED 7D</span>`;
+    return `<span class="tag tag-fno">${esc(out)}</span>`;
+  }
+
   function renderOutcomesView() {
     const out = state.summary && state.summary.signal_outcomes;
     const countEl = document.getElementById("outcomesCount");
@@ -985,16 +1077,18 @@
       if (countEl) countEl.textContent = "0";
       bentoEl.innerHTML = "";
       tableEl.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>No historical signal outcomes yet</strong><div>Forward returns accumulate automatically as logged signals advance across sessions.</div></div></td></tr></tbody>';
+      renderTable("forwardTradesTable", "forward", [], [{ label: "Stock Name", render: () => "-" }], "No forward trades logged yet", "Breakout triggers in signals_log.csv will track for 7 days here.");
+      renderMobileCards("forwardTradesMobileCards", "forward", [], "No forward trades logged yet", "Triggers track here for 7 days.");
       return;
     }
     const ov = out.overall || {};
     if (countEl) countEl.textContent = String(out.evaluated_signals || 0);
 
     const cards = [
-      { label: "Evaluated Signals", val: out.evaluated_signals ?? 0, tag: "LOG", bg: "bg-cyan", cls: "" },
-      { label: "5-Bar Win Rate", val: ov.win_rate_5b_pct != null ? `${fmtNum(ov.win_rate_5b_pct, 1)}%` : "-", tag: "HIT", bg: "bg-mint", cls: "pos" },
-      { label: "Avg 5-Bar Return", val: ov.avg_ret_5b_pct != null ? `${ov.avg_ret_5b_pct > 0 ? "+" : ""}${fmtNum(ov.avg_ret_5b_pct)}%` : "-", tag: "+5B", bg: "bg-yellow", cls: Number(ov.avg_ret_5b_pct) >= 0 ? "pos" : "neg" },
-      { label: "Avg 10-Bar MaxDD", val: ov.avg_mdd_10b_pct != null ? `${fmtNum(ov.avg_mdd_10b_pct)}%` : "-", tag: "RISK", bg: "bg-coral", cls: "neg" },
+      { label: "Tracked Trades", val: out.evaluated_signals ?? 0, tag: "7D", bg: "bg-cyan", cls: "", sub: `${ov.target_hits ?? 0} Target / ${ov.sl_hits ?? 0} SL` },
+      { label: "7D Win Rate", val: ov.win_rate_7d_pct != null ? `${fmtNum(ov.win_rate_7d_pct, 1)}%` : "-", tag: "HIT", bg: "bg-mint", cls: "pos", sub: "Target hit or >0% at Day 7" },
+      { label: "Avg 7D % Gain", val: ov.avg_gain_7d_pct != null ? `${ov.avg_gain_7d_pct > 0 ? "+" : ""}${fmtNum(ov.avg_gain_7d_pct)}%` : "-", tag: "AVG", bg: "bg-yellow", cls: Number(ov.avg_gain_7d_pct) >= 0 ? "pos" : "neg", sub: "Close after up to 7 sessions" },
+      { label: "Avg Peak 7D%", val: ov.avg_peak_7d_pct != null ? `${ov.avg_peak_7d_pct > 0 ? "+" : ""}${fmtNum(ov.avg_peak_7d_pct)}%` : "-", tag: "PEAK", bg: "bg-coral", cls: "pos", sub: `10b MaxDD: ${ov.avg_mdd_10b_pct != null ? `${fmtNum(ov.avg_mdd_10b_pct)}%` : "-"}` },
     ];
     bentoEl.innerHTML = cards
       .map(
@@ -1002,9 +1096,50 @@
       <div class="bento-cell outcome-tile">
         <div class="bento-cell-top"><span class="bento-label">${esc(c.label)}</span><span class="bento-tag ${c.bg}">${esc(c.tag)}</span></div>
         <div class="bento-val ${c.cls}">${esc(c.val)}</div>
+        <div class="bento-sub">${esc(c.sub || "")}</div>
       </div>`
       )
       .join("");
+
+    // Render 7-Day Forward Testing Trade Ledger
+    const q = state.search.trim().toUpperCase();
+    const rawTrades = out.forward_trades || [];
+    const trades = rawTrades.filter((t) => {
+      if (state.forwardTf !== "ALL" && String(t.timeframe).toLowerCase() !== state.forwardTf) return false;
+      if (state.starredOnly && !state.starred.has(String(t.symbol).toUpperCase())) return false;
+      if (q && !String(t.symbol).toUpperCase().includes(q)) return false;
+      return true;
+    });
+    const fn = (k) => (r) => (r[k] == null || r[k] === "" ? null : Number(r[k]));
+    const fstr = (k) => (r) => String(r[k] ?? "");
+    renderTable(
+      "forwardTradesTable",
+      "forward",
+      trades,
+      [
+        {
+          label: "Stock Name",
+          render: (r) => {
+            const s = esc(r.symbol);
+            const on = state.starred.has(String(r.symbol).toUpperCase());
+            return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button><strong>${s}</strong></span>`;
+          },
+          sort: fstr("symbol"),
+        },
+        { label: "TF", render: (r) => esc(String(r.timeframe || "").toUpperCase()), sort: fstr("timeframe") },
+        { label: "Date", render: (r) => esc(r.date || "-"), sort: fstr("timestamp") },
+        { label: "Price", render: (r) => fmtNum(r.price), sort: fn("price") },
+        { label: "% Gain (7D)", render: (r) => (r.gain_7d_pct != null ? fmtPct(r.gain_7d_pct) : '<span class="muted-dash">Day 0</span>'), sort: fn("gain_7d_pct") },
+        { label: "Peak 7D%", render: (r) => (r.peak_7d_pct != null ? fmtPct(r.peak_7d_pct) : "-"), sort: fn("peak_7d_pct") },
+        { label: "SL", render: (r) => fmtNum(r.sl), sort: fn("sl") },
+        { label: "Target", render: (r) => fmtNum(r.target), sort: fn("target") },
+        { label: "Days", render: (r) => `${esc(r.days_tracked ?? 0)}/7`, sort: fn("days_tracked") },
+        { label: "Status", render: fmtOutcomeTag, sort: fstr("outcome") },
+      ],
+      "No 7-day forward trades match this filter",
+      "Clear symbol search or select ALL timeframes."
+    );
+    renderMobileCards("forwardTradesMobileCards", "forward", state.renderedRows.forward, "No 7-day forward trades", "Try selecting ALL timeframes.");
 
     const tfRows = Object.entries(out.by_timeframe || {});
     if (!tfRows.length) {
@@ -1067,6 +1202,8 @@
     if (key === "signals") rows.forEach((r) => Object.keys(r || {}).forEach((k) => sigKeys.add(k)));
     const cols = key === "signals"
       ? Array.from(sigKeys)
+      : key === "forward"
+      ? ["symbol", "timeframe", "date", "price", "gain_7d_pct", "peak_7d_pct", "dd_7d_pct", "sl", "target", "risk_pct", "days_tracked", "hit_day", "outcome"]
       : ["symbol", "universe", "sector", "timeframe", "status_label", "close", "pct_change", "breakout_level", "stop", "target_2r", "target_3r", "risk_pct", "rsi14", "rs_nifty_pct", "dist_to_breakout_pct", "coil_width_pct", "coil_dry_vol", "rvol_ratio", "readiness_score", "confluence", "setup"];
     const escapeCsv = (v) => {
       const s = String(Array.isArray(v) ? v.join(";") : (v ?? ""));
@@ -1156,6 +1293,7 @@
   async function selectSymbol(symbol, preferredTf, userInitiated) {
     state.selectedSymbol = symbol;
     if (preferredTf) state.chartTf = preferredTf;
+    syncUrlState();
     renderTablesHighlight();
     if (userInitiated) openMobileChartModal();
 
@@ -1464,6 +1602,7 @@
       ["CoilW%", `${fmtNum(ev.coil_width_pct)}% (${ev.coil_bars ?? "-"}b)`],
       ["RSI(14)", fmtNum(ev.rsi14, 1)],
       ["RS Nifty", ev.rs_nifty_pct != null ? `${ev.rs_nifty_pct > 0 ? "+" : ""}${fmtNum(ev.rs_nifty_pct)}%` : "-"],
+      ["52W High%", ev.pct_from_52w_high != null ? `${fmtNum(ev.pct_from_52w_high)}%` : "-"],
       ["Ready", `${ev.readiness_score ?? 0}/4`],
       ["DryVol", ev.coil_dry_vol ? "Yes" : "No"],
       ["Confluence", ev.confluence || "-"],
@@ -1765,6 +1904,14 @@
       });
     });
 
+    document.querySelectorAll("#forwardTfTabs .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.forwardTf = btn.getAttribute("data-ftf") || "ALL";
+        document.querySelectorAll("#forwardTfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderOutcomesView();
+      });
+    });
+
     document.querySelectorAll("#univTabs .univ-item").forEach((btn) => {
       btn.addEventListener("click", () => setUniverse(btn.getAttribute("data-univ")));
     });
@@ -1856,6 +2003,22 @@
       link.click();
     });
 
+    document.getElementById("shareCardBtn")?.addEventListener("click", exportShareCardPng);
+
+    document.getElementById("copyLinkBtn")?.addEventListener("click", async (e) => {
+      syncUrlState();
+      const btn = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        const orig = btn.textContent;
+        btn.textContent = "Link Copied";
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+        announce("Copied shareable link");
+      } catch (err) {
+        announce("Copy failed");
+      }
+    });
+
     // Global shortcuts: Ctrl/Cmd+K focuses search, Up/Down/j/k flip charts, Esc closes overlays
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -1915,6 +2078,179 @@
     }
   }
 
+  function syncUrlState() {
+    if (!state.urlReady) return;
+    try {
+      const p = new URLSearchParams();
+      if (state.tf && state.tf !== "1d") p.set("tf", state.tf);
+      if (state.univ && state.univ !== "ALL") p.set("univ", state.univ);
+      if (state.sectorFilter && state.sectorFilter !== "ALL") p.set("sec", state.sectorFilter);
+      if (state.tightOnly) p.set("tight", "1");
+      if (state.dryVolOnly) p.set("dry", "1");
+      if (state.starredOnly) p.set("star", "1");
+      if (state.bestSetups) p.set("best", "1");
+      if (state.selectedSymbol) p.set("sym", state.selectedSymbol);
+      if (state.chartTf && state.chartTf !== state.tf) p.set("ctf", state.chartTf);
+      const q = p.toString();
+      const target = q ? `${window.location.pathname}?${q}` : window.location.pathname;
+      window.history.replaceState(window.history.state, "", target);
+    } catch (e) {}
+  }
+
+  function applyUrlParams() {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const tf = p.get("tf");
+      if (tf === "1d" || tf === "1h" || tf === "15m") {
+        state.tf = tf;
+        state.chartTf = tf;
+        document.querySelectorAll("#tfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tf") === tf));
+      }
+      const ctf = p.get("ctf");
+      if (ctf === "1d" || ctf === "1h" || ctf === "15m") state.chartTf = ctf;
+      const univ = p.get("univ");
+      if (univ === "ALL" || univ === "F&O" || univ === "YoungIPO") {
+        state.univ = univ;
+        document.querySelectorAll("#univTabs .univ-item").forEach((b) => b.classList.toggle("active", b.getAttribute("data-univ") === univ));
+        document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-muniv") === univ));
+      }
+      const sec = p.get("sec");
+      if (sec) state.sectorFilter = sec;
+      if (p.get("tight") === "1") {
+        state.tightOnly = true;
+        const el = document.getElementById("tightOnlyToggle");
+        if (el) el.checked = true;
+      }
+      if (p.get("dry") === "1") {
+        state.dryVolOnly = true;
+        const el = document.getElementById("dryVolOnlyToggle");
+        if (el) el.checked = true;
+      }
+      if (p.get("star") === "1") {
+        state.starredOnly = true;
+        const el = document.getElementById("starredOnlyToggle");
+        if (el) el.checked = true;
+      }
+      if (p.get("best") === "1") {
+        state.bestSetups = true;
+        const el = document.getElementById("bestSetupsBtn");
+        if (el) {
+          el.classList.add("active");
+          el.setAttribute("aria-pressed", "true");
+        }
+      }
+      const sym = p.get("sym");
+      if (sym) state.selectedSymbol = sym.trim().toUpperCase();
+      const view = p.get("view");
+      if (view === "signals" || view === "outcomes") {
+        setNavActive(view);
+        switchView(view);
+      }
+    } catch (e) {}
+    state.urlReady = true;
+  }
+
+  function exportShareCardPng() {
+    if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function" || !state.selectedSymbol) return;
+    const chartCanvas = state.tvChart.takeScreenshot();
+    const payload = state.chartDataCache.get(state.selectedSymbol);
+    const ev = payload?.timeframes?.[state.chartTf]?.eval || null;
+    const isLight = state.theme === "light";
+
+    const cw = Math.max(chartCanvas.width || 960, 820);
+    const ch = chartCanvas.height || 450;
+    const pad = 28;
+    const headH = 82;
+    const metricsH = 74;
+    const footH = 44;
+    const outW = cw + pad * 2;
+    const outH = headH + ch + metricsH + footH + pad * 2;
+
+    const c = document.createElement("canvas");
+    c.width = outW;
+    c.height = outH;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+
+    const bg = isLight ? "#f4f0e8" : "#101010";
+    const card = isLight ? "#ffffff" : "#1d1d1b";
+    const ink = isLight ? "#111111" : "#f4f0e8";
+    const muted = isLight ? "#5f5b52" : "#9f9a8e";
+    const edge = isLight ? "#111111" : "#3e3d37";
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, outW, outH);
+
+    ctx.fillStyle = card;
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 3;
+    ctx.fillRect(pad, pad, cw, headH);
+    ctx.strokeRect(pad, pad, cw, headH);
+
+    ctx.fillStyle = "#ffd84d";
+    ctx.fillRect(pad + 14, pad + 16, 10, headH - 32);
+
+    ctx.fillStyle = ink;
+    ctx.font = "800 28px 'Plus Jakarta Sans', sans-serif";
+    const tagTxt = ev ? (ev.is_tight_coil ? "TIGHT COIL" : "WIDE COIL") : "CHART";
+    const statusTxt = ev ? (ev.status_label || (ev.passed_required ? "BREAKOUT" : "WATCHLIST")).toUpperCase() : "";
+    ctx.fillText(`${state.selectedSymbol}  ·  ${state.chartTf.toUpperCase()}  ·  ${tagTxt}`, pad + 36, pad + 42);
+
+    ctx.fillStyle = muted;
+    ctx.font = "600 14px 'JetBrains Mono', monospace";
+    const sub = ev
+      ? `${payload.universe || "NSE"}  |  ${ev.sector || "NSE"}  |  ${statusTxt}  |  ${state.summary?.generated_at_ist || ""}`
+      : (state.summary?.generated_at_ist || "");
+    ctx.fillText(sub, pad + 36, pad + 66);
+
+    const chartY = pad + headH + 10;
+    ctx.drawImage(chartCanvas, pad, chartY, cw, ch);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pad, chartY, cw, ch);
+
+    const metY = chartY + ch + 10;
+    ctx.fillStyle = card;
+    ctx.fillRect(pad, metY, cw, metricsH);
+    ctx.strokeRect(pad, metY, cw, metricsH);
+
+    const cells = ev
+      ? [
+          ["CLOSE", fmtNum(ev.close)],
+          ["TRIGGER / STOP", `${fmtNum(ev.breakout_level)} / ${fmtNum(ev.stop)}`],
+          ["2R / 3R", `${fmtNum(ev.target_2r)} / ${fmtNum(ev.target_3r)}`],
+          ["RISK%", `${fmtNum(ev.risk_pct)}%`],
+          ["RSI(14)", fmtNum(ev.rsi14, 1)],
+          ["RS NIFTY / 52W", `${ev.rs_nifty_pct != null ? `${fmtNum(ev.rs_nifty_pct)}%` : "-"} / ${ev.pct_from_52w_high != null ? `${fmtNum(ev.pct_from_52w_high)}%` : "-"}`],
+        ]
+      : [["SYMBOL", state.selectedSymbol]];
+    const cellW = cw / cells.length;
+    cells.forEach(([k, v], i) => {
+      const cx = pad + i * cellW + 14;
+      ctx.fillStyle = muted;
+      ctx.font = "700 11px 'JetBrains Mono', monospace";
+      ctx.fillText(k, cx, metY + 26);
+      ctx.fillStyle = ink;
+      ctx.font = "800 15px 'JetBrains Mono', monospace";
+      ctx.fillText(v, cx, metY + 52);
+    });
+
+    const footY = metY + metricsH + 12;
+    ctx.fillStyle = "#ffd84d";
+    ctx.fillRect(pad, footY, cw, footH - 8);
+    ctx.strokeStyle = "#111111";
+    ctx.strokeRect(pad, footY, cw, footH - 8);
+    ctx.fillStyle = "#111111";
+    ctx.font = "800 14px 'JetBrains Mono', monospace";
+    ctx.fillText("TIGHT-COIL NSE SCREENER   ·   t.me/tradematricx   ·   Educational only", pad + 16, footY + 23);
+
+    const link = document.createElement("a");
+    link.download = `${state.selectedSymbol}_${state.chartTf}_tradematricx_card.png`;
+    link.href = c.toDataURL("image/png");
+    link.click();
+    announce(`Downloaded ${state.selectedSymbol} share card PNG`);
+  }
+
   async function loadSummary(isPoll) {
     const errEl = document.getElementById("loadErrorBanner");
     try {
@@ -1927,6 +2263,9 @@
       errEl?.classList.add("hidden");
       renderTopAndHero();
       renderTables();
+      if (state.selectedSymbol && !state.chartDataCache.has(state.selectedSymbol)) {
+        selectSymbol(state.selectedSymbol, state.chartTf, false);
+      }
       renderSignalsLog();
       renderOutcomesView();
       checkBreakoutNotifications(Boolean(isPoll));
@@ -1975,6 +2314,7 @@
     applyTheme(readSavedTheme(), false);
     wireControls();
     enhanceTabs();
+    applyUrlParams();
     renderChartLegend();
     await loadSummary(false);
     setInterval(() => loadSummary(true), 5 * 60 * 1000);

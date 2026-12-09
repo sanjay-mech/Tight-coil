@@ -1686,3 +1686,182 @@ def test_phase8_rsi_targets_nifty_rs_outcomes_and_daily_wrap(
     chart_json = json.loads((out_dir / "charts" / "COILBK.json").read_text(encoding="utf-8"))
     assert len(chart_json["timeframes"]["1d"]["rsi14"]) > 0
 
+
+def test_phase9_high52w_early_entries_and_earnings_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import export_site
+
+    # 1D frame: coiling watchlist (bar right before breakout, dist ~1.75% below 60bH)
+    df_1d = _make_coiled_breakout_df(n_trend=230, coil_bars=12).iloc[:-1].copy()
+    idx_1d = pd.bdate_range(end="2026-12-09", periods=len(df_1d), tz=IST)
+    df_1d.index = idx_1d
+
+    # 15M frame: active breakout
+    df_15m = _make_coiled_breakout_df(n_trend=230, coil_bars=12)
+
+    # Seed cache/earnings.json with 1 symbol reporting in 3 days and 1 far away (30d)
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "earnings.json").write_text(
+        json.dumps(
+            {
+                "EARLYCO": {"checked": "2026-12-09", "date": "2026-12-12"},
+                "FARCO": {"checked": "2026-12-09", "date": "2027-01-10"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _StubEarlyProvider:
+        name = "stub"
+
+        def reset_scan_stats(self):
+            pass
+
+        def get_scan_stats(self):
+            return {"rest_calls": 0, "throttle_events": 0}
+
+        def prepare(self, symbols, refresh_cache=False):
+            return list(symbols), []
+
+        def fetch_ohlcv(self, symbol, timeframe, lookback_days=300, refresh_cache=False, asof=None):
+            if symbol == "EARLYCO":
+                if timeframe == "1d":
+                    return df_1d.copy()
+                if timeframe == "15m":
+                    return df_15m.copy()
+            return pd.DataFrame()
+
+    monkeypatch.setattr(export_site, "now_ist", lambda: dt.datetime(2026, 12, 9, 15, 45, tzinfo=IST))
+    summary = export_site.run_export(
+        output_dir=tmp_path / "site_data",
+        base_dir=tmp_path,
+        timeframes=("1d", "15m"),
+        explicit_symbols=("EARLYCO",),
+        provider=_StubEarlyProvider(),
+        bars_to_show=60,
+    )
+
+    wl_1d = summary["results"]["1d"]["watchlist"][0]
+    assert wl_1d["symbol"] == "EARLYCO"
+    assert wl_1d["high_52w"] == pytest.approx(round(float(df_1d["high"].max()), 2))
+    assert wl_1d["pct_from_52w_high"] <= 0.0
+    assert wl_1d["earnings_days"] == 3
+    assert wl_1d["earnings_date"] == "2026-12-12"
+    assert wl_1d["early_entry_tfs"] == ["15m"]
+
+    assert len(summary["early_entries"]) == 1
+    ee = summary["early_entries"][0]
+    assert ee["symbol"] == "EARLYCO" and ee["trigger_tf"] == "15m" and ee["earnings_days"] == 3
+
+    earn_far = export_site._resolve_earnings_map(["FARCO"], cache_dir, _StubEarlyProvider(), dt.date(2026, 12, 9))
+    assert earn_far == {}
+
+
+def test_phase10_7d_forward_testing_trades(tmp_path):
+    """7-day forward testing ledger computes SL, 2R target, % gain after BO, and hit outcomes."""
+    import export_site
+
+    dates = pd.bdate_range("2026-10-01", periods=30, tz=IST)
+
+    def _make_1d_bars(coil_low: float, trig_close: float, post_closes, post_highs, post_lows):
+        rows = []
+        for i, d in enumerate(dates):
+            if i < 15:
+                rows.append((100.0, 102.0, 99.0, 101.0, 100000))
+            elif i < 20:
+                rows.append((coil_low + 1.0, coil_low + 3.0, coil_low, coil_low + 2.0, 80000))
+            elif i == 20:
+                rows.append((trig_close - 2.0, trig_close + 0.5, trig_close - 2.5, trig_close, 250000))
+            else:
+                k = i - 21
+                if k < len(post_closes):
+                    rows.append((post_closes[k] - 0.5, post_highs[k], post_lows[k], post_closes[k], 150000))
+                else:
+                    rows.append((trig_close, trig_close + 1.0, trig_close - 0.5, trig_close, 120000))
+        return pd.DataFrame(rows, index=dates, columns=["open", "high", "low", "close", "volume"])
+
+    # TARGETWIN: SL=98.0, price=104.0 -> 2R target=116.0. Day 3 hits 117.0!
+    df_win = _make_1d_bars(
+        98.0,
+        104.0,
+        [106.0, 109.0, 115.0, 114.0, 116.0, 118.0, 120.0],
+        [107.0, 110.0, 117.0, 116.0, 117.0, 119.0, 121.0],
+        [103.0, 105.0, 108.0, 112.0, 113.0, 115.0, 117.0],
+    )
+    # SLHIT: SL=96.0, price=102.0 -> 2R target=114.0. Day 2 hits low 95.0!
+    df_sl = _make_1d_bars(
+        96.0,
+        102.0,
+        [101.0, 96.0, 95.0, 97.0, 98.0, 97.5, 96.5],
+        [102.5, 101.0, 97.0, 98.5, 99.0, 98.5, 97.5],
+        [100.0, 95.0, 94.0, 95.5, 96.5, 96.0, 95.5],
+    )
+    # OPEN2D: signal near end with only 2 forward sessions, neither target nor SL hit
+    dates_short = dates[:23]
+    df_open = _make_1d_bars(
+        98.0,
+        104.0,
+        [105.0, 106.5],
+        [106.0, 107.5],
+        [103.0, 104.0],
+    ).iloc[:23]
+
+    sig_ts_win = dates[20].isoformat()
+    sig_ts_open = dates_short[20].isoformat()
+    csv_path = tmp_path / "signals_log.csv"
+    csv_path.write_text(
+        "timestamp,timeframe,symbol,close,breakout_level,stop,coil_width_pct,contraction_ratio,vol_ratio,confirmed\n"
+        f"{sig_ts_win},1d,TARGETWIN,104.0,103.0,98.0,3.0,0.7,2.0,True\n"
+        f"{sig_ts_win},1d,SLHIT,102.0,101.0,96.0,4.0,0.75,1.8,True\n"
+        f"{sig_ts_open},1d,OPEN2D,104.0,103.0,98.0,3.0,0.7,1.9,True\n"
+        f"{sig_ts_win},1d,FADEDONE,104.0,103.0,98.0,3.0,0.7,1.9,faded\n",
+        encoding="utf-8",
+    )
+
+    class _StubFwdProvider:
+        def fetch_ohlcv(self, sym, tf, lookback_days=300, refresh_cache=False):
+            return {"TARGETWIN": df_win, "SLHIT": df_sl, "OPEN2D": df_open}.get(sym, pd.DataFrame())
+
+    out = export_site.compute_signal_outcomes(
+        csv_path,
+        recent_rows=[],
+        provider=_StubFwdProvider(),
+        lookback_map={"1d": 260, "1h": 60, "15m": 25},
+        max_eval=20,
+    )
+
+    by_sym = {t["symbol"]: t for t in out["forward_trades"]}
+    assert set(by_sym.keys()) == {"TARGETWIN", "SLHIT", "OPEN2D"}
+
+    w = by_sym["TARGETWIN"]
+    assert w["date"] == dates[20].date().isoformat()
+    assert w["price"] == 104.0
+    assert w["sl"] == 98.0
+    assert w["target"] == 116.0
+    assert w["days_tracked"] == 7
+    assert w["outcome"] == "TARGET HIT"
+    assert w["hit_day"] == 3
+    assert w["gain_7d_pct"] == pytest.approx((120.0 / 104.0 - 1.0) * 100.0, abs=0.02)
+    assert w["peak_7d_pct"] == pytest.approx((121.0 / 104.0 - 1.0) * 100.0, abs=0.02)
+
+    s = by_sym["SLHIT"]
+    assert s["sl"] == 96.0
+    assert s["target"] == 114.0
+    assert s["outcome"] == "SL HIT"
+    assert s["hit_day"] == 2
+    assert s["days_tracked"] == 7
+
+    o = by_sym["OPEN2D"]
+    assert o["days_tracked"] == 2
+    assert o["outcome"] == "TRACKING 2/7"
+    assert o["gain_7d_pct"] == pytest.approx((106.5 / 104.0 - 1.0) * 100.0, abs=0.02)
+
+    assert out["overall"]["target_hits"] == 1
+    assert out["overall"]["sl_hits"] == 1
+    assert out["overall"]["win_rate_7d_pct"] == pytest.approx(66.7, abs=0.2)
+
+
+

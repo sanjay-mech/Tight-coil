@@ -2279,3 +2279,118 @@ th.sortable:hover {
     display: none;
   }
 }
+
+/* Early Entry Spotlight, Earnings Warning & Share Card Button */
+.early-strip {
+  padding: 12px 14px;
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--mint) 11%, var(--surface));
+  box-shadow: var(--sh);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.early-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.early-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.early-pill {
+  padding: 5px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.early-tight {
+  padding: 1px 5px;
+  border: 1.5px solid var(--edge);
+  border-radius: 3px;
+  background: var(--yellow);
+  color: #111111;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.early-trig {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--up);
+  font-weight: 700;
+}
+
+.earn-badge {
+  padding: 1px 5px;
+  border: 1.5px solid var(--edge);
+  border-radius: 3px;
+  background: var(--coral);
+  color: #111111;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.share-card-btn {
+  background: var(--cyan);
+  color: #111111;
+}
+
+/* 7-Day Forward Testing Ledger */
+.forward-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.forward-head h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.forward-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.forward-sub-head {
+  margin-top: 6px;
+}
+
+.tag-hit-target {
+  background: var(--mint);
+  color: #111111;
+}
+
+.tag-hit-sl {
+  background: var(--coral);
+  color: #111111;
+}
+
+.tag-tracking {
+  background: var(--yellow);
+  color: #111111;
+}
+
+.tag-closed {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}

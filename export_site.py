@@ -365,6 +365,8 @@ def build_rules_metadata(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "RS Nifty": "20-bar percentage outperformance of the stock relative to the Nifty 50 index (^NSEI).",
         "2R / 3R": "Reward-to-risk target projections from Entry/Trigger using Risk = (Entry - Stop).",
         "Sector": "NSE industry sector classification for spotting sector-wide momentum clusters.",
+        "52W High%": "Percent distance of close from the 52-week (252-session) daily high (0.00% = at high).",
+        "Earnings": "Upcoming earnings announcement within 7 days (gap-risk warning).",
     }
     return {"rules": rules_list, "terms": terms}
 
@@ -392,6 +394,9 @@ def eval_to_dict(
     cfg: Dict[str, Any] = CONFIG,
     rs_map: Optional[Dict[str, float]] = None,
     sector_map: Optional[Dict[str, str]] = None,
+    high_52w_map: Optional[Dict[str, float]] = None,
+    earnings_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    early_entry_map: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
     """Serialize a RuleEval instance cleanly into JSON-friendly fields."""
     cur_dt = now_dt or now_ist()
@@ -405,6 +410,9 @@ def eval_to_dict(
     risk_ps = entry_ref - stop_val if (entry_ref > stop_val > 0) else 0.0
     t2r = round(entry_ref + 2.0 * risk_ps, 2) if risk_ps > 0 else None
     t3r = round(entry_ref + 3.0 * risk_ps, 2) if risk_ps > 0 else None
+    h52 = (high_52w_map or {}).get(ev.symbol)
+    pct_52w = round((float(ev.close) / h52 - 1.0) * 100.0, 2) if (h52 is not None and h52 > 0) else None
+    earn = (earnings_map or {}).get(ev.symbol) or {}
     return {
         "symbol": ev.symbol,
         "universe": universe_tag,
@@ -423,6 +431,11 @@ def eval_to_dict(
         "stop": round(stop_val, 2),
         "target_2r": t2r,
         "target_3r": t3r,
+        "high_52w": _safe_float(h52, 2),
+        "pct_from_52w_high": pct_52w,
+        "earnings_date": earn.get("date"),
+        "earnings_days": earn.get("days"),
+        "early_entry_tfs": list((early_entry_map or {}).get(ev.symbol, [])) if ev.timeframe == "1d" else [],
         "risk_pct": round(float(ev.risk_pct), 2),
         "dist_to_breakout_pct": round(float(ev.dist_to_breakout_pct), 2),
         "coil_width_pct": round(float(ev.coil_width_pct), 2),
@@ -465,6 +478,9 @@ def build_symbol_chart_json(
     bars_to_show: int = DEFAULT_CHART_BARS,
     rs_by_tf: Optional[Dict[str, Dict[str, float]]] = None,
     sector_map: Optional[Dict[str, str]] = None,
+    high_52w_map: Optional[Dict[str, float]] = None,
+    earnings_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    early_entry_map: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
     """Build lightweight chart JSON payload across available timeframes for one symbol."""
     tf_payloads: Dict[str, Any] = {}
@@ -516,6 +532,9 @@ def build_symbol_chart_json(
                 confluence_by_tf.get(tf, {}),
                 rs_map=(rs_by_tf or {}).get(tf),
                 sector_map=sector_map,
+                high_52w_map=high_52w_map,
+                earnings_map=earnings_map,
+                early_entry_map=early_entry_map,
             )
             if ev
             else None
@@ -644,6 +663,90 @@ def _resolve_sectors(
     return {s: sector_map.get(s, "Other") for s in symbols}
 
 
+def _resolve_high52w_map(
+    provider: Any,
+    symbols: Sequence[str],
+    lookback_days: int = 365,
+) -> Dict[str, float]:
+    """Compute 52-week (252-bar) daily high per symbol from cached 1d OHLCV bars."""
+    out: Dict[str, float] = {}
+    for sym in symbols:
+        try:
+            df_d = provider.fetch_ohlcv(sym, "1d", lookback_days=int(lookback_days), refresh_cache=False)
+            if df_d is not None and not df_d.empty:
+                h_max = float(df_d["high"].tail(252).max())
+                if h_max > 0:
+                    out[sym] = round(h_max, 2)
+        except Exception:
+            continue
+    return out
+
+
+def _resolve_earnings_map(
+    symbols: Sequence[str],
+    cache_dir: Optional[Path],
+    provider: Any,
+    now_date: dt.date,
+    warn_days: int = 7,
+    max_lookups: int = 160,
+) -> Dict[str, Dict[str, Any]]:
+    """Cache upcoming earnings dates in ``cache/earnings.json`` and flag symbols reporting within 7 days."""
+    raw_cache: Dict[str, Dict[str, Any]] = {}
+    cache_file = (cache_dir / "earnings.json") if cache_dir is not None else None
+    if cache_file is not None and cache_file.exists():
+        try:
+            loaded = json.loads(cache_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                raw_cache = {str(k).upper(): v for k, v in loaded.items() if isinstance(v, dict)}
+        except Exception:
+            raw_cache = {}
+
+    today_str = now_date.isoformat()
+    stale = [s for s in symbols if raw_cache.get(s, {}).get("checked") != today_str]
+    if stale and isinstance(provider, YFinanceProvider):
+        try:
+            import yfinance as yf
+        except Exception:
+            yf = None  # type: ignore[assignment]
+        if yf is not None:
+            dirty = False
+            for sym in stale[:max_lookups]:
+                edate_str: Optional[str] = None
+                try:
+                    cal = yf.Ticker(format_yf_ticker(sym)).calendar
+                    if isinstance(cal, dict):
+                        raw_dates = cal.get("Earnings Date")
+                        if isinstance(raw_dates, (list, tuple)) and raw_dates:
+                            cand = pd.Timestamp(raw_dates[0]).date()
+                            edate_str = cand.isoformat()
+                        elif raw_dates is not None:
+                            edate_str = pd.Timestamp(raw_dates).date().isoformat()
+                except Exception:
+                    edate_str = None
+                raw_cache[sym] = {"checked": today_str, "date": edate_str}
+                dirty = True
+            if dirty and cache_file is not None:
+                try:
+                    cache_file.parent.mkdir(parents=True, exist_ok=True)
+                    cache_file.write_text(json.dumps(raw_cache, indent=2, sort_keys=True), encoding="utf-8")
+                except Exception:
+                    pass
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for sym in symbols:
+        d_str = raw_cache.get(sym, {}).get("date")
+        if not d_str:
+            continue
+        try:
+            ed = dt.date.fromisoformat(str(d_str)[:10])
+            delta = (ed - now_date).days
+            if 0 <= delta <= warn_days:
+                out[sym] = {"date": ed.isoformat(), "days": delta}
+        except Exception:
+            continue
+    return out
+
+
 def _compute_nifty_rs_for_tf(
     provider: Any,
     symbols: Sequence[str],
@@ -692,13 +795,26 @@ def compute_signal_outcomes(
     provider: Any,
     lookback_map: Dict[str, int],
     max_eval: int = 150,
+    cfg: Dict[str, Any] = CONFIG,
 ) -> Dict[str, Any]:
-    """Measure post-trigger forward returns (+1/+3/+5/+10 bars & 10b max drawdown) for logged signals."""
+    """Measure post-trigger forward returns (+1/+3/+5/+10 bars & 7-day forward test ledger) for logged signals."""
     horizons = (1, 3, 5, 10)
     empty_payload: Dict[str, Any] = {
         "evaluated_signals": 0,
-        "overall": {"count": 0, "win_rate_5b_pct": None, "avg_ret_5b_pct": None, "med_ret_5b_pct": None, "avg_mdd_10b_pct": None},
+        "overall": {
+            "count": 0,
+            "win_rate_5b_pct": None,
+            "avg_ret_5b_pct": None,
+            "med_ret_5b_pct": None,
+            "avg_mdd_10b_pct": None,
+            "win_rate_7d_pct": None,
+            "avg_gain_7d_pct": None,
+            "avg_peak_7d_pct": None,
+            "target_hits": 0,
+            "sl_hits": 0,
+        },
         "by_timeframe": {},
+        "forward_trades": [],
     }
     if not csv_path.exists():
         return empty_payload
@@ -727,19 +843,28 @@ def compute_signal_outcomes(
     df_cache: Dict[Tuple[str, str], pd.DataFrame] = {}
     outcomes_by_key: Dict[Tuple[str, str, str], Dict[str, Optional[float]]] = {}
     stats_bucket: Dict[str, Dict[str, List[float]]] = {}
+    forward_trades: List[Dict[str, Any]] = []
+    gains_7d_all: List[float] = []
+    peaks_7d_all: List[float] = []
+    wins_7d_all: List[int] = []
+    target_hits_cnt = 0
+    sl_hits_cnt = 0
+
+    def _get_bars(sym_k: str, tf_k: str) -> pd.DataFrame:
+        ck = (sym_k, tf_k)
+        if ck not in df_cache:
+            try:
+                lb = int(lookback_map.get(tf_k, 300))
+                df_cache[ck] = provider.fetch_ohlcv(sym_k, tf_k, lookback_days=lb, refresh_cache=False)
+            except Exception:
+                df_cache[ck] = pd.DataFrame()
+        return df_cache[ck]
 
     for r in candidates:
         sym = str(r.get("symbol", "")).strip().upper()
         tf = str(r.get("timeframe", "")).strip().lower()
         ts_raw = str(r.get("timestamp", "")).strip()
-        cache_k = (sym, tf)
-        if cache_k not in df_cache:
-            try:
-                lb = int(lookback_map.get(tf, 300))
-                df_cache[cache_k] = provider.fetch_ohlcv(sym, tf, lookback_days=lb, refresh_cache=False)
-            except Exception:
-                df_cache[cache_k] = pd.DataFrame()
-        df = df_cache[cache_k]
+        df = _get_bars(sym, tf)
         if df is None or df.empty:
             continue
         try:
@@ -777,6 +902,103 @@ def compute_signal_outcomes(
                 bkt["mdd10b"].append(mdd)
             row_res["ret_latest_pct"] = round((float(df["close"].iloc[-1]) / entry_px - 1.0) * 100.0, 2)
         outcomes_by_key[(ts_raw, tf, sym)] = row_res
+
+        # 7-Day Forward Testing Trade Record: SL from coil low at trigger, 2R Target, track 7 sessions after BO date
+        coil_win = int((cfg.get("timeframes") or {}).get(tf, {}).get("coil_bars", 10))
+        coil_slice = df.iloc[max(0, pos - coil_win) : pos]
+        sl_px = float(coil_slice["low"].min()) if not coil_slice.empty else float(df["low"].iloc[pos])
+        if sl_px <= 0 or sl_px >= entry_px:
+            fallback_slice = df.iloc[max(0, pos - 5) : pos + 1]
+            sl_px = float(fallback_slice["low"].min()) if not fallback_slice.empty else round(entry_px * 0.96, 2)
+            if sl_px >= entry_px:
+                sl_px = round(entry_px * 0.96, 2)
+        risk_ps = max(0.01, entry_px - sl_px)
+        target_px = round(entry_px + 2.0 * risk_ps, 2)
+        risk_pct = round((entry_px - sl_px) / entry_px * 100.0, 2)
+
+        df_daily = _get_bars(sym, "1d") if tf != "1d" else df
+        sig_date = sig_ts.date()
+        if df_daily is not None and not df_daily.empty:
+            fwd_after = df_daily[df_daily.index.date > sig_date].iloc[:7]
+            days_tracked = len(fwd_after)
+            seq_bars = fwd_after
+        else:
+            # Fallback to intraday sessions if 1d frame unavailable
+            after_intra = df[df.index.date > sig_date]
+            dates_uniq = list(dict.fromkeys(after_intra.index.date))[:7]
+            days_tracked = len(dates_uniq)
+            seq_bars = after_intra[after_intra.index.map(lambda ts_i: ts_i.date() in set(dates_uniq))]
+
+        gain_7d_pct: Optional[float] = None
+        peak_7d_pct: Optional[float] = None
+        dd_7d_pct: Optional[float] = None
+        hit_status = "PENDING" if days_tracked == 0 else (f"TRACKING {days_tracked}/7" if days_tracked < 7 else "CLOSED 7D")
+        hit_day: Optional[int] = None
+
+        if seq_bars is not None and not seq_bars.empty:
+            max_h = float(seq_bars["high"].max())
+            min_l = float(seq_bars["low"].min())
+            end_c = float(seq_bars["close"].iloc[-1])
+            gain_7d_pct = round((end_c / entry_px - 1.0) * 100.0, 2)
+            peak_7d_pct = round((max_h / entry_px - 1.0) * 100.0, 2)
+            dd_7d_pct = round((min_l / entry_px - 1.0) * 100.0, 2)
+
+            seen_dates: List[dt.date] = []
+            for bar_t, bar_r in seq_bars.iterrows():
+                bdate = bar_t.date()
+                if bdate not in seen_dates:
+                    seen_dates.append(bdate)
+                day_num = len(seen_dates)
+                bh = float(bar_r["high"])
+                bl = float(bar_r["low"])
+                if bl <= sl_px and bh >= target_px:
+                    hit_status = "SL HIT"
+                    hit_day = day_num
+                    sl_hits_cnt += 1
+                    break
+                if bh >= target_px:
+                    hit_status = "TARGET HIT"
+                    hit_day = day_num
+                    target_hits_cnt += 1
+                    break
+                if bl <= sl_px:
+                    hit_status = "SL HIT"
+                    hit_day = day_num
+                    sl_hits_cnt += 1
+                    break
+
+            gains_7d_all.append(gain_7d_pct)
+            peaks_7d_all.append(peak_7d_pct)
+            wins_7d_all.append(1 if (hit_status == "TARGET HIT" or (hit_status != "SL HIT" and gain_7d_pct > 0)) else 0)
+        elif pos + 1 < len(df):
+            # Same-day intraday bars after trigger
+            same_day_after = df.iloc[pos + 1 :]
+            if not same_day_after.empty:
+                gain_7d_pct = round((float(same_day_after["close"].iloc[-1]) / entry_px - 1.0) * 100.0, 2)
+                peak_7d_pct = round((float(same_day_after["high"].max()) / entry_px - 1.0) * 100.0, 2)
+                dd_7d_pct = round((float(same_day_after["low"].min()) / entry_px - 1.0) * 100.0, 2)
+                gains_7d_all.append(gain_7d_pct)
+                peaks_7d_all.append(peak_7d_pct)
+
+        forward_trades.append(
+            {
+                "symbol": sym,
+                "timeframe": tf,
+                "timestamp": ts_raw,
+                "date": sig_date.isoformat(),
+                "price": round(entry_px, 2),
+                "sl": round(sl_px, 2),
+                "target": target_px,
+                "risk_pct": risk_pct,
+                "gain_7d_pct": gain_7d_pct,
+                "peak_7d_pct": peak_7d_pct,
+                "dd_7d_pct": dd_7d_pct,
+                "days_tracked": int(days_tracked),
+                "hit_day": hit_day,
+                "outcome": hit_status,
+                "confirmed": str(r.get("confirmed", "True")).strip(),
+            }
+        )
 
     for row in recent_rows:
         k = (
@@ -821,11 +1043,18 @@ def compute_signal_outcomes(
         "avg_ret_5b_pct": round(statistics.mean(all_5b), 2) if all_5b else None,
         "med_ret_5b_pct": round(statistics.median(all_5b), 2) if all_5b else None,
         "avg_mdd_10b_pct": round(statistics.mean(all_mdd), 2) if all_mdd else None,
+        "win_rate_7d_pct": round(sum(wins_7d_all) / len(wins_7d_all) * 100.0, 1) if wins_7d_all else None,
+        "avg_gain_7d_pct": round(statistics.mean(gains_7d_all), 2) if gains_7d_all else None,
+        "avg_peak_7d_pct": round(statistics.mean(peaks_7d_all), 2) if peaks_7d_all else None,
+        "target_hits": target_hits_cnt,
+        "sl_hits": sl_hits_cnt,
     }
+    forward_trades.sort(key=lambda x: (x["timestamp"], x["symbol"]), reverse=True)
     return {
         "evaluated_signals": len(outcomes_by_key),
         "overall": overall,
         "by_timeframe": by_tf_out,
+        "forward_trades": forward_trades,
     }
 
 
@@ -963,6 +1192,40 @@ def run_export(
         rs_by_tf[tf] = _compute_nifty_rs_for_tf(provider, tf_syms, tf, int(lookback_map.get(tf, 180)))
 
     sector_map = _resolve_sectors(sorted(chart_targets), cache_dir, provider)
+    high_52w_map = _resolve_high52w_map(provider, sorted(chart_targets), lookback_days=int(lookback_map.get("1d", 365)))
+    earnings_map = _resolve_earnings_map(sorted(chart_targets), cache_dir, provider, now.date())
+
+    lower_bk_map: Dict[str, List[RuleEval]] = {}
+    for ltf in ("15m", "1h"):
+        for ev_l in grouped_evals.get(ltf, ([], [], []))[0]:
+            lower_bk_map.setdefault(ev_l.symbol, []).append(ev_l)
+    early_entry_map: Dict[str, List[str]] = {}
+    early_entries: List[Dict[str, Any]] = []
+    for ev_w in grouped_evals.get("1d", ([], [], []))[1]:
+        hits = lower_bk_map.get(ev_w.symbol, [])
+        if not hits:
+            continue
+        tfs_hit = [h.timeframe for h in hits]
+        early_entry_map[ev_w.symbol] = tfs_hit
+        lead = hits[0]
+        h52 = high_52w_map.get(ev_w.symbol)
+        early_entries.append(
+            {
+                "symbol": ev_w.symbol,
+                "universe": universe_tags.get(ev_w.symbol, "NSE"),
+                "sector": sector_map.get(ev_w.symbol, "Other"),
+                "trigger_tf": lead.timeframe,
+                "trigger_tfs": tfs_hit,
+                "close": round(float(lead.close), 2),
+                "trigger_level": round(float(lead.breakout_level), 2),
+                "coil_1d_trigger": round(float(ev_w.breakout_level), 2),
+                "dist_1d_pct": round(float(ev_w.dist_to_breakout_pct), 2),
+                "readiness_1d": int(ev_w.readiness_score),
+                "is_tight_1d": bool(ev_w.is_tight_coil),
+                "pct_from_52w_high": round((float(ev_w.close) / h52 - 1.0) * 100.0, 2) if (h52 and h52 > 0) else None,
+                "earnings_days": (earnings_map.get(ev_w.symbol) or {}).get("days"),
+            }
+        )
 
     tf_summary: Dict[str, Any] = {}
     sector_counter: Dict[str, int] = {}
@@ -970,9 +1233,30 @@ def run_export(
         breakouts, watchlist, near_misses = grouped_evals[tf]
         cmap = confluence_by_tf[tf]
         rs_map = rs_by_tf.get(tf, {})
-        b_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg, rs_map=rs_map, sector_map=sector_map) for e in breakouts]
-        w_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg, rs_map=rs_map, sector_map=sector_map) for e in watchlist]
-        n_rows = [eval_to_dict(e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg, rs_map=rs_map, sector_map=sector_map) for e in near_misses]
+        b_rows = [
+            eval_to_dict(
+                e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
+                rs_map=rs_map, sector_map=sector_map, high_52w_map=high_52w_map,
+                earnings_map=earnings_map, early_entry_map=early_entry_map,
+            )
+            for e in breakouts
+        ]
+        w_rows = [
+            eval_to_dict(
+                e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
+                rs_map=rs_map, sector_map=sector_map, high_52w_map=high_52w_map,
+                earnings_map=earnings_map, early_entry_map=early_entry_map,
+            )
+            for e in watchlist
+        ]
+        n_rows = [
+            eval_to_dict(
+                e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
+                rs_map=rs_map, sector_map=sector_map, high_52w_map=high_52w_map,
+                earnings_map=earnings_map, early_entry_map=early_entry_map,
+            )
+            for e in near_misses
+        ]
 
         if tf == "1d" or len(tf_list) == 1:
             for row in b_rows + w_rows:
@@ -1079,13 +1363,16 @@ def run_export(
             bars_to_show=bars_to_show,
             rs_by_tf=rs_by_tf,
             sector_map=sector_map,
+            high_52w_map=high_52w_map,
+            earnings_map=earnings_map,
+            early_entry_map=early_entry_map,
         )
         chart_path = charts_dir / f"{_safe_filename(sym)}.json"
         chart_path.write_text(json.dumps(chart_payload, separators=(",", ":")), encoding="utf-8")
         exported_charts += 1
 
     signals_tail = _read_recent_signals(signals_csv)
-    signal_outcomes = compute_signal_outcomes(signals_csv, signals_tail, provider, lookback_map)
+    signal_outcomes = compute_signal_outcomes(signals_csv, signals_tail, provider, lookback_map, cfg=cfg)
     sector_counts = [
         {"sector": sec, "count": cnt}
         for sec, cnt in sorted(sector_counter.items(), key=lambda x: (-x[1], x[0]))
@@ -1118,6 +1405,7 @@ def run_export(
         "error_count": len(invalid_symbols) + int(scan_stats.get("fetch_errors", 0)),
         "scan_elapsed_s": round(elapsed_s, 2),
         "sector_counts": sector_counts,
+        "early_entries": early_entries,
         "signal_outcomes": signal_outcomes,
         "rules": build_rules_metadata(cfg),
         "results": tf_summary,
