@@ -5,7 +5,7 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "tightcoil-analytics"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "ad0a3f90-33e8-471a-91a5-2acf0c3c36f6"
 
 [vars]
 ALLOWED_ORIGIN = "*"

@@ -3,13 +3,17 @@
 
   const THEME_KEY = "tightcoil-theme";
   const WORKER_URL_KEY = "tightcoil-worker-url";
+  const GH_REPO_KEY = "tightcoil-gh-repo";
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
 
   const state = {
-    mode: "locked", // "live" | "preview"
+    mode: "locked", // "live" | "github" | "preview"
     apiBase: "",
     secret: "",
+    ghRepo: "sanjay-mech/Tight-coil",
+    ghToken: "",
+    ghSha: "",
     stats: null,
     promotions: {
       telegram: {
@@ -300,17 +304,97 @@
     const nTag = document.getElementById("adminNoticeTag");
     const nText = document.getElementById("adminNoticeText");
     if (mode === "live") {
-      if (modePill) modePill.textContent = "Connected Live";
+      if (modePill) modePill.textContent = "Cloudflare Live";
       banner?.classList.add("hidden");
+    } else if (mode === "github") {
+      if (modePill) modePill.textContent = "GitHub Live";
+      banner?.classList.remove("hidden");
+      if (nTag) nTag.textContent = "GITHUB MODE";
+      if (nText) nText.textContent = `Connected to ${state.ghRepo}. Saving commits straight to docs/data/promotions.json (live on GitHub Pages in ~1 min). Stats below reflect this browser unless GA4 or Cloudflare Worker is added in docs/config.js.`;
     } else {
       if (modePill) modePill.textContent = "Local Preview";
       banner?.classList.remove("hidden");
       if (nTag) nTag.textContent = "PREVIEW MODE";
-      if (nText) nText.textContent = "Worker URL not connected yet — edits save to your local browser preview and can be exported as promotions.json. Follow ADMIN_DEPLOY.md for live multi-user stats.";
+      if (nText) nText.textContent = "Preview Mode — edits save to your local browser and can be downloaded as promotions.json.";
     }
     renderAnalytics();
     populateTelegramForm();
     renderSponsorsEditor();
+  }
+
+  function encodeUtf8Base64(text) {
+    const bytes = new TextEncoder().encode(text);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function decodeUtf8Base64(b64) {
+    const bin = atob(String(b64 || "").replace(/\s/g, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  async function signInGitHub(e) {
+    e.preventDefault();
+    const errEl = document.getElementById("ghErrorBox");
+    const btn = document.getElementById("ghSubmitBtn");
+    const repo = String(document.getElementById("ghRepoInput")?.value || "sanjay-mech/Tight-coil").trim().replace(/^https:\/\/github\.com\//i, "").replace(/\/+$/, "");
+    const token = String(document.getElementById("ghTokenInput")?.value || "").trim();
+
+    if (!/^[^/]+\/[^/]+$/.test(repo)) {
+      errEl.textContent = "Repository must be in owner/repo format (e.g. sanjay-mech/Tight-coil).";
+      errEl.classList.remove("hidden");
+      return;
+    }
+    if (!token) {
+      errEl.textContent = "Enter your GitHub Personal Access Token (PAT), or click 'Open Local Preview Mode'.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    errEl?.classList.add("hidden");
+    btn.disabled = true;
+    btn.textContent = "Verifying GitHub...";
+    try {
+      const repoResp = await fetch(`https://api.github.com/repos/${repo}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+        cache: "no-store",
+      });
+      const repoData = await repoResp.json().catch(() => ({}));
+      if (!repoResp.ok) throw new Error(repoData.message || `HTTP ${repoResp.status}`);
+      if (!repoData.permissions || !repoData.permissions.push) {
+        throw new Error("Token does not have write/Contents permission on this repository.");
+      }
+
+      const fileResp = await fetch(`https://api.github.com/repos/${repo}/contents/docs/data/promotions.json`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+        cache: "no-store",
+      });
+      if (fileResp.ok) {
+        const fileObj = await fileResp.json();
+        state.ghSha = fileObj.sha || "";
+        try {
+          state.promotions = JSON.parse(decodeUtf8Base64(fileObj.content));
+        } catch (ex) {}
+      } else {
+        state.ghSha = "";
+        await loadBasePromotionsForPreview();
+      }
+
+      state.ghRepo = repo;
+      state.ghToken = token;
+      state.stats = loadLocalPreviewStats();
+      try { localStorage.setItem(GH_REPO_KEY, repo); } catch (ex) {}
+      showDashboard("github");
+    } catch (err) {
+      errEl.textContent = `GitHub login failed: ${err.message}`;
+      errEl.classList.remove("hidden");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Sign In with GitHub";
+    }
   }
 
   async function loadBasePromotionsForPreview() {
@@ -370,7 +454,7 @@
   }
 
   async function refreshStats() {
-    if (state.mode === "preview") {
+    if (state.mode !== "live") {
       state.stats = loadLocalPreviewStats();
       renderAnalytics();
       return;
@@ -410,6 +494,27 @@
         if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
         state.promotions = data.promotions;
         statusEl.textContent = `Published live at ${new Date().toLocaleTimeString()} — every visitor sees this immediately!`;
+      } else if (state.mode === "github") {
+        const contentB64 = encodeUtf8Base64(`${JSON.stringify(state.promotions, null, 2)}\n`);
+        const putBody = {
+          message: "chore(admin): update Telegram promo and sponsors",
+          content: contentB64,
+        };
+        if (state.ghSha) putBody.sha = state.ghSha;
+        const resp = await fetch(`https://api.github.com/repos/${state.ghRepo}/contents/docs/data/promotions.json`, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${state.ghToken}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(putBody),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+        state.ghSha = (data.content && data.content.sha) || state.ghSha;
+        try { localStorage.setItem(PROMO_PREVIEW_KEY, JSON.stringify(state.promotions)); } catch (ex) {}
+        statusEl.textContent = `Committed to ${state.ghRepo} at ${new Date().toLocaleTimeString()} — GitHub Pages updates live in ~1 min!`;
       } else {
         try { localStorage.setItem(PROMO_PREVIEW_KEY, JSON.stringify(state.promotions)); } catch (ex) {}
         statusEl.textContent = `Saved to Local Preview (${new Date().toLocaleTimeString()}). Refresh index.html to see it live locally.`;
@@ -434,19 +539,49 @@
 
     const urlInp = document.getElementById("workerUrlInput");
     if (urlInp) urlInp.value = getConfiguredApiBase();
+    const repoInp = document.getElementById("ghRepoInput");
+    try {
+      const savedRepo = localStorage.getItem(GH_REPO_KEY);
+      if (repoInp && savedRepo) repoInp.value = savedRepo;
+    } catch (e) {}
 
+    const selectAuthTab = (target) => {
+      document.querySelectorAll("#authModeTabs [data-auth-tab]").forEach((b) => {
+        const on = b.getAttribute("data-auth-tab") === target;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      document.getElementById("githubLoginForm")?.classList.toggle("hidden", target !== "github");
+      document.getElementById("adminLoginForm")?.classList.toggle("hidden", target !== "worker");
+    };
+
+    document.querySelectorAll("#authModeTabs [data-auth-tab]").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => selectAuthTab(tabBtn.getAttribute("data-auth-tab")));
+    });
+
+    if (getConfiguredApiBase()) {
+      selectAuthTab("worker");
+    }
+
+    document.getElementById("githubLoginForm")?.addEventListener("submit", signInGitHub);
     document.getElementById("adminLoginForm")?.addEventListener("submit", signInLive);
 
-    document.getElementById("previewModeBtn")?.addEventListener("click", async () => {
+    const enterPreview = async () => {
       await loadBasePromotionsForPreview();
       state.stats = loadLocalPreviewStats();
       showDashboard("preview");
-    });
+    };
+    document.getElementById("previewModeBtn")?.addEventListener("click", enterPreview);
+    document.getElementById("previewModeBtnAlt")?.addEventListener("click", enterPreview);
 
     document.getElementById("adminSignOutBtn")?.addEventListener("click", () => {
       state.secret = "";
+      state.ghToken = "";
       state.mode = "locked";
-      document.getElementById("adminSecretInput").value = "";
+      const sInp = document.getElementById("adminSecretInput");
+      const gInp = document.getElementById("ghTokenInput");
+      if (sInp) sInp.value = "";
+      if (gInp) gInp.value = "";
       document.getElementById("adminDash")?.classList.add("hidden");
       document.getElementById("adminSignOutBtn")?.classList.add("hidden");
       document.getElementById("adminLoginCard")?.classList.remove("hidden");

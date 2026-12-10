@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261210c" />
+  <link rel="stylesheet" href="style.css?v=20261210d" />
 </head>
 <body class="admin-body">
   <div id="liveRegion" class="sr-only" aria-live="polite" aria-atomic="true"></div>
@@ -50,26 +50,47 @@
       <div class="admin-login-head">
         <span class="idx-chip bg-yellow">ADMIN PORTAL</span>
         <h1>Analytics, Telegram &amp; Sponsors</h1>
-        <p class="sec-sub">Sign in with your Cloudflare Worker Admin Secret to view real global visitor counts and publish live promotions, or test locally in Preview Mode.</p>
+        <p class="sec-sub">Publish live using your existing <strong>GitHub account</strong> (no Cloudflare needed), connect a Cloudflare Worker, or open Local Preview.</p>
       </div>
 
-      <form id="adminLoginForm" class="admin-form">
+      <div class="segmented login-mode-tabs" id="authModeTabs" role="tablist" aria-label="Authentication method">
+        <button type="button" class="seg-btn active" data-auth-tab="github" role="tab" aria-selected="true">GitHub Account (Easy)</button>
+        <button type="button" class="seg-btn" data-auth-tab="worker" role="tab" aria-selected="false">Cloudflare Worker</button>
+      </div>
+
+      <!-- Tab 1: GitHub PAT (No Cloudflare needed) -->
+      <form id="githubLoginForm" class="admin-form">
+        <div class="admin-field">
+          <label for="ghRepoInput">GitHub Repository</label>
+          <input type="text" id="ghRepoInput" value="sanjay-mech/Tight-coil" />
+        </div>
+        <div class="admin-field">
+          <label for="ghTokenInput">GitHub Personal Access Token (PAT)</label>
+          <input type="password" id="ghTokenInput" autocomplete="current-password" placeholder="github_pat_... or ghp_..." />
+          <span class="field-hint">Create a Fine-Grained Token on GitHub &rarr; Settings &rarr; Developer settings with <code>Contents: Read and write</code> on <code>Tight-coil</code>.</span>
+        </div>
+        <div id="ghErrorBox" class="error-card hidden" role="alert"></div>
+        <div class="admin-login-actions">
+          <button type="submit" class="press btn-primary-cta" id="ghSubmitBtn">Sign In with GitHub</button>
+          <button type="button" class="press bar-btn" id="previewModeBtn">Open Local Preview Mode</button>
+        </div>
+      </form>
+
+      <!-- Tab 2: Cloudflare Worker (Optional) -->
+      <form id="adminLoginForm" class="admin-form hidden">
         <div class="admin-field">
           <label for="workerUrlInput">Cloudflare Worker API URL</label>
           <input type="url" id="workerUrlInput" placeholder="https://tightcoil-admin-api.your-name.workers.dev" />
-          <span class="field-hint">Deploy <code>worker/</code> (see <code>ADMIN_DEPLOY.md</code>) and paste your Worker URL here.</span>
+          <span class="field-hint">Optional: deploy <code>worker/</code> (see <code>ADMIN_DEPLOY.md</code>) for live multi-user visitor counts inside this page.</span>
         </div>
-
         <div class="admin-field">
           <label for="adminSecretInput">Admin Secret Password</label>
           <input type="password" id="adminSecretInput" autocomplete="current-password" placeholder="Enter your ADMIN_SECRET" />
         </div>
-
         <div id="loginErrorBox" class="error-card hidden" role="alert"></div>
-
         <div class="admin-login-actions">
-          <button type="submit" class="press btn-primary-cta" id="loginSubmitBtn">Sign In &amp; Connect Live</button>
-          <button type="button" class="press bar-btn" id="previewModeBtn">Open Local Preview Mode</button>
+          <button type="submit" class="press btn-primary-cta" id="loginSubmitBtn">Sign In Live (Worker)</button>
+          <button type="button" class="press bar-btn" id="previewModeBtnAlt">Open Local Preview Mode</button>
         </div>
       </form>
     </section>
@@ -199,7 +220,7 @@
     </div>
   </main>
 
-  <script src="config.js?v=20261210b"></script>
-  <script src="admin.js?v=20261210b"></script>
+  <script src="config.js?v=20261210e"></script>
+  <script src="admin.js?v=20261210e"></script>
 </body>
 </html>

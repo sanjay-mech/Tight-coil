@@ -1,52 +1,36 @@
-# Admin & Visitor Analytics Setup (Cloudflare Workers + D1 — Free Tier)
+# Admin & Visitor Analytics Setup
 
 Your **Admin Portal** is at `docs/admin.html` (`https://sanjay-mech.github.io/Tight-coil/admin.html`).
-You can use it right now in **Local Preview Mode**, or connect it to Cloudflare's free Workers + D1 backend in ~5 minutes for **real global visitor counts, active users, sponsor click tracking, and instant Telegram/sponsor publishing**.
 
 ---
 
-## 1. Deploy the Backend (Cloudflare Free Tier)
+## Option 1: Publish Telegram & Sponsors with ONLY Your GitHub Account (No New Accounts Needed)
 
-Requires Node.js and a free Cloudflare account (`100,000 requests/day` + `100,000 D1 writes/day` free).
+1. Open GitHub -> **Settings** -> **Developer settings** -> **Personal access tokens** -> **Fine-grained tokens** -> **Generate new token**.
+2. Select Repository access: **Only select repositories** -> pick **`Tight-coil`**.
+3. Under **Permissions -> Repository permissions**, set **Contents** to **Read and write** -> Generate and copy the token.
+4. Open `admin.html` -> stay on the **GitHub Account (Easy)** tab -> paste the token -> **Sign In with GitHub**.
+   - Every change you save commits directly to `docs/data/promotions.json` and goes live on GitHub Pages in ~1 minute.
+
+### Optional: Real Visitor Counts Using Your Existing Google/Gmail Account
+1. Create a free Google Analytics 4 property at `analytics.google.com` using your Gmail and copy your **Measurement ID** (`G-XXXXXXXXXX`).
+2. Paste it into `docs/config.js` as `gaId: "G-XXXXXXXXXX"` and push to GitHub.
+   - Real-time users, daily/monthly visitors, and Telegram/sponsor clicks (`promo_click`) track automatically.
+
+---
+
+## Option 2: Live Multi-User Stats Inside `admin.html` (Cloudflare Workers + D1 — Free Tier)
+
+If you want global visitor counters rendered **inside `admin.html` itself** (instead of Google Analytics), create a free Cloudflare account (`100,000` free D1 writes/day) and run:
 
 ```bash
 cd worker
-
-# 1. Login once to Cloudflare
 npx wrangler login
-
-# 2. Create the free SQLite D1 database (copy the returned database_id)
 npx wrangler d1 create tightcoil-analytics
-```
-
-Paste the returned `database_id` into `worker/wrangler.toml`:
-```toml
-database_id = "YOUR_COPIED_DATABASE_ID"
-```
-
-Create the tables & set your private Admin password (stored encrypted on Cloudflare — never in git):
-
-```bash
-# 3. Create tables inside remote D1
+# Paste the returned database_id into worker/wrangler.toml
 npx wrangler d1 execute tightcoil-analytics --remote --file=schema.sql
-
-# 4. Set your private Admin password (choose any strong password/passphrase)
 npx wrangler secret put ADMIN_SECRET
-
-# 5. Deploy Worker and copy the printed https://tightcoil-admin-api.<your-subdomain>.workers.dev URL
 npx wrangler deploy
 ```
 
----
-
-## 2. Connect the Frontend (`docs/config.js`)
-
-Paste your deployed Worker URL into `docs/config.js` and push to GitHub:
-
-```js
-window.TIGHTCOIL_CONFIG = {
-  apiBase: "https://tightcoil-admin-api.YOUR-SUBDOMAIN.workers.dev",
-};
-```
-
-*(You can also test immediately by entering the Worker URL + your `ADMIN_SECRET` directly on `admin.html`!)*
+Then paste your printed Worker URL into `docs/config.js` (`apiBase`) or into the **Cloudflare Worker** tab on `admin.html`.

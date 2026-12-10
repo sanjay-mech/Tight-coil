@@ -2798,3 +2798,7 @@ th.sortable:hover {
     grid-template-columns: 1fr;
   }
 }
+
+.login-mode-tabs {
+  margin-top: 16px;
+}

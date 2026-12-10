@@ -2373,8 +2373,25 @@
     } catch (e) {}
   }
 
+  function initGoogleAnalyticsIfSet() {
+    const gaId = String((window.TIGHTCOIL_CONFIG && window.TIGHTCOIL_CONFIG.gaId) || "").trim();
+    if (!gaId || !/^G-[A-Z0-9]+$/i.test(gaId) || window.__tightcoilGaLoaded) return;
+    window.__tightcoilGaLoaded = true;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag("js", new Date());
+    window.gtag("config", gaId);
+    const s = document.createElement("script");
+    s.async = true;
+    s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`;
+    document.head.appendChild(s);
+  }
+
   function trackPromoEvent(type, promoId) {
     recordLocalTelemetry(type, promoId);
+    if (type === "click" && promoId && typeof window.gtag === "function") {
+      try { window.gtag("event", "promo_click", { promo_id: promoId }); } catch (e) {}
+    }
     const apiBase = getPromoApiBase();
     if (!apiBase) return;
     const payload = JSON.stringify({
@@ -2504,6 +2521,7 @@
     enhanceTabs();
     applyUrlParams();
     renderChartLegend();
+    initGoogleAnalyticsIfSet();
     trackPromoEvent("visit");
     loadPromotions();
     await loadSummary(false);
