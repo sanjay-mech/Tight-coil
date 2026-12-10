@@ -73,7 +73,7 @@ def _read_symbol_file(path: Path) -> List[str]:
 
 def resolve_export_universe(
     base_dir: Path,
-    include_all_nse: bool = False,
+    include_all_nse: bool = True,
     explicit_symbols: Optional[Sequence[str]] = None,
 ) -> Tuple[List[str], Dict[str, str], Dict[str, int]]:
     """
@@ -1090,13 +1090,14 @@ def run_export(
     output_dir: Path,
     base_dir: Optional[Path] = None,
     timeframes: Sequence[str] = DEFAULT_TIMEFRAMES,
-    include_all_nse: bool = False,
+    include_all_nse: bool = True,
     explicit_symbols: Optional[Sequence[str]] = None,
     closed_only: bool = False,
     refresh_cache: bool = False,
     bars_to_show: int = DEFAULT_CHART_BARS,
     near_miss_limit: int = DEFAULT_NEAR_MISS_LIMIT,
     provider: Optional[Any] = None,
+    include_sector: bool = False,
 ) -> Dict[str, Any]:
     """Execute scan and write ``summary.json`` + ``charts/<SYMBOL>.json`` into ``output_dir``."""
     root = base_dir or Path(__file__).resolve().parent
@@ -1438,6 +1439,15 @@ def run_export(
     }
     _safe_write_text(summary_path, json.dumps(summary_payload, indent=2))
 
+    if include_sector:
+        try:
+            from sector_export import refresh_sector_data
+
+            sec_res = refresh_sector_data(output_dir / "sector", cache_dir=(root / "cache" / "sector"))
+            log.info("Refreshed sector JSONs: updated=%s", sec_res.get("updated"))
+        except Exception as exc:
+            log.warning("Sector data refresh skipped (%s); kept existing seeded files", exc)
+
     log.info(
         "Exported summary.json + %d chart files to %s in %.2fs",
         exported_charts,
@@ -1451,23 +1461,34 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Export static JSON data for Tight Coil GitHub Pages site")
     parser.add_argument("--output-dir", default="docs/data", help="Output folder (default: docs/data)")
     parser.add_argument("--timeframes", nargs="+", default=list(DEFAULT_TIMEFRAMES), help="Timeframes to scan")
-    parser.add_argument("--include-all-nse", action="store_true", help="Also include all NSE EQ symbols")
+    parser.add_argument("--include-all-nse", action="store_true", default=True, help="Include all NSE EQ/BE symbols (default: enabled)")
+    parser.add_argument("--fno-ipo-only", action="store_true", help="Scan only NSE F&O + Young IPOs (~600 symbols) without full NSE EQ list")
     parser.add_argument("--symbols", default="", help="Comma-separated custom symbols to export")
     parser.add_argument("--closed-only", action="store_true", help="Evaluate only closed bars")
     parser.add_argument("--refresh-cache", action="store_true", help="Bypass OHLCV cache")
     parser.add_argument("--bars", type=int, default=DEFAULT_CHART_BARS, help="Bars per timeframe in chart JSON")
+    parser.add_argument("--include-sector", action="store_true", help="Also refresh docs/data/sector/*.json from NSE public feeds")
+    parser.add_argument("--sector-only", action="store_true", help="Only refresh sector JSONs without running OHLCV scan")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    if args.sector_only:
+        from sector_export import refresh_sector_data
+
+        res = refresh_sector_data(Path(args.output_dir) / "sector", cache_dir=Path("cache/sector"))
+        log.info("Sector-only refresh complete: %s", res)
+        return 0
+
     explicit = [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
     run_export(
         output_dir=Path(args.output_dir),
         timeframes=args.timeframes,
-        include_all_nse=args.include_all_nse,
+        include_all_nse=(False if args.fno_ipo_only else bool(args.include_all_nse)),
         explicit_symbols=explicit,
         closed_only=args.closed_only,
         refresh_cache=args.refresh_cache,
         bars_to_show=args.bars,
+        include_sector=args.include_sector,
     )
     return 0
 

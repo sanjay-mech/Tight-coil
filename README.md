@@ -107,8 +107,11 @@ You can publish a free, auto-updated web dashboard with interactive **TradingVie
      - `TELEGRAM_BOT_TOKEN`
      - `TELEGRAM_CHAT_ID`
    - Never commit tokens in code or files. When both secrets are set, `export_site.py` sends a Telegram summary (symbol, timeframe, close, breakout level, stop, risk%) whenever NEW breakouts appear vs the previous run; when unset, alerts are skipped silently.
-6. **Trigger & Automate**: Go to **Actions → Update Tight-Coil Screener Site → Run workflow** once immediately. Afterwards it runs automatically on weekday NSE market hours (`09:30, 11:30, 13:30, 15:30, 16:00 IST`) and commits updates to `docs/data/` and `signals_log.csv`.
-   - Web dashboard features: **How it works** rules drawer, `"?"` header tooltips, `Ctrl+K` / `Esc` symbol search, sortable/sticky tables, Risk% color coding + educational Position Size Helper, clickable TradingView Lightweight Chart overlays & legend, CSV export, `NSE:SYMBOL` watchlist copy, optional browser notifications, and expandable mobile cards (`<= 960px`) with full-screen chart modal.
+6. **Trigger & Automate**: Go to **Actions → Update Tight-Coil Screener Site → Run workflow** once immediately. Afterwards:
+   - Intraday scanner (`export_site.py --output-dir docs/data`) runs every 15 minutes during weekday NSE hours (`09:15–16:00 IST`) and commits updates to `docs/data/` and `signals_log.csv`.
+   - Evening EOD Sector Data refresh (`export_site.py --sector-only --output-dir docs/data`) runs Mon–Fri at `19:15 IST` (`13:45 UTC`) so intraday scans stay fast.
+   - To re-seed `docs/data/sector/*.json` from `/reference/sector-desk/`, run `python tools/convert_sector_reference.py`. To refresh public NSE feeds (Bhavcopy prices, `allIndices`, corporate announcements) locally, run `python export_site.py --sector-only --output-dir docs/data`.
+   - Web dashboard features: **Scanner** (`1W/1D/1H/15M`, `All / F&O / Young IPO`, Market Read strip, Leading Sectors filter, clickable Sector `#Rank` badges), **Watchlist** (Coiling setups + local Holdings & Corporate Announcements), **Sectors** (Market Read, Last Sessions heatmap, Top 7 sectors & strongest stocks, Fresh Highs/Lows, NSE Indices ranking), **Rotation** (interactive Daily/Weekly RRG canvas), **Swing Setups** (Daily & Weekly setups by sector), **Trade Journal** (`localStorage` + R-multiple equity curve + JSON import/export), **Tools** (Stock Finder & unified Position Size Calculator synced with Chart Inspector), **How it works** drawer, `"?"` header tooltips, `Ctrl+K` / `Esc` search, CSV export, `NSE:SYMBOL` watchlist copy, and mobile cards (`<= 960px`).
 
 ## Running Tests
 

@@ -2017,6 +2017,129 @@ def test_track_record_chart_json_retained(tmp_path, monkeypatch):
     assert (out_dir / "charts" / "OLDHIST.json").exists()
 
 
+def test_sector_export_parsers_and_lookup():
+    import sector_export
+
+    bhav_csv = (
+        "SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE\n"
+        "TCS, EQ, 10-Dec-2026, 4000.0, 4010.0, 4080.0, 3995.0, 4060.0, 4060.0\n"
+        "TCS, BE, 10-Dec-2026, 4000.0, 4000.0, 4000.0, 4000.0, 3990.0, 3990.0\n"
+        "INFY, EQ, 10-Dec-2026, 1800.0, 1810.0, 1825.0, 1795.0, 1818.0, 1818.0\n"
+    )
+    bhav = sector_export.parse_bhavcopy_csv(bhav_csv)
+    assert bhav["TCS"]["close"] == 4060.0
+    assert bhav["TCS"]["series"] == "EQ"
+    assert bhav["TCS"]["chg_pct"] == 1.5
+    assert bhav["INFY"]["chg_pct"] == 1.0
+
+    w52_csv = (
+        "\"CM - 52 WEEK HIGH/LOW\"\n"
+        "\"SYMBOL\",\"SERIES\",\"52_WEEK_HIGH_DT\",\"52_WEEK_LOW_DT\"\n"
+        "\"TCS\",\"EQ\",\"10-Dec-2026\",\"-\"\n"
+        "\"OLD\",\"EQ\",\"-\",\"10-Dec-2026\"\n"
+    )
+    hl = sector_export.parse_52w_high_low_csv(w52_csv)
+    assert hl == {"h52": 1, "l52": 1}
+
+    top = [
+        {"rank": 1, "sector": "Nifty IT", "score": 88.5, "stocks": [{"sym": "tcs"}]},
+    ]
+    lookup = sector_export.build_symbol_sector_lookup(
+        top,
+        existing_lookup={"RELIANCE": {"sector": "Nifty Oil & Gas", "rank": 12, "score": 41.0, "in_top7": False}},
+    )
+    assert lookup["TCS"] == {"sector": "Nifty IT", "rank": 1, "score": 88.5, "in_top7": True}
+    assert lookup["RELIANCE"]["in_top7"] is False
+
+    existing_news = {"asof": "2026-12-09", "items": {"TCS": [["2026-12-09", "Old headline", "NSE", ""]]}}
+    merged = sector_export.merge_corporate_announcements(
+        existing_news,
+        [
+            {"symbol": "TCS", "an_dt": "2026-12-10 18:00", "desc": "Board Meeting", "attchmntText": "Dividend"},
+            {"symbol": "TCS", "an_dt": "2026-12-10 18:00", "desc": "Board Meeting", "attchmntText": "Dividend"},
+        ],
+        "2026-12-10",
+    )
+    assert len(merged["items"]["TCS"]) == 2
+    assert "Board Meeting" in merged["items"]["TCS"][0][1]
+
+
+def test_sector_reference_schemas_and_join():
+    import json
+    from pathlib import Path
+    import tools.convert_sector_reference as conv
+
+    sec_dir = Path("docs/data/sector")
+    expected = [
+        "read.json",
+        "sessions.json",
+        "sectors.json",
+        "rrg.json",
+        "setups-daily.json",
+        "setups-weekly.json",
+        "highs-lows.json",
+        "indices.json",
+        "rs.json",
+        "news.json",
+    ]
+    for name in expected:
+        p = sec_dir / name
+        assert p.exists(), f"Missing sector JSON: {p}"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        assert "asof" in data
+
+    sectors = json.loads((sec_dir / "sectors.json").read_text(encoding="utf-8"))
+    assert len(sectors["top_sectors"]) == 7
+    assert len(sectors["lookup_by_symbol"]) > 100
+    # Verify any Top-7 leader has in_top7=True and matching rank badge
+    first_leader = sectors["top_sectors"][0]["stocks"][0]["sym"]
+    badge = sectors["lookup_by_symbol"][first_leader]
+    assert badge["rank"] == 1
+    assert badge["in_top7"] is True
+
+    # Verify leading-sector filter helper on converted daily setup HTML snippet
+    sample_html = (
+        '<section id="daily">'
+        '<div class="dg">'
+        '<h3>Nifty PSU Bank <span class="badge">Top 7</span></h3>'
+        '<ul><li>SBIN</li><li>BANKBARODA</li></ul>'
+        '</div>'
+        '</section>'
+    )
+    out = conv._parse_daily_setups(sample_html, {"others": [{"sym": "SBIN", "name": "SBI", "status": "Ready"}]})
+    assert out["count"] == 2
+    assert out["groups"][0]["in_top7"] is True
+    assert out["by_symbol"]["SBIN"]["in_top7"] is True
+    assert out["by_symbol"]["SBIN"]["name"] == "SBI"
+
+
+def test_yfinance_premarket_skips_redundant_recent_fetch(tmp_path: Path):
+    import datetime as dt
+    import pandas as pd
+    from providers import IST, YFinanceProvider
+
+    yp = YFinanceProvider(tmp_path / "yf_premarket")
+    idx = pd.date_range("2026-10-01", "2026-12-10", freq="B", tz=IST)
+    df = pd.DataFrame(
+        {"open": 100.0, "high": 105.0, "low": 99.0, "close": 102.0, "volume": 50000},
+        index=idx,
+    )
+    saved_at = dt.datetime(2026, 12, 10, 16, 0, tzinfo=IST)
+    yp.cache.save("RELIANCE", "1d", df, mtime=saved_at)
+    yp.cache.set_history_start("RELIANCE", "1d", idx[0].to_pydatetime())
+
+    pre_market = dt.datetime(2026, 12, 11, 1, 58, tzinfo=IST)
+    _, need_bf, need_rec, _ = yp._plan_fetch("RELIANCE", "1d", 500, False, pre_market, pre_market)
+    assert not need_bf and not need_rec
+
+    yp.cache.mark_empty_checked([("DEADCO", "1d")], pre_market)
+    assert yp.cache.is_empty_cooled_down("DEADCO", "1d", pre_market + dt.timedelta(hours=1))
+    _, dead_bf, dead_rec, _ = yp._plan_fetch("DEADCO", "1d", 500, False, pre_market + dt.timedelta(hours=1), pre_market + dt.timedelta(hours=1))
+    assert not dead_bf and not dead_rec
+
+
+
+
 
 
 

@@ -7,10 +7,16 @@
   const SEEN_BK_KEY = "tightcoil-seen-breakouts";
   const LAST_GOOD_KEY = "tightcoil-last-good-time";
   const STARRED_STORAGE_KEY = "tightcoil-starred";
+  const HOLDINGS_STORAGE_KEY = "tightcoil-holdings";
   const WORKER_URL_KEY = "tightcoil-worker-url";
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
+  const SECTOR_ASSET_VER = "20261211b";
+
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools"]);
+  const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
+  const MORE_SHEET_NAVS = new Set(["nearmisses", "signals", "outcomes", "rotation", "journal", "tools"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -28,8 +34,12 @@
     tightOnly: false,
     dryVolOnly: false,
     starredOnly: false,
+    leadingOnly: false,
     sectorFilter: "ALL",
     bestSetups: false,
+    activeView: "scanner",
+    activeNav: "scanner",
+    sectorFocus: "",
     starred: new Set(),
     activeTableKey: "breakouts",
     search: "",
@@ -44,6 +54,9 @@
     forwardTf: "ALL",
     notifyEnabled: false,
     lastFocusedEl: null,
+    sectorMeta: { read: null, sectors: null, loaded: false, staleDays: 0 },
+    sectorJsonCache: new Map(),
+    sectorModulePromise: null,
   };
 
   function esc(val) {
@@ -173,6 +186,9 @@
       const payload = state.chartDataCache.get(state.selectedSymbol);
       if (payload) renderChart(payload);
     }
+    if (rerenderChart && window.TightCoilSector && typeof window.TightCoilSector.onThemeChange === "function") {
+      try { window.TightCoilSector.onThemeChange(state.theme); } catch (e) {}
+    }
   }
 
   function getChartPalette() {
@@ -296,6 +312,9 @@
     else state.starred.add(s);
     saveStarred();
     renderTables();
+    if (window.TightCoilSector && typeof window.TightCoilSector.onStarChange === "function") {
+      try { window.TightCoilSector.onStarChange(s, state.starred.has(s)); } catch (e) {}
+    }
   }
 
   function wireStarButtons(rootEl) {
@@ -306,6 +325,188 @@
         toggleStar(btn.getAttribute("data-star"));
       });
     });
+  }
+
+  // ---- Sector Integration Helpers & Lazy Loader ----
+  function countTradingDaysSince(asofYmd) {
+    if (!asofYmd || !/^\d{4}-\d{2}-\d{2}$/.test(asofYmd)) return 0;
+    const [y, m, d] = asofYmd.split("-").map(Number);
+    const startUtc = Date.UTC(y, m - 1, d);
+    const ist = getIstClock().ist;
+    const endUtc = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
+    if (endUtc <= startUtc) return 0;
+    let count = 0;
+    for (let t = startUtc + 86400000; t <= endUtc; t += 86400000) {
+      const dow = new Date(t).getUTCDay();
+      if (dow >= 1 && dow <= 5) count += 1;
+    }
+    return count;
+  }
+
+  function fetchSectorJson(name, forceReload) {
+    if (!forceReload && state.sectorJsonCache.has(name)) {
+      return state.sectorJsonCache.get(name);
+    }
+    const p = fetch(`data/sector/${name}.json`, { cache: "no-store" })
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.json();
+      })
+      .catch((err) => {
+        state.sectorJsonCache.delete(name);
+        throw err;
+      });
+    state.sectorJsonCache.set(name, p);
+    return p;
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[data-lazy-src="${src}"]`);
+      if (existing) {
+        if (existing.getAttribute("data-loaded") === "1") { resolve(); return; }
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => reject(new Error(`Failed to load ${src}`)), { once: true });
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = false;
+      s.setAttribute("data-lazy-src", src);
+      s.addEventListener("load", () => { s.setAttribute("data-loaded", "1"); resolve(); }, { once: true });
+      s.addEventListener("error", () => { s.remove(); reject(new Error(`Failed to load ${src}`)); }, { once: true });
+      document.body.appendChild(s);
+    });
+  }
+
+  function ensureSectorModules() {
+    if (window.TightCoilSector && window.TightCoilRRG) {
+      return Promise.resolve();
+    }
+    if (!state.sectorModulePromise) {
+      state.sectorModulePromise = (async () => {
+        await loadScriptOnce(`sector-rrg.js?v=${SECTOR_ASSET_VER}`);
+        await loadScriptOnce(`sector.js?v=${SECTOR_ASSET_VER}`);
+      })().catch((err) => {
+        state.sectorModulePromise = null;
+        throw err;
+      });
+    }
+    return state.sectorModulePromise;
+  }
+
+  function getSectorInfoForSymbol(symbol, fallbackSector) {
+    const sym = String(symbol || "").toUpperCase();
+    const hit = state.sectorMeta.sectors && state.sectorMeta.sectors.lookup_by_symbol && state.sectorMeta.sectors.lookup_by_symbol[sym];
+    if (hit) return hit;
+    if (!fallbackSector || fallbackSector === "-") return null;
+    const top = (state.sectorMeta.sectors && state.sectorMeta.sectors.top_sectors) || [];
+    const norm = String(fallbackSector).trim().toLowerCase();
+    const match = top.find((t) => String(t.sector || "").trim().toLowerCase() === norm || String(t.sector || "").toLowerCase().includes(norm));
+    if (match) return { sector: match.sector, rank: match.rank, score: match.score, in_top7: true };
+    return { sector: fallbackSector, rank: null, score: null, in_top7: false };
+  }
+
+  function isTop7SectorRow(row) {
+    if (!row) return false;
+    const info = getSectorInfoForSymbol(row.symbol, row.sector);
+    return Boolean(info && info.in_top7);
+  }
+
+  function renderMarketReadStrip() {
+    const host = document.getElementById("marketReadStrip");
+    if (!host) return;
+    const rd = state.sectorMeta.read;
+    if (!rd || !rd.today) {
+      host.classList.add("hidden");
+      return;
+    }
+    const v = String(rd.verdict || "MIXED").toUpperCase();
+    const vCls = v === "BULLISH" ? "bg-mint" : v === "BEARISH" ? "bg-coral" : "bg-yellow";
+    const p50 = rd.today.p50 != null ? `${Number(rd.today.p50).toFixed(1)}%` : "-";
+    const nOff = rd.nifty_pct_from_high != null ? `${Number(rd.nifty_pct_from_high).toFixed(1)}%` : "-";
+    const h52 = rd.today.h52 ?? "-";
+    const l52 = rd.today.l52 ?? "-";
+    host.classList.remove("hidden");
+    host.innerHTML = `
+      <div class="sd-mread-left">
+        <span class="idx-chip ${vCls}">${esc(v)}</span>
+        <span class="sd-mread-label">Market Read</span>
+        <span class="sd-mread-stat">&gt;50DMA: <strong>${esc(p50)}</strong></span>
+        <span class="sd-mread-stat">Nifty vs 52W High: <strong>${esc(nOff)}</strong></span>
+        <span class="sd-mread-stat">52W H/L: <strong class="pos">${esc(h52)}</strong> / <strong class="neg">${esc(l52)}</strong></span>
+        ${rd.asof ? `<span class="sd-mread-asof">as of ${esc(rd.asof)}</span>` : ""}
+      </div>
+      <div class="sd-mread-right">
+        <button type="button" class="press btn-sm" id="marketReadJumpBtn">Sectors Desk &rarr;</button>
+      </div>
+    `;
+    host.querySelector("#marketReadJumpBtn")?.addEventListener("click", () => goTo("sectors"));
+  }
+
+  async function loadSectorMetaLight() {
+    try {
+      const [readData, sectorsData] = await Promise.all([
+        fetchSectorJson("read"),
+        fetchSectorJson("sectors"),
+      ]);
+      state.sectorMeta.read = readData;
+      state.sectorMeta.sectors = sectorsData;
+      state.sectorMeta.loaded = true;
+      const asof = (sectorsData && sectorsData.asof) || (readData && readData.asof) || "";
+      state.sectorMeta.staleDays = countTradingDaysSince(asof);
+      renderTopAndHero();
+      renderMarketReadStrip();
+      if (state.summary) renderTables();
+      maybeHydrateHoldings();
+    } catch (e) {
+      // Non-fatal on Scanner initial load; sector views handle explicit retry UX.
+    }
+  }
+
+  function hasSavedHoldings() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(HOLDINGS_STORAGE_KEY) || "[]");
+      return Array.isArray(raw) && raw.length > 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function maybeHydrateHoldings() {
+    const panel = document.getElementById("holdingsPanel");
+    if (!panel) return;
+    if (window.TightCoilSector && typeof window.TightCoilSector.renderHoldingsPanel === "function") {
+      window.TightCoilSector.renderHoldingsPanel();
+      return;
+    }
+    if (hasSavedHoldings() || state.activeNav === "watchlist") {
+      ensureSectorModules()
+        .then(() => window.TightCoilSector && window.TightCoilSector.renderHoldingsPanel())
+        .catch(() => {});
+      return;
+    }
+    panel.innerHTML = `
+      <div class="sd-holdings-tease">
+        <div>
+          <strong>Holdings &amp; Corporate News</strong>
+          <span class="hint">Track your stock holdings alongside starred setups and recent NSE announcements.</span>
+        </div>
+        <button type="button" class="press btn-sm" id="openHoldingsPanelBtn">Manage Holdings</button>
+      </div>`;
+    panel.querySelector("#openHoldingsPanelBtn")?.addEventListener("click", () => {
+      ensureSectorModules()
+        .then(() => window.TightCoilSector && window.TightCoilSector.renderHoldingsPanel())
+        .catch((err) => {
+          panel.innerHTML = `<div class="empty-state-box">Couldn't load Holdings module (${esc(err.message)}).</div>`;
+        });
+    });
+  }
+
+  function openSectorFocus(sectorName) {
+    state.sectorFocus = String(sectorName || "").trim();
+    closeChartDrawer(false);
+    goTo("sectors");
   }
 
   function renderSectorStrip() {
@@ -350,7 +551,12 @@
       if (state.tightOnly && !r.is_tight_coil) return false;
       if (state.dryVolOnly && !r.coil_dry_vol) return false;
       if (state.starredOnly && !state.starred.has(String(r.symbol).toUpperCase())) return false;
-      if (state.sectorFilter !== "ALL" && (r.sector || "Other") !== state.sectorFilter) return false;
+      if (state.leadingOnly && !isTop7SectorRow(r)) return false;
+      if (state.sectorFilter !== "ALL") {
+        const info = getSectorInfoForSymbol(r.symbol, r.sector);
+        const rowSec = (info && info.sector) || r.sector || "Other";
+        if (rowSec !== state.sectorFilter) return false;
+      }
       if (q && !String(r.symbol).toUpperCase().includes(q)) return false;
       return true;
     });
@@ -427,11 +633,17 @@
     const counts = s.universe_counts || {};
 
     if (pillsEl) {
+      const secAsof = (state.sectorMeta.sectors && state.sectorMeta.sectors.asof) || (state.sectorMeta.read && state.sectorMeta.read.asof) || "";
+      const secStale = state.sectorMeta.staleDays > 3;
+      const secPill = secAsof
+        ? `<span class="pill ${secStale ? "pill-stale-warn" : "pill-muted"}" title="${secStale ? `Sector data is ${state.sectorMeta.staleDays} weekdays old (>3 trading days)` : "Daily sector rotation dataset date"}">Sector data as of ${esc(secAsof)}${secStale ? " (Stale)" : ""}</span>`
+        : "";
       pillsEl.innerHTML = [
         `<span class="pill ${marketCls}">${esc(marketText)}</span>`,
         `<span class="pill ${fresh.cls}">${esc(fresh.text)}</span>`,
-        `<span class="pill pill-muted">F&amp;O: ${esc(counts["F&O"] ?? 0)} | Young IPO: ${esc(counts.YoungIPO ?? 0)}</span>`,
-      ].join("");
+        `<span class="pill pill-muted">All NSE: ${esc(counts.TotalUnique ?? counts.AllNSE ?? ((counts["F&O"] ?? 0) + (counts.YoungIPO ?? 0)))} | F&amp;O: ${esc(counts["F&O"] ?? 0)} | Young IPO: ${esc(counts.YoungIPO ?? 0)}</span>`,
+        secPill,
+      ].filter(Boolean).join("");
     }
 
     const hm = document.getElementById("heroMarketStatus");
@@ -456,7 +668,8 @@
     const uIpo = document.getElementById("univCountIpo");
     const fnoN = Number(counts["F&O"] ?? 0);
     const ipoN = Number(counts.YoungIPO ?? 0);
-    if (uAll) uAll.textContent = String(counts.ALL ?? (fnoN + ipoN));
+    const totalN = Number(counts.TotalUnique ?? counts.ALL ?? counts.AllNSE ?? (fnoN + ipoN));
+    if (uAll) uAll.textContent = String(totalN);
     if (uFno) uFno.textContent = String(fnoN);
     if (uIpo) uIpo.textContent = String(ipoN);
 
@@ -689,6 +902,12 @@
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
     wireSort(table, tableId);
     wireStarButtons(table);
+    table.querySelectorAll(".sd-sec-chip[data-sector-jump]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openSectorFocus(btn.getAttribute("data-sector-jump"));
+      });
+    });
 
     table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
       const open = () => {
@@ -753,11 +972,16 @@
         const secondMetric = storeKey === "breakouts"
           ? `<div class="m-kv"><span>Chg%</span>${fmtPct(r.pct_change)}</div>`
           : `<div class="m-kv"><span>Dist%</span>${fmtNum(r.dist_to_breakout_pct)}%</div>`;
+        const secInfo = getSectorInfoForSymbol(r.symbol, r.sector);
+        const secTag = secInfo && secInfo.sector
+          ? `<button type="button" class="sd-sec-chip${secInfo.in_top7 ? " sd-sec-top7" : ""}" data-sector-jump="${esc(secInfo.sector)}">${esc(secInfo.sector)}${secInfo.rank ? ` #${secInfo.rank}` : ""}</button>`
+          : "";
         const tags = [
           univBadge(r.universe),
           coilBadge(r),
+          secTag,
           r.readiness_score != null ? `<span class="tag tag-fno">Ready ${esc(r.readiness_score)}/4</span>` : "",
-        ].join(" ");
+        ].filter(Boolean).join(" ");
         const detailsHtml = `
           <div><span>2R Target:</span> ${fmtNum(r.target_2r)}</div>
           <div><span>RSI(14):</span> ${fmtNum(r.rsi14, 1)}</div>
@@ -813,6 +1037,12 @@
         state.activeTableKey = storeKey;
         const tf = card.getAttribute("data-tf") || state.tf;
         selectSymbol(card.getAttribute("data-symbol"), tf, true);
+      });
+    });
+    host.querySelectorAll(".sd-sec-chip[data-sector-jump]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openSectorFocus(btn.getAttribute("data-sector-jump"));
       });
     });
     wireStarButtons(host);
@@ -892,7 +1122,21 @@
       },
       sort: str("symbol"),
     };
-    const sectorCol = { label: "Sector", render: (r) => `<span class="sector-txt">${esc(r.sector || "-")}</span>`, sort: str("sector") };
+    const sectorCol = {
+      label: "Sector",
+      render: (r) => {
+        const info = getSectorInfoForSymbol(r.symbol, r.sector);
+        const secName = (info && info.sector) || r.sector || "";
+        if (!secName || secName === "-") return '<span class="sector-txt">-</span>';
+        const rankTxt = info && info.rank ? ` #${info.rank}` : "";
+        const topCls = info && info.in_top7 ? " sd-sec-top7" : "";
+        return `<button type="button" class="sd-sec-chip${topCls}" data-sector-jump="${esc(secName)}" title="Open Sectors view for ${esc(secName)}${info && info.score ? ` (Score ${info.score})` : ""}">${esc(secName)}${esc(rankTxt)}</button>`;
+      },
+      sort: (r) => {
+        const info = getSectorInfoForSymbol(r.symbol, r.sector);
+        return (info && info.sector) || r.sector || "";
+      },
+    };
     const high52Col = { label: "52W High%", render: (r) => fmt52w(r.pct_from_52w_high), sort: n("pct_from_52w_high") };
     const rsCol = { label: "RS Nifty", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "-"), sort: n("rs_nifty_pct") };
     const rsiCol = { label: "RSI(14)", render: (r) => fmtNum(r.rsi14, 1), sort: n("rsi14") };
@@ -1317,6 +1561,92 @@
     requestAnimationFrame(resizeActiveChart);
   }
 
+  function renderSectorChartFallback(symbol, container, chartTitle, chartSubtitle, errMessage) {
+    const fallbackSym = String(symbol || "").toUpperCase();
+    const secInfo = getSectorInfoForSymbol(fallbackSym);
+    document.getElementById("chartTitle").innerHTML = `${esc(fallbackSym)} ${secInfo ? `<button type="button" class="sd-sec-chip${secInfo.in_top7 ? " sd-sec-top7" : ""}" id="chartSecJumpBtn">${esc(secInfo.sector)}${secInfo.rank ? ` #${secInfo.rank}` : ""}</button>` : ""}`;
+    document.getElementById("chartSecJumpBtn")?.addEventListener("click", () => openSectorFocus(secInfo.sector));
+
+    Promise.all([
+      fetchSectorJson("rs").catch(() => null),
+      fetchSectorJson("setups-daily").catch(() => null),
+      fetchSectorJson("setups-weekly").catch(() => null),
+    ]).then(([rsData, dailyData, weeklyData]) => {
+      if (state.selectedSymbol !== symbol) return;
+      const rsRow = rsData && rsData.stocks && rsData.stocks[fallbackSym];
+      const dailyHit = dailyData && dailyData.by_symbol && dailyData.by_symbol[fallbackSym];
+      const weeklyHit = weeklyData && weeklyData.by_symbol && weeklyData.by_symbol[fallbackSym];
+      const hasAny = Boolean(rsRow || secInfo || dailyHit || weeklyHit);
+      if (!hasAny) {
+        chartSubtitle.textContent = `Chart data unavailable (${errMessage})`;
+        if (container) {
+          container.innerHTML = `<div class="empty-state-box" style="margin:24px;">Chart payload unavailable (${esc(errMessage)})</div>`;
+        }
+        renderMetricsAndChecklist(null, null);
+        return;
+      }
+      const isStarred = state.starred.has(fallbackSym);
+      chartSubtitle.textContent = `Sector Desk overview · ${rsRow ? rsRow.name : "Daily RS Universe"}`;
+      const chgBadge = rsRow && rsRow.chg_pct != null ? fmtPct(rsRow.chg_pct) : "-";
+      const setupTags = [
+        dailyHit ? `<span class="tag tag-confirmed">Daily Setup (${esc(dailyHit.sector)})</span>` : "",
+        weeklyHit ? `<span class="tag tag-forming">Weekly Setup (${esc(weeklyHit.sector)})</span>` : "",
+      ].filter(Boolean).join(" ") || '<span class="muted-dash">No Sector Desk swing setup tag</span>';
+
+      if (container) {
+        container.innerHTML = `
+          <div class="sd-chart-fallback">
+            <div class="sd-fb-head">
+              <div>
+                <div class="eyebrow">SECTOR DESK SYMBOL OVERVIEW</div>
+                <h3 class="sd-fb-title">${esc(fallbackSym)} &mdash; ${esc((rsRow && rsRow.name) || "NSE Equity")}</h3>
+                <p class="hint">Intraday chart bars are generated for F&amp;O &amp; Young IPO scanner symbols (~600); Sector Desk breadth metrics are shown below.</p>
+              </div>
+              <button type="button" class="press btn-sm star-btn${isStarred ? " starred" : ""}" id="fbStarBtn">${isStarred ? "&#9733; Starred" : "&#9734; Star"}</button>
+            </div>
+            <div class="sd-fb-kpis">
+              <div class="bento-cell"><span class="bento-label">Last Close</span><div class="bento-val">${rsRow ? `&#8377;${fmtNum(rsRow.close)}` : "-"}</div></div>
+              <div class="bento-cell"><span class="bento-label">Day Chg%</span><div class="bento-val">${chgBadge}</div></div>
+              <div class="bento-cell"><span class="bento-label">RS Rating</span><div class="bento-val">${rsRow && rsRow.rs != null ? esc(rsRow.rs) : "-"}</div></div>
+              <div class="bento-cell"><span class="bento-label">From 52W High</span><div class="bento-val">${rsRow && rsRow.from_52w_pct != null ? `${fmtNum(rsRow.from_52w_pct, 1)}%` : "-"}</div></div>
+            </div>
+            <div class="sd-fb-tags">
+              <span><strong>Swing Setup Status:</strong> ${setupTags}</span>
+              ${secInfo ? `<span><strong>Sector:</strong> <button type="button" class="sd-sec-chip${secInfo.in_top7 ? " sd-sec-top7" : ""}" id="fbSecBtn">${esc(secInfo.sector)}${secInfo.rank ? ` #${secInfo.rank}` : ""}</button></span>` : ""}
+            </div>
+            <div class="sd-fb-actions">
+              <button type="button" class="press btn-sm" id="fbAddJournalBtn">+ Log Trade in Journal</button>
+              <button type="button" class="press btn-sm" id="fbCalcBtn">Open Position Calculator</button>
+            </div>
+          </div>`;
+        container.querySelector("#fbStarBtn")?.addEventListener("click", () => {
+          toggleStar(fallbackSym);
+          renderSectorChartFallback(symbol, container, chartTitle, chartSubtitle, errMessage);
+        });
+        container.querySelector("#fbSecBtn")?.addEventListener("click", () => openSectorFocus(secInfo.sector));
+        container.querySelector("#fbAddJournalBtn")?.addEventListener("click", () => {
+          closeChartDrawer(false);
+          goTo("journal");
+          setTimeout(() => window.TightCoilSector?.prefillJournal?.({ symbol: fallbackSym, entry: rsRow?.close || "" }), 80);
+        });
+        container.querySelector("#fbCalcBtn")?.addEventListener("click", () => {
+          closeChartDrawer(false);
+          goTo("tools");
+          setTimeout(() => window.TightCoilSector?.prefillCalculator?.({ entry: rsRow?.close || "" }), 80);
+        });
+      }
+      renderMetricsAndChecklist(rsRow ? {
+        close: rsRow.close,
+        sector: (secInfo && secInfo.sector) || rsRow.sector || "-",
+        pct_from_52w_high: rsRow.from_52w_pct,
+        rs_nifty_pct: null,
+        _sd_rs: rsRow.rs,
+        _sd_daily: Boolean(dailyHit),
+        _sd_weekly: Boolean(weeklyHit),
+      } : null, null, true);
+    });
+  }
+
   async function selectSymbol(symbol, preferredTf, userInitiated) {
     state.selectedSymbol = symbol;
     if (preferredTf) state.chartTf = preferredTf;
@@ -1337,12 +1667,13 @@
         payload = await resp.json();
         state.chartDataCache.set(symbol, payload);
       } catch (err) {
-        document.getElementById("chartTitle").textContent = symbol;
-        document.getElementById("chartSubtitle").textContent = `Chart data unavailable (${err.message})`;
-        if (chartBox) {
-          chartBox.innerHTML = `<div class="empty-state-box" style="margin:24px;">Chart payload unavailable (${esc(err.message)})</div>`;
-        }
-        renderMetricsAndChecklist(null, null);
+        renderSectorChartFallback(
+          symbol,
+          chartBox,
+          document.getElementById("chartTitle"),
+          document.getElementById("chartSubtitle"),
+          err.message
+        );
         return;
       }
     }
@@ -1607,7 +1938,50 @@
     renderMetricsAndChecklist(ev, tfData.candles[tfData.candles.length - 1]);
   }
 
-  function renderMetricsAndChecklist(ev, lastBar) {
+  function enlargeChartHeaderWithSector(fallbackSector, secInfo) {
+    const sym = String(state.selectedSymbol || "").toUpperCase();
+    if (!sym) return;
+    const titleEl = document.getElementById("chartTitle");
+    if (titleEl && secInfo && secInfo.sector && !titleEl.querySelector(".sd-sec-chip")) {
+      const rankTxt = secInfo.rank ? ` #${secInfo.rank}` : "";
+      const topCls = secInfo.in_top7 ? " sd-sec-top7" : "";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `sd-sec-chip${topCls}`;
+      btn.textContent = `${secInfo.sector}${rankTxt}`;
+      btn.title = `Open Sectors view for ${secInfo.sector}`;
+      btn.addEventListener("click", () => openSectorFocus(secInfo.sector));
+      titleEl.appendChild(document.createTextNode(" "));
+      titleEl.appendChild(btn);
+    }
+
+    // Lazily enrich Chart Inspector metrics with Sector Desk RS & Swing Setup badges
+    Promise.all([
+      fetchSectorJson("rs").catch(() => null),
+      fetchSectorJson("setups-daily").catch(() => null),
+      fetchSectorJson("setups-weekly").catch(() => null),
+    ]).then(([rsData, dailyData, weeklyData]) => {
+      if (String(state.selectedSymbol || "").toUpperCase() !== sym) return;
+      const metricsEl = document.getElementById("chartMetrics");
+      if (!metricsEl) return;
+      const rsRow = rsData && rsData.stocks && rsData.stocks[sym];
+      const dailyHit = dailyData && dailyData.by_symbol && dailyData.by_symbol[sym];
+      const weeklyHit = weeklyData && weeklyData.by_symbol && weeklyData.by_symbol[sym];
+      metricsEl.querySelectorAll(".sd-extra-metric").forEach((el) => el.remove());
+
+      const extras = [];
+      if (rsRow && rsRow.rs != null) {
+        extras.push(`<div class="metric-box sd-extra-metric">SD RS Rating<strong>${esc(rsRow.rs)}</strong></div>`);
+      }
+      if (dailyHit || weeklyHit) {
+        const txt = [dailyHit ? "Daily" : "", weeklyHit ? "Weekly" : ""].filter(Boolean).join(" + ");
+        extras.push(`<div class="metric-box sd-extra-metric">Swing Setup<strong class="pos">${esc(txt)}</strong></div>`);
+      }
+      if (extras.length) metricsEl.insertAdjacentHTML("beforeend", extras.join(""));
+    });
+  }
+
+  function renderMetricsAndChecklist(ev, lastBar, isFallback) {
     const metricsEl = document.getElementById("chartMetrics");
     const listEl = document.getElementById("ruleChecklist");
     const sumEl = document.getElementById("checklistSummary");
@@ -1620,7 +1994,26 @@
       updatePositionSizeHelper(null);
       return;
     }
+    if (isFallback) {
+      const sym = String(state.selectedSymbol || "").toUpperCase();
+      const boxes = [
+        ["Close", fmtNum(ev.close)],
+        ["SD RS Rating", ev._sd_rs != null ? String(ev._sd_rs) : "-"],
+        ["52W High%", ev.pct_from_52w_high != null ? `${fmtNum(ev.pct_from_52w_high, 1)}%` : "-"],
+        ["Sector", ev.sector || "-"],
+      ];
+      metricsEl.innerHTML = boxes
+        .map(([k, v]) => `<div class="metric-box">${esc(k)}<strong>${esc(v)}</strong></div>`)
+        .join("");
+      if (sumEl) sumEl.textContent = "Sector Desk coverage symbol (daily close & breadth dataset).";
+      listEl.innerHTML = `
+        <div class="rule-item ${ev._sd_daily ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_daily ? "PASS" : "INFO"} &middot; Daily Swing Setup</strong></div><div>${ev._sd_daily ? `${esc(sym)} appears in today's Sector Desk Daily Setups.` : "Not listed in today's Daily Swing Setups."}</div></div>
+        <div class="rule-item ${ev._sd_weekly ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_weekly ? "PASS" : "INFO"} &middot; Weekly Swing Setup</strong></div><div>${ev._sd_weekly ? `${esc(sym)} appears in Sector Desk Weekly Setups.` : "Not listed in Weekly Swing Setups."}</div></div>`;
+      updatePositionSizeHelper(ev);
+      return;
+    }
 
+    const secInfo = getSectorInfoForSymbol(state.selectedSymbol, ev.sector);
     const boxes = [
       ["Close", fmtNum(ev.close)],
       ["Breakout", fmtNum(ev.breakout_level)],
@@ -1634,11 +2027,12 @@
       ["Ready", `${ev.readiness_score ?? 0}/4`],
       ["DryVol", ev.coil_dry_vol ? "Yes" : "No"],
       ["Confluence", ev.confluence || "-"],
-      ["Sector", ev.sector || "-"],
+      ["Sector", secInfo ? `${secInfo.sector}${secInfo.rank ? ` (#${secInfo.rank})` : ""}` : (ev.sector || "-")],
     ];
     metricsEl.innerHTML = boxes
       .map(([k, v]) => `<div class="metric-box">${esc(k)}<strong>${esc(v)}</strong></div>`)
       .join("");
+    enlargeChartHeaderWithSector(ev.sector, secInfo);
 
     const failed = new Set(ev.failed_rules || []);
     const entries = Object.entries(ev.rule_details || {});
@@ -1677,22 +2071,29 @@
     updatePositionSizeHelper(ev);
   }
 
-  // ---- Position Size Helper ----
+  // ---- Position Size Helper (Unified with Tools Calculator) ----
   function loadPosInputs() {
     try {
       const raw = JSON.parse(localStorage.getItem(POS_STORAGE_KEY) || "{}");
       const cap = document.getElementById("posCapital");
       const rsk = document.getElementById("posRiskPct");
-      if (cap && raw.capital) cap.value = raw.capital;
-      if (rsk && raw.riskPct) rsk.value = raw.riskPct;
+      const rm = document.getElementById("posRMult");
+      const brk = document.getElementById("posBrokerage");
+      if (cap && raw.capital != null) cap.value = raw.capital;
+      if (rsk && raw.riskPct != null) rsk.value = raw.riskPct;
+      if (rm && raw.rMult != null) rm.value = raw.rMult;
+      if (brk && raw.brokerage != null) brk.value = raw.brokerage;
     } catch (e) {}
   }
 
   function savePosInputs() {
     try {
-      const cap = document.getElementById("posCapital")?.value || "100000";
-      const rsk = document.getElementById("posRiskPct")?.value || "1.0";
-      localStorage.setItem(POS_STORAGE_KEY, JSON.stringify({ capital: cap, riskPct: rsk }));
+      const prev = JSON.parse(localStorage.getItem(POS_STORAGE_KEY) || "{}");
+      const cap = document.getElementById("posCapital")?.value || prev.capital || "100000";
+      const rsk = document.getElementById("posRiskPct")?.value || prev.riskPct || "1.0";
+      const rm = document.getElementById("posRMult")?.value || prev.rMult || "2.0";
+      const brk = document.getElementById("posBrokerage")?.value ?? prev.brokerage ?? "40";
+      localStorage.setItem(POS_STORAGE_KEY, JSON.stringify({ ...prev, capital: cap, riskPct: rsk, rMult: rm, brokerage: brk }));
     } catch (e) {}
   }
 
@@ -1704,24 +2105,28 @@
       const payload = state.chartDataCache.get(state.selectedSymbol);
       ev = payload?.timeframes?.[state.chartTf]?.eval || null;
     }
-    if (!ev) {
+    if (!ev || (ev.stop == null && !ev.close)) {
       outEl.textContent = "Select a stock to calculate quantity.";
       return;
     }
     const capital = Number(document.getElementById("posCapital")?.value);
     const riskPct = Number(document.getElementById("posRiskPct")?.value);
-    const entry = Number(ev.passed_required ? ev.close : ev.breakout_level);
+    const rMult = Number(document.getElementById("posRMult")?.value) || 2.0;
+    const brokerage = Math.max(0, Number(document.getElementById("posBrokerage")?.value) || 0);
+    const entry = Number(ev.passed_required ? ev.close : (ev.breakout_level || ev.close));
     const stop = Number(ev.stop);
     const perShare = entry - stop;
 
     if (!Number.isFinite(capital) || !Number.isFinite(riskPct) || capital <= 0 || riskPct <= 0 || !Number.isFinite(perShare) || perShare <= 0) {
-      outEl.textContent = "Invalid entry/stop or inputs for sizing.";
+      outEl.textContent = "Invalid entry/stop or inputs for sizing. Open Tools for manual target/stop.";
       return;
     }
     const riskAmt = capital * (riskPct / 100);
-    const qty = Math.floor(riskAmt / perShare);
+    const qty = Math.floor(Math.max(0, riskAmt - brokerage) / perShare);
     const posVal = qty * entry;
-    outEl.innerHTML = `<strong>Qty: ${qty} shares</strong> &middot; Entry ${fmtNum(entry)} / Stop ${fmtNum(stop)}<br/>Position: &#8377;${Math.round(posVal).toLocaleString("en-IN")} &middot; Risk: &#8377;${Math.round(qty * perShare).toLocaleString("en-IN")}`;
+    const target = entry + perShare * rMult;
+    const netProfit = Math.max(0, qty * perShare * rMult - brokerage);
+    outEl.innerHTML = `<strong>Qty: ${qty} shares</strong> &middot; Entry ${fmtNum(entry)} / SL ${fmtNum(stop)} / Target(${rMult}R): ${fmtNum(target)}<br/>Position: &#8377;${Math.round(posVal).toLocaleString("en-IN")} &middot; Net Risk: &#8377;${Math.round(qty * perShare + brokerage).toLocaleString("en-IN")} &middot; Exp Profit: &#8377;${Math.round(netProfit).toLocaleString("en-IN")}`;
   }
 
   // ---- Browser Notifications ----
@@ -1805,23 +2210,89 @@
     if (desk && desk.value !== state.search) desk.value = state.search;
     if (mob && mob.value !== state.search) mob.value = state.search;
     renderTables();
+    if (window.TightCoilSector && typeof window.TightCoilSector.onSearchChange === "function") {
+      try { window.TightCoilSector.onSearchChange(state.search); } catch (e) {}
+    }
   }
 
-  function switchView(viewName, scrollTargetId) {
-    const view = (viewName === "signals" || viewName === "outcomes") ? viewName : "scanner";
+  function closeMobileMoreSheet() {
+    document.getElementById("mobileMoreSheet")?.classList.add("hidden");
+    document.getElementById("mobileMoreBackdrop")?.classList.add("hidden");
+    document.getElementById("mobileMoreBtn")?.setAttribute("aria-expanded", "false");
+  }
+
+  function openMobileMoreSheet() {
+    document.getElementById("mobileMoreBackdrop")?.classList.remove("hidden");
+    document.getElementById("mobileMoreSheet")?.classList.remove("hidden");
+    document.getElementById("mobileMoreBtn")?.setAttribute("aria-expanded", "true");
+  }
+
+  function switchView(viewName, scrollTargetId, opts) {
+    const view = ALL_VIEWS.has(viewName) ? viewName : "scanner";
+    state.activeView = view;
+    state.activeNav = scrollTargetId || view;
+
     document.querySelectorAll("#viewTabs .view-tab").forEach((b) => {
       const active = b.getAttribute("data-view") === view;
       b.classList.toggle("active", active);
       b.setAttribute("aria-selected", active ? "true" : "false");
     });
-    document.getElementById("scannerView").classList.toggle("hidden", view !== "scanner");
-    document.getElementById("signalsView").classList.toggle("hidden", view !== "signals");
-    document.getElementById("outcomesView")?.classList.toggle("hidden", view !== "outcomes");
+
+    const viewIds = {
+      scanner: "scannerView",
+      signals: "signalsView",
+      outcomes: "outcomesView",
+      sectors: "sectorsView",
+      rotation: "rotationView",
+      swing: "swingView",
+      journal: "journalView",
+      tools: "toolsView",
+    };
+    Object.entries(viewIds).forEach(([k, id]) => {
+      document.getElementById(id)?.classList.toggle("hidden", k !== view);
+    });
 
     const crumbSection = document.getElementById("breadcrumbSection");
     if (crumbSection) {
-      const labelMap = { scanner: "Scanner", signals: "Signals Log", outcomes: "Track Record", watchlist: "Watchlist", nearmisses: "Near Misses" };
+      const labelMap = {
+        scanner: "Scanner",
+        signals: "Signals Log",
+        outcomes: "Track Record",
+        watchlist: "Watchlist",
+        nearmisses: "Near Misses",
+        sectors: "Sectors",
+        rotation: "Rotation (RRG)",
+        swing: "Swing Setups",
+        journal: "Trade Journal",
+        tools: "Tools & Finder",
+      };
       crumbSection.textContent = labelMap[scrollTargetId || view] || "Scanner";
+    }
+
+    if (SECTOR_VIEWS.has(view)) {
+      const targetEl = document.getElementById(viewIds[view]);
+      if (targetEl && !targetEl.getAttribute("data-sd-mounted")) {
+        targetEl.innerHTML = '<div class="sec-block"><div class="empty-state-box">Loading module...</div></div>';
+      }
+      ensureSectorModules()
+        .then(() => {
+          if (window.TightCoilSector && typeof window.TightCoilSector.renderView === "function") {
+            window.TightCoilSector.renderView(view, {
+              sectorFocus: state.sectorFocus,
+              ...(opts || {}),
+            });
+          }
+        })
+        .catch((err) => {
+          if (targetEl) {
+            targetEl.innerHTML = `<div class="sec-block"><div class="empty-state-box"><strong>Couldn't load ${esc(view)} module (${esc(err.message)})</strong><div style="margin-top:8px;"><button type="button" class="press btn-sm" id="retrySecModBtn">Retry</button></div></div></div>`;
+            targetEl.querySelector("#retrySecModBtn")?.addEventListener("click", () => switchView(view, scrollTargetId, opts));
+          }
+        });
+    }
+
+    if (scrollTargetId === "watchlist") {
+      maybeHydrateHoldings();
     }
 
     if (scrollTargetId) {
@@ -1831,20 +2302,37 @@
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
       }
+    } else if (view !== "scanner") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+
+    if (state.urlReady && !(opts && opts.fromPopstate)) {
+      syncUrlState(Boolean(opts && opts.pushHistory));
     }
   }
 
   function setNavActive(nav) {
-    document.querySelectorAll("#sidebarNav .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((n) => {
-      n.classList.toggle("active", n.getAttribute("data-nav") === nav);
+    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #mobileBottomNav .mnav-item[data-nav], #mobileMoreSheet [data-more-nav]").forEach((n) => {
+      const target = n.getAttribute("data-nav") || n.getAttribute("data-more-nav");
+      const isAct = target === nav;
+      n.classList.toggle("active", isAct);
+      if (isAct) n.setAttribute("aria-current", "page");
+      else n.removeAttribute("aria-current");
     });
+    const moreBtn = document.getElementById("mobileMoreBtn");
+    if (moreBtn) {
+      moreBtn.classList.toggle("active", MORE_SHEET_NAVS.has(nav));
+    }
   }
 
-  function goTo(nav) {
+  function goTo(nav, opts) {
+    closeMobileMoreSheet();
     setNavActive(nav);
-    if (nav === "signals") switchView("signals", "signals");
-    else if (nav === "outcomes") switchView("outcomes");
-    else switchView("scanner", nav === "scanner" ? null : nav);
+    const navOpts = { pushHistory: true, ...(opts || {}) };
+    if (nav === "signals") switchView("signals", "signals", navOpts);
+    else if (nav === "outcomes") switchView("outcomes", null, navOpts);
+    else if (SECTOR_VIEWS.has(nav)) switchView(nav, null, navOpts);
+    else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }
 
   function enhanceTabs() {
@@ -1904,12 +2392,21 @@
     document.getElementById("nextChartBtn")?.addEventListener("click", () => stepSymbolSelection(1));
 
     document.getElementById("mobSearchJump")?.addEventListener("click", () => {
+      closeMobileMoreSheet();
       const mob = document.getElementById("mobileSearchInput");
       if (mob) {
         mob.scrollIntoView({ behavior: "smooth", block: "center" });
         mob.focus();
       }
     });
+
+    document.getElementById("mobileMoreBtn")?.addEventListener("click", () => {
+      const sheet = document.getElementById("mobileMoreSheet");
+      if (sheet && sheet.classList.contains("hidden")) openMobileMoreSheet();
+      else closeMobileMoreSheet();
+    });
+    document.getElementById("mobileMoreBackdrop")?.addEventListener("click", closeMobileMoreSheet);
+    document.getElementById("mobileMoreCloseBtn")?.addEventListener("click", closeMobileMoreSheet);
 
     document.getElementById("heroCoverageBtn")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1964,6 +2461,10 @@
       state.starredOnly = e.target.checked;
       renderTables();
     });
+    document.getElementById("leadingSectorsToggle")?.addEventListener("change", (e) => {
+      state.leadingOnly = e.target.checked;
+      renderTables();
+    });
     document.getElementById("bestSetupsBtn")?.addEventListener("click", (e) => {
       state.bestSetups = !state.bestSetups;
       const btn = e.currentTarget;
@@ -1983,12 +2484,16 @@
       btn.addEventListener("click", () => {
         const v = btn.getAttribute("data-view");
         setNavActive(v);
-        switchView(v);
+        switchView(v, null, { pushHistory: true });
       });
     });
 
-    document.querySelectorAll("#sidebarNav .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
+    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
       btn.addEventListener("click", () => goTo(btn.getAttribute("data-nav")));
+    });
+
+    document.querySelectorAll("#mobileMoreSheet [data-more-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => goTo(btn.getAttribute("data-more-nav")));
     });
 
     document.querySelectorAll("[data-export]").forEach((btn) => {
@@ -2020,11 +2525,32 @@
       });
     });
 
-    ["posCapital", "posRiskPct"].forEach((id) => {
+    ["posCapital", "posRiskPct", "posRMult", "posBrokerage"].forEach((id) => {
       document.getElementById(id)?.addEventListener("input", () => {
         savePosInputs();
         updatePositionSizeHelper();
+        if (window.TightCoilSector && typeof window.TightCoilSector.syncCalculatorFromDrawer === "function") {
+          try { window.TightCoilSector.syncCalculatorFromDrawer(); } catch (e) {}
+        }
       });
+    });
+
+    document.getElementById("openFullCalcBtn")?.addEventListener("click", () => {
+      let entryVal = "";
+      let stopVal = "";
+      if (state.selectedSymbol) {
+        const payload = state.chartDataCache.get(state.selectedSymbol);
+        const ev = payload?.timeframes?.[state.chartTf]?.eval;
+        if (ev) {
+          entryVal = ev.passed_required ? ev.close : (ev.breakout_level || ev.close);
+          stopVal = ev.stop || "";
+        }
+      }
+      closeChartDrawer(false);
+      goTo("tools");
+      ensureSectorModules().then(() => {
+        window.TightCoilSector?.prefillCalculator?.({ entry: entryVal, stop: stopVal });
+      }).catch(() => {});
     });
 
     document.getElementById("shotBtn").addEventListener("click", () => {
@@ -2079,7 +2605,9 @@
         }
       }
       if (e.key === "Escape") {
-        if (!document.getElementById("rulesDrawer")?.classList.contains("hidden")) {
+        if (!document.getElementById("mobileMoreSheet")?.classList.contains("hidden")) {
+          closeMobileMoreSheet();
+        } else if (!document.getElementById("rulesDrawer")?.classList.contains("hidden")) {
           closeDrawer();
         } else if (!document.getElementById("skippedPopover")?.classList.contains("hidden")) {
           document.getElementById("skippedPopover")?.classList.add("hidden");
@@ -2094,8 +2622,18 @@
       }
     });
 
-    // Back button & horizontal swipe-right gesture closes chart drawer
-    window.addEventListener("popstate", () => closeChartDrawer(true));
+    // Back/forward button & horizontal swipe-right gesture closes chart drawer or restores view
+    window.addEventListener("popstate", () => {
+      const insp = document.getElementById("chartInspectorSection");
+      if (insp && insp.classList.contains("inspector-drawer-open") && !(history.state && history.state.chartDrawer)) {
+        closeChartDrawer(true);
+        return;
+      }
+      const p = new URLSearchParams(window.location.search);
+      const v = p.get("view") || "scanner";
+      setNavActive(v);
+      switchView(ALL_VIEWS.has(v) ? v : "scanner", (v === "watchlist" || v === "nearmisses") ? v : null, { fromPopstate: true });
+    });
     let touchStartX = null;
     const inspSec = document.getElementById("chartInspectorSection");
     if (inspSec) {
@@ -2111,22 +2649,29 @@
     }
   }
 
-  function syncUrlState() {
+  function syncUrlState(push) {
     if (!state.urlReady) return;
     try {
       const p = new URLSearchParams();
+      if (state.activeView && state.activeView !== "scanner") p.set("view", state.activeView);
+      else if (state.activeNav === "watchlist" || state.activeNav === "nearmisses") p.set("view", state.activeNav);
       if (state.tf && state.tf !== "1d") p.set("tf", state.tf);
       if (state.univ && state.univ !== "ALL") p.set("univ", state.univ);
       if (state.sectorFilter && state.sectorFilter !== "ALL") p.set("sec", state.sectorFilter);
       if (state.tightOnly) p.set("tight", "1");
       if (state.dryVolOnly) p.set("dry", "1");
       if (state.starredOnly) p.set("star", "1");
+      if (state.leadingOnly) p.set("lead", "1");
       if (state.bestSetups) p.set("best", "1");
       if (state.selectedSymbol) p.set("sym", state.selectedSymbol);
       if (state.chartTf && state.chartTf !== state.tf) p.set("ctf", state.chartTf);
       const q = p.toString();
       const target = q ? `${window.location.pathname}?${q}` : window.location.pathname;
-      window.history.replaceState(window.history.state, "", target);
+      if (push && window.location.search !== (q ? `?${q}` : "")) {
+        window.history.pushState({ view: state.activeView, nav: state.activeNav }, "", target);
+      } else {
+        window.history.replaceState(window.history.state, "", target);
+      }
     } catch (e) {}
   }
 
@@ -2164,6 +2709,11 @@
         const el = document.getElementById("starredOnlyToggle");
         if (el) el.checked = true;
       }
+      if (p.get("lead") === "1") {
+        state.leadingOnly = true;
+        const el = document.getElementById("leadingSectorsToggle");
+        if (el) el.checked = true;
+      }
       if (p.get("best") === "1") {
         state.bestSetups = true;
         const el = document.getElementById("bestSetupsBtn");
@@ -2175,9 +2725,13 @@
       const sym = p.get("sym");
       if (sym) state.selectedSymbol = sym.trim().toUpperCase();
       const view = p.get("view");
-      if (view === "signals" || view === "outcomes") {
+      if (view && (ALL_VIEWS.has(view) || view === "watchlist" || view === "nearmisses")) {
         setNavActive(view);
-        switchView(view);
+        if (view === "watchlist" || view === "nearmisses") {
+          switchView("scanner", view);
+        } else {
+          switchView(view);
+        }
       }
     } catch (e) {}
     state.urlReady = true;
@@ -2509,6 +3063,50 @@
     } catch (e) {}
   }
 
+  window.TightCoilApp = {
+    esc,
+    fmtNum,
+    fmtPct,
+    announce,
+    getTheme: () => state.theme,
+    getSearch: () => state.search,
+    setSearchQuery,
+    getSummary: () => state.summary,
+    getSectorMeta: () => state.sectorMeta,
+    fetchSectorJson,
+    getSectorInfoForSymbol,
+    isTop7SectorRow,
+    selectSymbol: (sym, tf) => selectSymbol(sym, tf || state.tf, true),
+    openSectorFocus,
+    goTo,
+    isStarred: (sym) => state.starred.has(String(sym || "").toUpperCase()),
+    getStarredList: () => Array.from(state.starred),
+    toggleStar,
+    getPosConfig: () => {
+      try {
+        return JSON.parse(localStorage.getItem(POS_STORAGE_KEY) || "{}");
+      } catch (e) {
+        return {};
+      }
+    },
+    setPosConfig: (cfg) => {
+      try {
+        const prev = JSON.parse(localStorage.getItem(POS_STORAGE_KEY) || "{}");
+        const merged = { ...prev, ...(cfg || {}) };
+        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(merged));
+        const cap = document.getElementById("posCapital");
+        const rsk = document.getElementById("posRiskPct");
+        const rm = document.getElementById("posRMult");
+        const brk = document.getElementById("posBrokerage");
+        if (cap && merged.capital != null) cap.value = merged.capital;
+        if (rsk && merged.riskPct != null) rsk.value = merged.riskPct;
+        if (rm && merged.rMult != null) rm.value = merged.rMult;
+        if (brk && merged.brokerage != null) brk.value = merged.brokerage;
+        updatePositionSizeHelper();
+      } catch (e) {}
+    },
+  };
+
   async function init() {
     loadPosInputs();
     loadStarred();
@@ -2525,6 +3123,7 @@
     trackPromoEvent("visit");
     loadPromotions();
     await loadSummary(false);
+    loadSectorMetaLight();
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
   }
 

@@ -1,0 +1,586 @@
+{
+  "asof": "2026-12-10",
+  "count": 63,
+  "items": [
+    {
+      "sym": "GVT&D",
+      "sector": "Industrial machinery",
+      "in_top7": true
+    },
+    {
+      "sym": "UNIMECH",
+      "sector": "Defence & aerospace",
+      "in_top7": true
+    },
+    {
+      "sym": "RAIN",
+      "sector": "Specialty chemicals",
+      "in_top7": true
+    },
+    {
+      "sym": "NEULANDLAB",
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    {
+      "sym": "GLAND",
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    {
+      "sym": "ALIVUS",
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    {
+      "sym": "GRANULES",
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    {
+      "sym": "SYMBIOTEC",
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    {
+      "sym": "APLLTD",
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    {
+      "sym": "KPL",
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    {
+      "sym": "DLF",
+      "sector": "Realty",
+      "in_top7": false
+    },
+    {
+      "sym": "FINCABLES",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "APOLLO",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "RAYMONDREL",
+      "sector": "Real Estate - Development",
+      "in_top7": false
+    },
+    {
+      "sym": "CLEANMAX",
+      "sector": "Power",
+      "in_top7": false
+    },
+    {
+      "sym": "PERMAGN",
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    {
+      "sym": "SHREEJISPG",
+      "sector": "Services",
+      "in_top7": false
+    },
+    {
+      "sym": "TFCILTD",
+      "sector": "Credit Services",
+      "in_top7": false
+    },
+    {
+      "sym": "PVRINOX",
+      "sector": "Media Entertainment & Publication",
+      "in_top7": false
+    },
+    {
+      "sym": "RANEHOLDIN",
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    {
+      "sym": "CGPOWER",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "OFSS",
+      "sector": "Information Technology",
+      "in_top7": false
+    },
+    {
+      "sym": "INDHOTEL",
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    {
+      "sym": "BHEL",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "BLUESTONE",
+      "sector": "Consumer Durables",
+      "in_top7": false
+    },
+    {
+      "sym": "RADICO",
+      "sector": "Fast Moving Consumer Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "LUMAXTECH",
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    {
+      "sym": "BELRISE",
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    {
+      "sym": "TIMEX",
+      "sector": "Consumer Durables",
+      "in_top7": false
+    },
+    {
+      "sym": "WABAG",
+      "sector": "Utilities",
+      "in_top7": false
+    },
+    {
+      "sym": "MBAPL",
+      "sector": "Chemicals",
+      "in_top7": false
+    },
+    {
+      "sym": "SHADOWFAX",
+      "sector": "Services",
+      "in_top7": false
+    },
+    {
+      "sym": "TBOTEK",
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    {
+      "sym": "PRESTIGE",
+      "sector": "Realty",
+      "in_top7": false
+    },
+    {
+      "sym": "WELCORP",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "EMIL",
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    {
+      "sym": "MOLBIO",
+      "sector": "Medical Devices",
+      "in_top7": false
+    },
+    {
+      "sym": "ANANDRATHI",
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    {
+      "sym": "MINDACORP",
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    {
+      "sym": "POWERINDIA",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "CARTRADE",
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    {
+      "sym": "PNB",
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    {
+      "sym": "SHYAMMETL",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "WELENT",
+      "sector": "Construction",
+      "in_top7": false
+    },
+    {
+      "sym": "AMAGI",
+      "sector": "Information Technology",
+      "in_top7": false
+    },
+    {
+      "sym": "BLUEJET",
+      "sector": "Healthcare",
+      "in_top7": false
+    },
+    {
+      "sym": "TEXRAIL",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "SKIPPER",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "GOODLUCK",
+      "sector": "Steel",
+      "in_top7": false
+    },
+    {
+      "sym": "GRAPHITE",
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "KRISHANA",
+      "sector": "Agricultural Inputs",
+      "in_top7": false
+    },
+    {
+      "sym": "ALICON",
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    {
+      "sym": "ENGINERSIN",
+      "sector": "Construction",
+      "in_top7": false
+    },
+    {
+      "sym": "BSE",
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    {
+      "sym": "RPSGVENT",
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    {
+      "sym": "KISSHT",
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    {
+      "sym": "JTLIND",
+      "sector": "Steel",
+      "in_top7": false
+    },
+    {
+      "sym": "ASAHIINDIA",
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    {
+      "sym": "WHEELS",
+      "sector": "Auto Parts",
+      "in_top7": false
+    },
+    {
+      "sym": "OPTIEMUS",
+      "sector": "Electronics & Computer Distribution",
+      "in_top7": false
+    },
+    {
+      "sym": "KDDL",
+      "sector": "Luxury Goods",
+      "in_top7": false
+    },
+    {
+      "sym": "PARKHOSPS",
+      "sector": "Healthcare",
+      "in_top7": false
+    },
+    {
+      "sym": "PNBHOUSING",
+      "sector": "Financial Services",
+      "in_top7": false
+    }
+  ],
+  "weekly_only_sectors": [
+    "Financial",
+    "Banks",
+    "Pharma",
+    "Textile",
+    "Infra"
+  ],
+  "top7_weekly_only": [
+    "Textiles",
+    "Pharma"
+  ],
+  "by_symbol": {
+    "GVT&D": {
+      "sector": "Industrial machinery",
+      "in_top7": true
+    },
+    "UNIMECH": {
+      "sector": "Defence & aerospace",
+      "in_top7": true
+    },
+    "RAIN": {
+      "sector": "Specialty chemicals",
+      "in_top7": true
+    },
+    "NEULANDLAB": {
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    "GLAND": {
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    "ALIVUS": {
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    "GRANULES": {
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    "SYMBIOTEC": {
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    "APLLTD": {
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    "KPL": {
+      "sector": "Pharma",
+      "in_top7": true
+    },
+    "DLF": {
+      "sector": "Realty",
+      "in_top7": false
+    },
+    "FINCABLES": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "APOLLO": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "RAYMONDREL": {
+      "sector": "Real Estate - Development",
+      "in_top7": false
+    },
+    "CLEANMAX": {
+      "sector": "Power",
+      "in_top7": false
+    },
+    "PERMAGN": {
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    "SHREEJISPG": {
+      "sector": "Services",
+      "in_top7": false
+    },
+    "TFCILTD": {
+      "sector": "Credit Services",
+      "in_top7": false
+    },
+    "PVRINOX": {
+      "sector": "Media Entertainment & Publication",
+      "in_top7": false
+    },
+    "RANEHOLDIN": {
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    "CGPOWER": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "OFSS": {
+      "sector": "Information Technology",
+      "in_top7": false
+    },
+    "INDHOTEL": {
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    "BHEL": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "BLUESTONE": {
+      "sector": "Consumer Durables",
+      "in_top7": false
+    },
+    "RADICO": {
+      "sector": "Fast Moving Consumer Goods",
+      "in_top7": false
+    },
+    "LUMAXTECH": {
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    "BELRISE": {
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    "TIMEX": {
+      "sector": "Consumer Durables",
+      "in_top7": false
+    },
+    "WABAG": {
+      "sector": "Utilities",
+      "in_top7": false
+    },
+    "MBAPL": {
+      "sector": "Chemicals",
+      "in_top7": false
+    },
+    "SHADOWFAX": {
+      "sector": "Services",
+      "in_top7": false
+    },
+    "TBOTEK": {
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    "PRESTIGE": {
+      "sector": "Realty",
+      "in_top7": false
+    },
+    "WELCORP": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "EMIL": {
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    "MOLBIO": {
+      "sector": "Medical Devices",
+      "in_top7": false
+    },
+    "ANANDRATHI": {
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    "MINDACORP": {
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    "POWERINDIA": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "CARTRADE": {
+      "sector": "Consumer Services",
+      "in_top7": false
+    },
+    "PNB": {
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    "SHYAMMETL": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "WELENT": {
+      "sector": "Construction",
+      "in_top7": false
+    },
+    "AMAGI": {
+      "sector": "Information Technology",
+      "in_top7": false
+    },
+    "BLUEJET": {
+      "sector": "Healthcare",
+      "in_top7": false
+    },
+    "TEXRAIL": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "SKIPPER": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "GOODLUCK": {
+      "sector": "Steel",
+      "in_top7": false
+    },
+    "GRAPHITE": {
+      "sector": "Capital Goods",
+      "in_top7": false
+    },
+    "KRISHANA": {
+      "sector": "Agricultural Inputs",
+      "in_top7": false
+    },
+    "ALICON": {
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    "ENGINERSIN": {
+      "sector": "Construction",
+      "in_top7": false
+    },
+    "BSE": {
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    "RPSGVENT": {
+      "sector": "\u2013",
+      "in_top7": false
+    },
+    "KISSHT": {
+      "sector": "Financial Services",
+      "in_top7": false
+    },
+    "JTLIND": {
+      "sector": "Steel",
+      "in_top7": false
+    },
+    "ASAHIINDIA": {
+      "sector": "Automobile And Auto Components",
+      "in_top7": false
+    },
+    "WHEELS": {
+      "sector": "Auto Parts",
+      "in_top7": false
+    },
+    "OPTIEMUS": {
+      "sector": "Electronics & Computer Distribution",
+      "in_top7": false
+    },
+    "KDDL": {
+      "sector": "Luxury Goods",
+      "in_top7": false
+    },
+    "PARKHOSPS": {
+      "sector": "Healthcare",
+      "in_top7": false
+    },
+    "PNBHOUSING": {
+      "sector": "Financial Services",
+      "in_top7": false
+    }
+  }
+}

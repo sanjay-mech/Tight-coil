@@ -7,6 +7,8 @@ on:
     - cron: "45 3 * * 1-5"
     - cron: "*/15 4-9 * * 1-5"
     - cron: "0,15,30 10 * * 1-5"
+    # Evening EOD Sector Desk & NSE Bhavcopy/52W/Announcements update (Mon-Fri 19:15 IST = 13:45 UTC)
+    - cron: "45 13 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -14,11 +16,12 @@ permissions:
 
 concurrency:
   group: update-tight-coil-site
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   scan-and-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,19 +36,34 @@ jobs:
       - name: Install CI dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements-ci.txt
 
-      - name: Restore & save OHLCV parquet cache
-        uses: actions/cache@v4
+      - name: Restore OHLCV parquet cache
+        if: github.event.schedule != '45 13 * * 1-5'
+        uses: actions/cache/restore@v4
         with:
           path: cache
-          key: tightcoil-ohlcv-v1-${{ github.run_id }}
+          key: tightcoil-ohlcv-v2-${{ github.run_id }}
           restore-keys: |
+            tightcoil-ohlcv-v2-
             tightcoil-ohlcv-v1-
 
       - name: Run Tight-Coil static site exporter
+        id: run_export
+        if: github.event.schedule != '45 13 * * 1-5'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python export_site.py --output-dir docs/data
+        run: python export_site.py --output-dir docs/data --include-all-nse
+
+      - name: Save OHLCV parquet cache (keeps incremental bars across runs)
+        if: always() && github.event.schedule != '45 13 * * 1-5'
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: tightcoil-ohlcv-v2-${{ github.run_id }}
+
+      - name: Run Evening EOD Sector Data Exporter (> 19:00 IST)
+        if: github.event.schedule == '45 13 * * 1-5' || github.event_name == 'workflow_dispatch'
+        run: python export_site.py --sector-only --output-dir docs/data
 
       - name: Commit updated site data
         run: |

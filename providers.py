@@ -582,7 +582,7 @@ def fetch_nse_all_equity_symbols(
     output_path: Optional[Path] = None,
     timeout: int = 25,
 ) -> List[str]:
-    """Fetch all active NSE EQ-series listed equity symbols from NSE EQUITY_L.csv."""
+    """Fetch all active NSE mainboard equity symbols (EQ + BE series) from NSE EQUITY_L.csv."""
     rows = _fetch_nse_equity_rows(timeout=timeout)
     symbols: List[str] = []
     for row in rows[1:]:
@@ -590,15 +590,15 @@ def fetch_nse_all_equity_symbols(
             continue
         sym = row[0].strip().upper()
         series = row[2].strip().upper()
-        if sym and series == "EQ":
+        if sym and series in {"EQ", "BE"}:
             symbols.append(sym)
     unique_syms = sorted(set(symbols))
     if not unique_syms:
-        raise RuntimeError("Parsed zero EQ symbols from NSE EQUITY_L.csv")
+        raise RuntimeError("Parsed zero EQ/BE symbols from NSE EQUITY_L.csv")
     if output_path is not None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         header = (
-            f"# All NSE EQ equity symbols refreshed from {NSE_EQUITY_CSV_URL} "
+            f"# All NSE EQ/BE equity symbols refreshed from {NSE_EQUITY_CSV_URL} "
             f"at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
         )
         output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
@@ -717,6 +717,7 @@ class CandleDiskCache:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._meta_lock = threading.Lock()
         self._history_starts_path = self.cache_dir / "history_starts.json"
+        self._empty_cooldowns_path = self.cache_dir / "empty_cooldowns.json"
 
     def _history_key(self, symbol: str, timeframe: str) -> str:
         return f"{symbol.strip().upper()}:{timeframe}"
@@ -752,6 +753,42 @@ class CandleDiskCache:
             tmp = self._history_starts_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
             tmp.replace(self._history_starts_path)
+
+    def _read_empty_cooldowns(self) -> Dict[str, str]:
+        if not self._empty_cooldowns_path.exists():
+            return {}
+        try:
+            data = json.loads(self._empty_cooldowns_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def is_empty_cooled_down(self, symbol: str, timeframe: str, now: dt.datetime, hours: int = 12) -> bool:
+        """Return True if a ticker previously returned no data within the cooldown window."""
+        with self._meta_lock:
+            raw = self._read_empty_cooldowns().get(self._history_key(symbol, timeframe))
+        if not raw:
+            return False
+        try:
+            ts = dt.datetime.fromisoformat(raw)
+            ts = ts.astimezone(IST) if ts.tzinfo is not None else ts.replace(tzinfo=IST)
+            return (now - ts).total_seconds() < hours * 3600
+        except Exception:
+            return False
+
+    def mark_empty_checked(self, pairs: Iterable[Tuple[str, str]], now: dt.datetime) -> None:
+        """Persist cooldown timestamps for bulk-scan tickers that returned no bars."""
+        pair_list = list(pairs)
+        if not pair_list:
+            return
+        iso = now.isoformat()
+        with self._meta_lock:
+            data = self._read_empty_cooldowns()
+            for sym, tf in pair_list:
+                data[self._history_key(sym, tf)] = iso
+            tmp = self._empty_cooldowns_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+            tmp.replace(self._empty_cooldowns_path)
 
     def _path_for(self, symbol: str, timeframe: str) -> Path:
         safe = symbol.replace("/", "_").replace(":", "_")
@@ -1697,6 +1734,9 @@ class YFinanceProvider(MarketDataProvider):
         need_backfill = cached is None or cached.empty
         need_recent = False
 
+        if need_backfill and not refresh_cache and self.cache.is_empty_cooled_down(symbol, timeframe, now):
+            return cached, False, False, effective_days
+
         if not need_backfill:
             first_ts = cached.index[0].to_pydatetime()
             last_ts = cached.index[-1].to_pydatetime()
@@ -1706,17 +1746,19 @@ class YFinanceProvider(MarketDataProvider):
             elif first_ts > expected_start:
                 need_backfill = True
             if not need_backfill:
-                latest_session = end_dt.date()
-                while latest_session.weekday() >= 5:
-                    latest_session -= dt.timedelta(days=1)
-                session_close = dt.datetime.combine(latest_session, dt.time(15, 32), tzinfo=IST)
-                if timeframe == "1w":
-                    week_anchor = latest_session - dt.timedelta(days=latest_session.weekday())
-                    bar_stale = last_ts.date() < week_anchor
-                else:
-                    bar_stale = last_ts.date() < latest_session
-                if end_dt >= session_close:
-                    if cache_mtime is None or cache_mtime < session_close or bar_stale:
+                market_open_now = (
+                    end_dt.weekday() < 5
+                    and dt.time(9, 15) <= end_dt.time() < dt.time(15, 32)
+                )
+                if not market_open_now:
+                    last_close = last_session_close(end_dt)
+                    close_ref = dt.datetime.combine(last_close.date(), dt.time(15, 32), tzinfo=IST)
+                    if timeframe == "1w":
+                        week_anchor = last_close.date() - dt.timedelta(days=last_close.date().weekday())
+                        bar_stale = last_ts.date() < week_anchor
+                    else:
+                        bar_stale = last_ts.date() < last_close.date()
+                    if cache_mtime is None or cache_mtime < close_ref or bar_stale:
                         need_recent = True
                 else:
                     if cache_mtime is None or (now - cache_mtime).total_seconds() >= 60:
@@ -1778,6 +1820,7 @@ class YFinanceProvider(MarketDataProvider):
             if not hasattr(self, "_batch_missed"):
                 self._batch_missed: set[Tuple[str, str]] = set()
             mark_bulk_misses = len(symbols) > 25
+            newly_missed_pairs: List[Tuple[str, str]] = []
             for fetch_days, items in groups.items():
                 period = f"{fetch_days}d"
                 for i in range(0, len(items), self.batch_size):
@@ -1802,16 +1845,19 @@ class YFinanceProvider(MarketDataProvider):
                         if sub is None or sub.empty:
                             if mark_bulk_misses:
                                 self._batch_missed.add((sym, tf))
+                                newly_missed_pairs.append((sym, tf))
                             continue
                         try:
                             norm = normalize_ohlcv_df(sub, tf)
                         except ValueError:
                             if mark_bulk_misses:
                                 self._batch_missed.add((sym, tf))
+                                newly_missed_pairs.append((sym, tf))
                             continue
                         if norm.empty:
                             if mark_bulk_misses:
                                 self._batch_missed.add((sym, tf))
+                                newly_missed_pairs.append((sym, tf))
                             continue
                         self._batch_missed.discard((sym, tf))
                         merged = merge_candles(cached_df, norm, tf)
@@ -1822,6 +1868,8 @@ class YFinanceProvider(MarketDataProvider):
                                 self.cache.set_history_start(sym, tf, earliest)
                         self.cache.save(sym, tf, merged, mtime=now)
                         self._prefetched_in_scan.add((sym, tf))
+            if newly_missed_pairs:
+                self.cache.mark_empty_checked(newly_missed_pairs, now)
 
     def fetch_ohlcv(
         self,

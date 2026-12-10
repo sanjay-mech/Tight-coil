@@ -88,3 +88,10 @@ Each code-review fix is mapped to the modified files/functions and covering unit
     - Changed: `SecretRedactionFilter`, `register_secret`, `install_secret_redaction_filter` in `providers.py`; `setup_logging` in `screener.py`; `requirements.txt`.
     - Fix: Attached redaction filter to root, screener, provider, HTTP, and SmartAPI loggers to mask API keys, JWTs (`Bearer ...`), TOTP secrets/codes, PINs, feed tokens, and Telegram bot tokens; pinned all dependencies in `requirements.txt`.
     - Test: `test_secret_redaction_filter_masks_credentials_and_tokens`
+
+## Native Sector Desk Integration (`docs/`, `tools/`, `sector_export.py`)
+
+16. **Unified Sectors, RRG Rotation, Swing Setups, Journal, Holdings & Tools**
+    - Changed: `docs/index.html`, `docs/app.js`, `docs/style.css`, added `docs/sector.js`, `docs/sector-rrg.js`, `tools/convert_sector_reference.py`, `docs/data/sector/*`, `sector_export.py`, `export_site.py`, `.github/workflows/update-site.yml`.
+    - Fix: Integrated Sector Desk inside Tight-Coil's single-page shell (sidebar nav, 5-slot mobile bottom bar + "More" sheet, unified theme & global search, shared starred watchlist & Chart Inspector drawer with RS/Setup cross-links and native RS/52W fallback panel for stocks outside the 600-symbol chart cache, no external broker links). Added `--include-sector` / `--sector-only` in `export_site.py` + Mon–Fri `19:15 IST` (`13:45 UTC`) cron step.
+    - Tests: `test_sector_export_parsers_and_lookup`, `test_sector_reference_schemas_and_join`
