@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261209f" />
+  <link rel="stylesheet" href="style.css?v=20261210c" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -203,6 +203,7 @@
         </div>
 
         <div class="page-wrap">
+          <div id="promoBannerSlot" class="promo-banner-slot hidden"></div>
           <div id="loadErrorBanner" class="error-card hidden" role="alert"></div>
 
           <!-- Hero Grid (Jellykit 1.15fr / 1fr Bento split) -->
@@ -587,6 +588,8 @@
             </div>
           </section>
 
+          <section id="sponsorStripSlot" class="sponsor-strip-slot hidden" aria-label="Featured sponsors"></section>
+
           <footer class="site-footer">
             <p class="footer-brand">Tight-Coil.</p>
             <p class="footer-note">Auto-updated via GitHub Actions during NSE hours (Mon&ndash;Fri IST) &middot; <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="footer-link">Telegram: @tradematricx</a> &middot; Educational screener only, not financial advice.</p>
@@ -643,6 +646,7 @@
     <div id="drawerBody" class="drawer-body"></div>
   </aside>
 
-  <script src="app.js?v=20261209f"></script>
+  <script src="config.js?v=20261210b"></script>
+  <script src="app.js?v=20261210b"></script>
 </body>
 </html>

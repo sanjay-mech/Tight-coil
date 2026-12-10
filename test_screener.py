@@ -1659,8 +1659,11 @@ def test_phase8_rsi_targets_nifty_rs_outcomes_and_daily_wrap(
         encoding="utf-8",
     )
     alerts: List[str] = []
+    import screener as scr_mod
+    fake_now = dt.datetime(2026, 12, 9, 15, 45, tzinfo=IST)
     monkeypatch.setattr(export_site, "send_telegram_alert", lambda txt: alerts.append(txt) or True)
-    monkeypatch.setattr(export_site, "now_ist", lambda: dt.datetime(2026, 12, 9, 15, 45, tzinfo=IST))
+    monkeypatch.setattr(export_site, "now_ist", lambda: fake_now)
+    monkeypatch.setattr(scr_mod, "now_ist", lambda: fake_now)
 
     summary = export_site.run_export(
         output_dir=out_dir,
@@ -1940,7 +1943,10 @@ def test_phase11_weekly_timeframe(tmp_path, monkeypatch):
                 return df_1w
             return pd.DataFrame()
 
-    monkeypatch.setattr(export_site, "now_ist", lambda: wk_dates[-1].to_pydatetime() + dt.timedelta(days=5))
+    import screener as scr_mod
+    fake_1w_now = wk_dates[-1].to_pydatetime() + dt.timedelta(days=5)
+    monkeypatch.setattr(export_site, "now_ist", lambda: fake_1w_now)
+    monkeypatch.setattr(scr_mod, "now_ist", lambda: fake_1w_now)
     monkeypatch.setattr(export_site, "send_telegram_alert", lambda txt: False)
     summary = export_site.run_export(
         output_dir=tmp_path / "site_1w",
@@ -1952,6 +1958,64 @@ def test_phase11_weekly_timeframe(tmp_path, monkeypatch):
     )
     assert summary["results"]["1w"]["breakout_count"] == 1
     assert summary["results"]["1w"]["breakouts"][0]["symbol"] == "WKSYM"
+
+
+def test_track_record_chart_json_retained(tmp_path, monkeypatch):
+    """Historical Track Record / signals_log symbols keep their chart JSON even when absent from today's tables."""
+    import export_site
+
+    dates = pd.bdate_range("2026-10-01", periods=30, tz=IST)
+    df_hist = pd.DataFrame(
+        {
+            "open": [100.0 + i * 0.5 for i in range(30)],
+            "high": [102.0 + i * 0.5 for i in range(30)],
+            "low": [99.0 + i * 0.5 for i in range(30)],
+            "close": [101.0 + i * 0.5 for i in range(30)],
+            "volume": [100000] * 30,
+        },
+        index=dates,
+    )
+    df_main = _make_coiled_breakout_df(loose_coil=False)
+    sig_csv = tmp_path / "signals_log.csv"
+    sig_csv.write_text(
+        "timestamp,timeframe,symbol,close,breakout_level,stop,coil_width_pct,contraction_ratio,vol_ratio,confirmed\n"
+        f"{dates[20].isoformat()},1d,OLDHIST,111.0,110.0,108.0,3.0,0.7,1.8,True\n",
+        encoding="utf-8",
+    )
+
+    class _StubRetainProvider:
+        def prepare(self, symbols, refresh_cache=False):
+            return list(symbols), []
+        def reset_scan_stats(self):
+            pass
+        def get_scan_stats(self):
+            return {"rest_calls": 0, "throttle_events": 0}
+        def prefetch_scan(self, *args, **kwargs):
+            pass
+        def fetch_ohlcv(self, sym, tf, lookback_days=300, refresh_cache=False, asof=None):
+            if sym == "OLDHIST" and tf == "1d":
+                return df_hist
+            if sym == "MAINBK" and tf == "15m":
+                return df_main
+            return pd.DataFrame()
+
+    import screener as scr_mod
+    fake_ret_now = df_main.index[-1].to_pydatetime() + dt.timedelta(minutes=16)
+    monkeypatch.setattr(export_site, "now_ist", lambda: fake_ret_now)
+    monkeypatch.setattr(scr_mod, "now_ist", lambda: fake_ret_now)
+    monkeypatch.setattr(export_site, "send_telegram_alert", lambda txt: False)
+    out_dir = tmp_path / "site_retain"
+    summary = export_site.run_export(
+        output_dir=out_dir,
+        base_dir=tmp_path,
+        timeframes=("1d", "15m"),
+        explicit_symbols=("MAINBK",),
+        provider=_StubRetainProvider(),
+        bars_to_show=60,
+    )
+    assert any(t["symbol"] == "OLDHIST" for t in summary["signal_outcomes"]["forward_trades"])
+    assert (out_dir / "charts" / "OLDHIST.json").exists()
+
 
 
 

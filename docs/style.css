@@ -2437,3 +2437,364 @@ th.sortable:hover {
     padding: 12px 16px 24px;
   }
 }
+
+/* Promo Banner & Sponsor Cards + Admin Portal */
+.promo-banner-slot {
+  margin-bottom: 18px;
+}
+
+.promo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 var(--shadow-color);
+}
+
+.promo-banner.theme-yellow {
+  border-inline-start: 6px solid var(--yellow);
+}
+
+.promo-banner.theme-cyan {
+  border-inline-start: 6px solid var(--cyan);
+}
+
+.promo-banner.theme-mint {
+  border-inline-start: 6px solid var(--mint);
+}
+
+.promo-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.promo-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13.5px;
+}
+
+.promo-copy span {
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.promo-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background: var(--yellow);
+  color: #111111;
+  border: 2px solid var(--edge);
+  border-radius: 7px;
+  font-weight: 800;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sponsor-strip-slot {
+  margin-top: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sponsor-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sponsor-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.sponsor-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sponsor-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sponsor-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.sponsor-sub {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  flex: 1;
+}
+
+/* Admin Page Layout */
+.admin-body {
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.admin-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+.admin-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 26px 20px 60px;
+}
+
+.admin-login-card {
+  max-width: 560px;
+  margin: 48px auto;
+  padding: 26px;
+}
+
+.admin-login-head h1 {
+  margin: 10px 0 6px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-field label {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+.admin-field input[type="text"],
+.admin-field input[type="url"],
+.admin-field input[type="password"],
+.admin-field select {
+  width: 100%;
+  padding: 9px 12px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--edge);
+  border-radius: 7px;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.field-hint {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.admin-login-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-analytics-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.admin-subcard {
+  padding: 18px;
+}
+
+.admin-subcard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.admin-subcard-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.daily-bars-chart {
+  height: 170px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-bottom: 2px solid var(--edge);
+}
+
+.dbar-col {
+  flex: 1;
+  min-width: 16px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.dbar-track {
+  width: 100%;
+  max-width: 28px;
+  height: 112px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.dbar-fill {
+  width: 100%;
+  background: var(--mint);
+  border: 1.5px solid var(--edge);
+  border-radius: 4px 4px 0 0;
+}
+
+.dbar-val {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-2);
+}
+
+.dbar-lbl {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-2);
+  padding-bottom: 4px;
+}
+
+.admin-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-grid-2-inner {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-preview-label {
+  margin: 16px 0 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.sponsors-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sponsor-edit-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.sp-delete-btn {
+  margin-left: auto;
+  background: var(--coral);
+  color: #111111;
+}
+
+.admin-publish-bar {
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-publish-bar .card-actions,
+.admin-topbar .bar-right {
+  flex-wrap: wrap;
+}
+
+.admin-topbar {
+  height: auto;
+  min-height: 54px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 960px) {
+  .admin-kpi-grid,
+  .admin-analytics-grid,
+  .admin-grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-publish-bar .card-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .daily-bars-chart {
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .admin-grid-2-inner {
+    grid-template-columns: 1fr;
+  }
+}

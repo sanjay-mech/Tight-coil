@@ -1,0 +1,13 @@
+{
+  "telegram": {
+    "enabled": true,
+    "id": "tg-tradematricx",
+    "badge": "TELEGRAM",
+    "title": "Get Live Tight-Coil Breakout Alerts on @tradematricx",
+    "subtitle": "Instant 1W / 1D / 1H / 15M NSE breakout setups & daily close wraps free on Telegram.",
+    "ctaText": "Join @tradematricx",
+    "url": "https://t.me/tradematricx",
+    "theme": "yellow"
+  },
+  "sponsors": []
+}

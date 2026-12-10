@@ -469,6 +469,18 @@ def _safe_filename(symbol: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", symbol)
 
 
+def _safe_write_text(path: Path, text: str, retries: int = 4) -> None:
+    """Write UTF-8 text resiliently across transient Windows Defender/OneDrive file locks."""
+    for attempt in range(retries):
+        try:
+            path.write_text(text, encoding="utf-8")
+            return
+        except OSError:
+            if attempt >= retries - 1:
+                raise
+            time.sleep(0.08 * (attempt + 1))
+
+
 def build_symbol_chart_json(
     symbol: str,
     universe_tag: str,
@@ -1331,6 +1343,17 @@ def run_export(
         send_telegram_alert("\n".join(wrap_lines))
         daily_summary_date = today_iso
 
+    signals_tail = _read_recent_signals(signals_csv)
+    signal_outcomes = compute_signal_outcomes(signals_csv, signals_tail, provider, lookback_map, cfg=cfg)
+    for row in signals_tail:
+        s_sym = str(row.get("symbol") or "").strip().upper()
+        if s_sym:
+            chart_targets.add(s_sym)
+    for ft_row in signal_outcomes.get("forward_trades") or []:
+        f_sym = str(ft_row.get("symbol") or "").strip().upper()
+        if f_sym:
+            chart_targets.add(f_sym)
+
     # Prune old chart JSONs so repo stays small over repeated daily CI commits
     wanted_files = {f"{_safe_filename(sym)}.json" for sym in chart_targets}
     for existing in charts_dir.glob("*.json"):
@@ -1372,11 +1395,9 @@ def run_export(
             early_entry_map=early_entry_map,
         )
         chart_path = charts_dir / f"{_safe_filename(sym)}.json"
-        chart_path.write_text(json.dumps(chart_payload, separators=(",", ":")), encoding="utf-8")
+        _safe_write_text(chart_path, json.dumps(chart_payload, separators=(",", ":")))
         exported_charts += 1
 
-    signals_tail = _read_recent_signals(signals_csv)
-    signal_outcomes = compute_signal_outcomes(signals_csv, signals_tail, provider, lookback_map, cfg=cfg)
     sector_counts = [
         {"sector": sec, "count": cnt}
         for sec, cnt in sorted(sector_counter.items(), key=lambda x: (-x[1], x[0]))
@@ -1415,7 +1436,7 @@ def run_export(
         "results": tf_summary,
         "recent_signals": signals_tail,
     }
-    summary_path.write_text(json.dumps(summary_payload, indent=2), encoding="utf-8")
+    _safe_write_text(summary_path, json.dumps(summary_payload, indent=2))
 
     log.info(
         "Exported summary.json + %d chart files to %s in %.2fs",

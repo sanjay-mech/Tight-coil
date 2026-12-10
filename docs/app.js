@@ -7,6 +7,10 @@
   const SEEN_BK_KEY = "tightcoil-seen-breakouts";
   const LAST_GOOD_KEY = "tightcoil-last-good-time";
   const STARRED_STORAGE_KEY = "tightcoil-starred";
+  const WORKER_URL_KEY = "tightcoil-worker-url";
+  const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
+  const LOCAL_STATS_KEY = "tightcoil-local-stats";
+  const VISITOR_ID_KEY = "tightcoil-vid";
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -1338,6 +1342,7 @@
         if (chartBox) {
           chartBox.innerHTML = `<div class="empty-state-box" style="margin:24px;">Chart payload unavailable (${esc(err.message)})</div>`;
         }
+        renderMetricsAndChecklist(null, null);
         return;
       }
     }
@@ -2332,6 +2337,161 @@
     }
   }
 
+  function getPromoApiBase() {
+    const fromGlobal = window.TIGHTCOIL_CONFIG && window.TIGHTCOIL_CONFIG.apiBase;
+    let saved = "";
+    try { saved = localStorage.getItem(WORKER_URL_KEY) || ""; } catch (e) {}
+    return String(fromGlobal || saved || "").trim().replace(/\/+$/, "");
+  }
+
+  function getVisitorId() {
+    try {
+      let id = localStorage.getItem(VISITOR_ID_KEY);
+      if (!id) {
+        id = (crypto && crypto.randomUUID ? crypto.randomUUID() : `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
+        localStorage.setItem(VISITOR_ID_KEY, id);
+      }
+      return id;
+    } catch (e) {
+      return "anon";
+    }
+  }
+
+  function recordLocalTelemetry(type, promoId) {
+    try {
+      const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const raw = JSON.parse(localStorage.getItem(LOCAL_STATS_KEY) || "{}") || {};
+      if (!raw.byDay) raw.byDay = {};
+      if (!raw.clicks) raw.clicks = {};
+      if (type === "visit") {
+        raw.totalViews = Number(raw.totalViews || 0) + 1;
+        raw.byDay[today] = Number(raw.byDay[today] || 0) + 1;
+      } else if (type === "click" && promoId) {
+        raw.clicks[promoId] = Number(raw.clicks[promoId] || 0) + 1;
+      }
+      localStorage.setItem(LOCAL_STATS_KEY, JSON.stringify(raw));
+    } catch (e) {}
+  }
+
+  function trackPromoEvent(type, promoId) {
+    recordLocalTelemetry(type, promoId);
+    const apiBase = getPromoApiBase();
+    if (!apiBase) return;
+    const payload = JSON.stringify({
+      type: type || "visit",
+      promoId: promoId || "",
+      vid: getVisitorId(),
+    });
+    try {
+      fetch(`${apiBase}/api/track`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
+  function renderPromotions(promos) {
+    const tgSlot = document.getElementById("promoBannerSlot");
+    const spSlot = document.getElementById("sponsorStripSlot");
+    const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "");
+
+    if (tgSlot) {
+      const tg = promos && promos.telegram;
+      let dismissed = false;
+      try { dismissed = sessionStorage.getItem(`tightcoil-dismiss-${(tg && tg.id) || "tg"}`) === "1"; } catch (e) {}
+      const tgUrl = tg && safeUrl(tg.url);
+      if (tg && tg.enabled && tgUrl && !dismissed) {
+        const theme = tg.theme === "cyan" ? "cyan" : tg.theme === "mint" ? "mint" : "yellow";
+        const chipBg = theme === "cyan" ? "bg-cyan" : theme === "mint" ? "bg-mint" : "bg-yellow";
+        const id = tg.id || "tg-tradematricx";
+        tgSlot.className = "promo-banner-slot";
+        tgSlot.innerHTML = `
+          <div class="promo-banner theme-${esc(theme)}" role="region" aria-label="Channel announcement">
+            <div class="promo-banner-main">
+              <span class="idx-chip ${chipBg}">${esc(tg.badge || "TELEGRAM")}</span>
+              <div class="promo-copy">
+                <strong>${esc(tg.title || "")}</strong>
+                ${tg.subtitle ? `<span>${esc(tg.subtitle)}</span>` : ""}
+              </div>
+            </div>
+            <div class="promo-banner-actions">
+              <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="press btn-sm btn-primary-cta" data-track-promo="${esc(id)}">${esc(tg.ctaText || "Join Channel")} &rarr;</a>
+              <button type="button" class="btn-icon" id="dismissPromoBannerBtn" aria-label="Dismiss banner">&times;</button>
+            </div>
+          </div>`;
+        tgSlot.querySelector("[data-track-promo]")?.addEventListener("click", () => trackPromoEvent("click", id));
+        document.getElementById("dismissPromoBannerBtn")?.addEventListener("click", () => {
+          try { sessionStorage.setItem(`tightcoil-dismiss-${id}`, "1"); } catch (e) {}
+          tgSlot.classList.add("hidden");
+          tgSlot.innerHTML = "";
+        });
+      } else {
+        tgSlot.classList.add("hidden");
+        tgSlot.innerHTML = "";
+      }
+    }
+
+    if (spSlot) {
+      const list = ((promos && promos.sponsors) || []).filter((s) => s && s.enabled && safeUrl(s.url));
+      if (list.length) {
+        spSlot.classList.remove("hidden");
+        spSlot.innerHTML = `
+          <div class="sponsor-strip-head"><span class="idx-chip bg-cyan">SPONSORS</span><span class="label-mono">Featured Partners</span></div>
+          <div class="sponsor-cards-grid">
+            ${list
+              .map((sp) => {
+                const theme = sp.theme === "yellow" ? "yellow" : sp.theme === "mint" ? "mint" : "cyan";
+                const chipBg = theme === "yellow" ? "bg-yellow" : theme === "mint" ? "bg-mint" : "bg-cyan";
+                const href = safeUrl(sp.url);
+                return `
+                  <article class="card-frame sponsor-card theme-${esc(theme)}">
+                    <div class="sponsor-card-top">
+                      <span class="idx-chip ${chipBg}">${esc(sp.badge || "SPONSOR")}</span>
+                      <strong>${esc(sp.name || "")}</strong>
+                    </div>
+                    <h4 class="sponsor-title">${esc(sp.title || "")}</h4>
+                    ${sp.subtitle ? `<p class="sponsor-sub">${esc(sp.subtitle)}</p>` : ""}
+                    <a href="${esc(href)}" target="_blank" rel="noopener noreferrer sponsored" class="press btn-sm btn-primary-cta" data-track-promo="${esc(sp.id || sp.name)}">${esc(sp.ctaText || "Visit")} &rarr;</a>
+                  </article>`;
+              })
+              .join("")}
+          </div>`;
+        spSlot.querySelectorAll("[data-track-promo]").forEach((a) => {
+          a.addEventListener("click", () => trackPromoEvent("click", a.getAttribute("data-track-promo")));
+        });
+      } else {
+        spSlot.classList.add("hidden");
+        spSlot.innerHTML = "";
+      }
+    }
+  }
+
+  async function loadPromotions() {
+    const apiBase = getPromoApiBase();
+    if (apiBase) {
+      try {
+        const resp = await fetch(`${apiBase}/api/public`, { cache: "no-store" });
+        if (resp.ok) {
+          renderPromotions(await resp.json());
+          return;
+        }
+      } catch (e) {}
+    }
+    try {
+      const preview = JSON.parse(localStorage.getItem(PROMO_PREVIEW_KEY) || "null");
+      if (preview) {
+        renderPromotions(preview);
+        return;
+      }
+    } catch (e) {}
+    try {
+      const resp = await fetch("data/promotions.json", { cache: "no-store" });
+      if (resp.ok) renderPromotions(await resp.json());
+    } catch (e) {}
+  }
+
   async function init() {
     loadPosInputs();
     loadStarred();
@@ -2344,6 +2504,8 @@
     enhanceTabs();
     applyUrlParams();
     renderChartLegend();
+    trackPromoEvent("visit");
+    loadPromotions();
     await loadSummary(false);
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
   }
