@@ -1,7 +1,7 @@
 {
-  "generated_at_ist": "2026-12-11 00:29 IST",
-  "generated_at_utc": "2026-12-10T18:59:55Z",
-  "generated_iso": "2026-12-11T00:29:55.388452+05:30",
+  "generated_at_ist": "2026-12-11 01:00 IST",
+  "generated_at_utc": "2026-12-10T19:30:20Z",
+  "generated_iso": "2026-12-11T01:00:20.301955+05:30",
   "daily_summary_date": "2026-12-10",
   "market_open": false,
   "is_holiday": false,
@@ -36,7 +36,7 @@
   ],
   "chart_symbols": 138,
   "error_count": 354,
-  "scan_elapsed_s": 236.36,
+  "scan_elapsed_s": 202.81,
   "sector_counts": [
     {
       "sector": "Industrials",
@@ -3155,8 +3155,8 @@
           "sector": "Energy",
           "timeframe": "1d",
           "timestamp": "2026-12-10 00:00:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "wedge",
@@ -3220,8 +3220,8 @@
           "sector": "IT",
           "timeframe": "1d",
           "timestamp": "2026-12-10 00:00:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "wedge",
@@ -3244,7 +3244,7 @@
           "contraction_ratio": 0.88,
           "strong_close_ratio": 0.93,
           "vol_ratio": 1.98,
-          "rvol_ratio": 2.03,
+          "rvol_ratio": 2.02,
           "rsi14": 64.4,
           "rs_nifty_pct": 4.94,
           "coil_dry_vol": false,
@@ -3268,7 +3268,7 @@
             "strong_close": "PASS (actual=0.93, need >= 0.70)",
             "coil_range": "FAIL (actual=14.55%, need <= 6.0% (10b))",
             "coil_contraction": "PASS (actual=0.88, need < 1.05)",
-            "volume": "PASS (RVol=2.03x VolX=1.98x, need > 1.5x)"
+            "volume": "PASS (RVol=2.02x VolX=1.98x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -4128,7 +4128,7 @@
           "contraction_ratio": 0.67,
           "strong_close_ratio": 0.99,
           "vol_ratio": 29.8,
-          "rvol_ratio": 26.4,
+          "rvol_ratio": 26.5,
           "rsi14": 64.7,
           "rs_nifty_pct": -1.49,
           "coil_dry_vol": true,
@@ -4154,7 +4154,7 @@
             "strong_close": "PASS (actual=0.99, need >= 0.70)",
             "coil_range": "FAIL (actual=12.90%, need <= 6.0% (10b))",
             "coil_contraction": "PASS (actual=0.67, need < 1.05)",
-            "volume": "PASS (RVol=26.40x VolX=29.80x, need > 1.5x)"
+            "volume": "PASS (RVol=26.50x VolX=29.80x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -4329,7 +4329,7 @@
           "contraction_ratio": 0.63,
           "strong_close_ratio": 0.72,
           "vol_ratio": 1.17,
-          "rvol_ratio": 1.1,
+          "rvol_ratio": 1.21,
           "rsi14": 73.2,
           "rs_nifty_pct": 10.67,
           "coil_dry_vol": false,
@@ -4355,7 +4355,7 @@
             "strong_close": "PASS (actual=0.72, need >= 0.70)",
             "coil_range": "PASS (actual=5.47%, need <= 6.0% (3b))",
             "coil_contraction": "PASS (actual=0.63, need < 1.05)",
-            "volume": "WARN (optional) (RVol=1.10x VolX=1.17x, need > 1.5x)"
+            "volume": "WARN (optional) (RVol=1.21x VolX=1.17x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -4597,7 +4597,7 @@
           "contraction_ratio": 0.85,
           "strong_close_ratio": 0.94,
           "vol_ratio": 1.77,
-          "rvol_ratio": 1.7,
+          "rvol_ratio": 1.68,
           "rsi14": 56.4,
           "rs_nifty_pct": -0.2,
           "coil_dry_vol": true,
@@ -4623,7 +4623,7 @@
             "strong_close": "PASS (actual=0.94, need >= 0.70)",
             "coil_range": "PASS (actual=5.31%, need <= 6.0% (7b))",
             "coil_contraction": "PASS (actual=0.85, need < 1.05)",
-            "volume": "PASS (RVol=1.70x VolX=1.77x, need > 1.5x)"
+            "volume": "PASS (RVol=1.68x VolX=1.77x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -4731,7 +4731,7 @@
           "contraction_ratio": 0.69,
           "strong_close_ratio": 0.93,
           "vol_ratio": 3.1,
-          "rvol_ratio": 2.83,
+          "rvol_ratio": 2.82,
           "rsi14": 56.1,
           "rs_nifty_pct": -3.86,
           "coil_dry_vol": false,
@@ -4757,7 +4757,7 @@
             "strong_close": "PASS (actual=0.93, need >= 0.70)",
             "coil_range": "FAIL (actual=8.13%, need <= 6.0% (10b))",
             "coil_contraction": "PASS (actual=0.69, need < 1.05)",
-            "volume": "PASS (RVol=2.83x VolX=3.10x, need > 1.5x)"
+            "volume": "PASS (RVol=2.82x VolX=3.10x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -4798,7 +4798,7 @@
           "contraction_ratio": 0.94,
           "strong_close_ratio": 0.88,
           "vol_ratio": 0.65,
-          "rvol_ratio": 0.65,
+          "rvol_ratio": 0.66,
           "rsi14": 56.4,
           "rs_nifty_pct": -1.67,
           "coil_dry_vol": false,
@@ -4824,7 +4824,7 @@
             "strong_close": "PASS (actual=0.88, need >= 0.70)",
             "coil_range": "FAIL (actual=14.51%, need <= 6.0% (10b))",
             "coil_contraction": "PASS (actual=0.94, need < 1.05)",
-            "volume": "WARN (optional) (RVol=0.65x VolX=0.65x, need > 1.5x)"
+            "volume": "WARN (optional) (RVol=0.66x VolX=0.65x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -5204,7 +5204,7 @@
           "contraction_ratio": 0.73,
           "strong_close_ratio": 0.99,
           "vol_ratio": 1.77,
-          "rvol_ratio": 1.72,
+          "rvol_ratio": 1.71,
           "rsi14": 56.0,
           "rs_nifty_pct": 1.41,
           "coil_dry_vol": true,
@@ -5231,7 +5231,7 @@
             "strong_close": "PASS (actual=0.99, need >= 0.70)",
             "coil_range": "PASS (actual=5.84%, need <= 6.0% (3b))",
             "coil_contraction": "PASS (actual=0.73, need < 1.05)",
-            "volume": "PASS (RVol=1.72x VolX=1.77x, need > 1.5x)"
+            "volume": "PASS (RVol=1.71x VolX=1.77x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": true,
@@ -5461,8 +5461,8 @@
           "sector": "Other",
           "timeframe": "1h",
           "timestamp": "2026-12-10 15:15:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "horizontal",
@@ -5524,8 +5524,8 @@
           "sector": "Materials",
           "timeframe": "1h",
           "timestamp": "2026-12-10 15:15:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "wedge",
@@ -5587,8 +5587,8 @@
           "sector": "Financials",
           "timeframe": "1h",
           "timestamp": "2026-12-10 15:15:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "wedge",
@@ -6330,12 +6330,12 @@
           "coil_bars": 8,
           "contraction_ratio": 0.66,
           "strong_close_ratio": 0.54,
-          "vol_ratio": 0.21,
+          "vol_ratio": 0.2,
           "rvol_ratio": 0.55,
           "rsi14": 75.4,
           "rs_nifty_pct": 3.31,
           "coil_dry_vol": false,
-          "coil_vol_ratio": 1.35,
+          "coil_vol_ratio": 1.31,
           "is_tight_coil": true,
           "coil_tag": "TIGHT",
           "is_fresh": true,
@@ -6358,7 +6358,7 @@
             "strong_close": "FAIL (actual=0.54, need >= 0.70)",
             "coil_range": "PASS (actual=2.13%, need <= 3.5% (8b))",
             "coil_contraction": "PASS (actual=0.66, need < 1.05)",
-            "volume": "WARN (optional) (RVol=0.55x VolX=0.21x, need > 1.5x)"
+            "volume": "WARN (optional) (RVol=0.55x VolX=0.20x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -6993,7 +6993,7 @@
           "rsi14": 59.9,
           "rs_nifty_pct": 1.02,
           "coil_dry_vol": false,
-          "coil_vol_ratio": 1.28,
+          "coil_vol_ratio": 1.26,
           "is_tight_coil": true,
           "coil_tag": "TIGHT",
           "is_fresh": true,
@@ -7055,11 +7055,11 @@
           "contraction_ratio": 0.68,
           "strong_close_ratio": 0.37,
           "vol_ratio": 0.27,
-          "rvol_ratio": 1.1,
+          "rvol_ratio": 1.21,
           "rsi14": 75.4,
           "rs_nifty_pct": 7.24,
           "coil_dry_vol": true,
-          "coil_vol_ratio": 0.61,
+          "coil_vol_ratio": 0.62,
           "is_tight_coil": true,
           "coil_tag": "TIGHT",
           "is_fresh": true,
@@ -7082,7 +7082,7 @@
             "strong_close": "FAIL (actual=0.37, need >= 0.70)",
             "coil_range": "PASS (actual=2.89%, need <= 3.5% (8b))",
             "coil_contraction": "PASS (actual=0.68, need < 1.05)",
-            "volume": "WARN (optional) (RVol=1.10x VolX=0.27x, need > 1.5x)"
+            "volume": "WARN (optional) (RVol=1.21x VolX=0.27x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": false,
@@ -7516,11 +7516,11 @@
           "contraction_ratio": 0.51,
           "strong_close_ratio": 0.35,
           "vol_ratio": 1.8,
-          "rvol_ratio": 0.51,
+          "rvol_ratio": 0.52,
           "rsi14": 54.2,
           "rs_nifty_pct": 4.3,
           "coil_dry_vol": false,
-          "coil_vol_ratio": 1.25,
+          "coil_vol_ratio": 1.29,
           "is_tight_coil": true,
           "coil_tag": "TIGHT",
           "is_fresh": true,
@@ -7542,7 +7542,7 @@
             "strong_close": "FAIL (actual=0.35, need >= 0.70)",
             "coil_range": "PASS (actual=1.74%, need <= 3.5% (5b))",
             "coil_contraction": "PASS (actual=0.51, need < 1.05)",
-            "volume": "PASS (RVol=0.51x VolX=1.80x, need > 1.5x)"
+            "volume": "PASS (RVol=0.52x VolX=1.80x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": true,
@@ -8430,7 +8430,7 @@
           "rsi14": 68.4,
           "rs_nifty_pct": 4.06,
           "coil_dry_vol": false,
-          "coil_vol_ratio": 1.15,
+          "coil_vol_ratio": 1.12,
           "is_tight_coil": true,
           "coil_tag": "TIGHT",
           "is_fresh": true,
@@ -8560,7 +8560,7 @@
           "rsi14": 53.8,
           "rs_nifty_pct": 1.35,
           "coil_dry_vol": false,
-          "coil_vol_ratio": 1.28,
+          "coil_vol_ratio": 1.33,
           "is_tight_coil": true,
           "coil_tag": "TIGHT",
           "is_fresh": true,
@@ -8622,11 +8622,11 @@
           "contraction_ratio": 0.48,
           "strong_close_ratio": 0.76,
           "vol_ratio": 0.78,
-          "rvol_ratio": 1.02,
+          "rvol_ratio": 1.04,
           "rsi14": 46.5,
           "rs_nifty_pct": 0.58,
           "coil_dry_vol": true,
-          "coil_vol_ratio": 0.42,
+          "coil_vol_ratio": 0.43,
           "is_tight_coil": true,
           "coil_tag": "TIGHT",
           "is_fresh": true,
@@ -8649,7 +8649,7 @@
             "strong_close": "PASS (actual=0.76, need >= 0.70)",
             "coil_range": "PASS (actual=2.15%, need <= 3.5% (5b))",
             "coil_contraction": "PASS (actual=0.48, need < 1.05)",
-            "volume": "WARN (optional) (RVol=1.02x VolX=0.78x, need > 1.5x)"
+            "volume": "WARN (optional) (RVol=1.04x VolX=0.78x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": true,
@@ -8805,8 +8805,8 @@
           "sector": "Materials",
           "timeframe": "15m",
           "timestamp": "2026-12-10 15:15:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "wedge",
@@ -8868,8 +8868,8 @@
           "sector": "Consumer",
           "timeframe": "15m",
           "timestamp": "2026-12-10 15:15:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "wedge",
@@ -8931,8 +8931,8 @@
           "sector": "Other",
           "timeframe": "15m",
           "timestamp": "2026-12-10 15:15:00+05:30",
-          "status": "triggered_8h_ago",
-          "status_label": "Triggered 8h ago",
+          "status": "triggered_9h_ago",
+          "status_label": "Triggered 9h ago",
           "is_forming": false,
           "confirmed": true,
           "setup": "horizontal",
@@ -9939,7 +9939,7 @@
           "contraction_ratio": 0.58,
           "strong_close_ratio": 0.37,
           "vol_ratio": 1.75,
-          "rvol_ratio": 1.1,
+          "rvol_ratio": 1.21,
           "rsi14": 58.6,
           "rs_nifty_pct": 0.88,
           "coil_dry_vol": true,
@@ -9966,7 +9966,7 @@
             "strong_close": "FAIL (actual=0.37, need >= 0.70)",
             "coil_range": "PASS (actual=1.30%, need <= 1.5% (12b))",
             "coil_contraction": "PASS (actual=0.58, need < 1.05)",
-            "volume": "PASS (RVol=1.10x VolX=1.75x, need > 1.5x)"
+            "volume": "PASS (RVol=1.21x VolX=1.75x, need > 1.5x)"
           },
           "bonuses": {
             "hug_ema": true,
