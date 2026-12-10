@@ -1,6 +1,6 @@
 # Admin & Visitor Analytics Setup
 
-Your **Admin Portal** is at `docs/admin.html` (`https://sanjay-mech.github.io/Tight-coil/admin.html`).
+Your **Admin Portal** is at `docs/hashvika.html` (`https://sanjay-mech.github.io/Tight-coil/hashvika.html`).
 
 ---
 
@@ -9,7 +9,7 @@ Your **Admin Portal** is at `docs/admin.html` (`https://sanjay-mech.github.io/Ti
 1. Open GitHub -> **Settings** -> **Developer settings** -> **Personal access tokens** -> **Fine-grained tokens** -> **Generate new token**.
 2. Select Repository access: **Only select repositories** -> pick **`Tight-coil`**.
 3. Under **Permissions -> Repository permissions**, set **Contents** to **Read and write** -> Generate and copy the token.
-4. Open `admin.html` -> stay on the **GitHub Account (Easy)** tab -> paste the token -> **Sign In with GitHub**.
+4. Open `hashvika.html` -> stay on the **GitHub Account (Easy)** tab -> paste the token -> **Sign In with GitHub**.
    - Every change you save commits directly to `docs/data/promotions.json` and goes live on GitHub Pages in ~1 minute.
 
 ### Optional: Real Visitor Counts Using Your Existing Google/Gmail Account
@@ -19,9 +19,9 @@ Your **Admin Portal** is at `docs/admin.html` (`https://sanjay-mech.github.io/Ti
 
 ---
 
-## Option 2: Live Multi-User Stats Inside `admin.html` (Cloudflare Workers + D1 — Free Tier)
+## Option 2: Live Multi-User Stats Inside `hashvika.html` (Cloudflare Workers + D1 — Free Tier)
 
-If you want global visitor counters rendered **inside `admin.html` itself** (instead of Google Analytics), create a free Cloudflare account (`100,000` free D1 writes/day) and run:
+If you want global visitor counters rendered **inside `hashvika.html` itself** (instead of Google Analytics), create a free Cloudflare account (`100,000` free D1 writes/day) and run:
 
 ```bash
 cd worker
@@ -33,4 +33,4 @@ npx wrangler secret put ADMIN_SECRET
 npx wrangler deploy
 ```
 
-Then paste your printed Worker URL into `docs/config.js` (`apiBase`) or into the **Cloudflare Worker** tab on `admin.html`.
+Then paste your printed Worker URL into `docs/config.js` (`apiBase`) or into the **Cloudflare Worker** tab on `hashvika.html`.
