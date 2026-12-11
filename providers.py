@@ -1100,6 +1100,28 @@ class _VerifiedSmartWebSocketV2:
             pass
 
 
+def _totp_now(secret: str) -> str:
+    """Return current 6-digit TOTP code via pyotp, with RFC 6238 stdlib fallback."""
+    try:
+        import pyotp
+
+        return pyotp.TOTP(secret).now()
+    except ImportError:
+        import base64
+        import hashlib
+        import hmac
+        import struct
+
+        padded = secret.strip().upper().replace(" ", "")
+        padded += "=" * (-len(padded) % 8)
+        key = base64.b32decode(padded, casefold=True)
+        counter = int(time.time() // 30)
+        digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+        offset = digest[-1] & 0x0F
+        code = (struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF) % 1_000_000
+        return f"{code:06d}"
+
+
 class AngelOneProvider(MarketDataProvider):
     """Angel One SmartAPI market data provider with throttling, retries, and disk cache."""
 
@@ -1171,16 +1193,18 @@ class AngelOneProvider(MarketDataProvider):
         if not force and self._client is not None and self._login_date == today:
             return
 
-        import pyotp
-        from SmartApi import SmartConnect
-
         api_key, client_code, pin, totp_secret = self._load_credentials()
         register_secret(api_key)
         register_secret(pin)
         register_secret(totp_secret)
-        totp_code = pyotp.TOTP(totp_secret).now()
+        totp_code = _totp_now(totp_secret)
         register_secret(totp_code)
-        client = self._client_factory(api_key) if self._client_factory else SmartConnect(api_key=api_key, disable_ssl=False)
+        if self._client_factory is not None:
+            client = self._client_factory(api_key)
+        else:
+            from SmartApi import SmartConnect
+
+            client = SmartConnect(api_key=api_key, disable_ssl=False)
         resp = client.generateSession(client_code, pin, totp_code)
         if not _resp_ok(resp):
             msg = _resp_message(resp)
