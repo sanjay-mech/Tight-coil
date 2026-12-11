@@ -2642,4 +2642,50 @@ def test_export_disclaimer_leading_filter_and_ci_workflows() -> None:
         assert "pytest" in wf_txt, f"{wf} must run pytest in CI"
 
 
+def test_fetch_nse_liquid_mcap_symbols_and_resolve_export_universe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import providers as prov_mod
+    import export_site
+
+    sample_csv = [
+        ["SYMBOL", "NAME OF COMPANY", " SERIES", " DATE OF LISTING", " PAID UP VALUE", " MARKET LOT", " ISIN NUMBER", " FACE VALUE"],
+        ["LIQBIG", "Liquid Big Ltd", "EQ", "01-JAN-2015", "10", "1", "INE1", "10"],
+        ["ILLIQBIG", "Illiquid Big Ltd", "BE", "01-JAN-2015", "10", "1", "INE2", "10"],
+        ["SMALLCO", "Small Co Ltd", "EQ", "01-JAN-2015", "10", "1", "INE3", "10"],
+        ["SMESTOCK", "SME Ltd", "SM", "01-NOV-2026", "10", "1", "INE4", "10"],
+    ]
+    monkeypatch.setattr(prov_mod, "_fetch_nse_equity_rows", lambda timeout=25: sample_csv)
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> Dict[str, Any]:
+            return {
+                "data": [
+                    {"d": ["LIQBIG", 500.0, 2500.0 * 1e7, 50_000.0]},     # 2,500 Cr MCap, 2.5 Cr daily turnover -> KEEP
+                    {"d": ["ILLIQBIG", 500.0, 2500.0 * 1e7, 500.0]},      # 2,500 Cr MCap, 0.025 Cr turnover -> DROP (illiquid)
+                    {"d": ["SMALLCO", 100.0, 800.0 * 1e7, 500_000.0]},    # 800 Cr MCap -> DROP (< 1000 Cr)
+                    {"d": ["SMESTOCK", 400.0, 1500.0 * 1e7, 100_000.0]},  # SM series -> DROP (not EQ/BE)
+                ]
+            }
+
+    monkeypatch.setattr(prov_mod.requests, "post", lambda *a, **kw: _FakeResp())
+    out_txt = tmp_path / "liquid_mcap_1000_symbols.txt"
+    syms = prov_mod.fetch_nse_liquid_mcap_symbols(output_path=out_txt, min_mcap_cr=1000.0, min_turnover_cr=1.0)
+    assert syms == ["LIQBIG"]
+    assert "LIQBIG" in out_txt.read_text(encoding="utf-8")
+
+    # Verify resolve_export_universe preserves F&O + YoungIPO while replacing full NSE list with liquid MCap>1000Cr
+    monkeypatch.setattr(export_site, "fetch_nse_fno_symbols", lambda **kw: ["FNOSYM"])
+    monkeypatch.setattr(export_site, "fetch_nse_young_ipo_symbols", lambda **kw: ["IPOSYM"])
+    monkeypatch.setattr(export_site, "fetch_nse_liquid_mcap_symbols", lambda **kw: ["LIQBIG"])
+    combined, tags, counts = export_site.resolve_export_universe(base_dir=tmp_path, include_all_nse=True)
+    assert combined == ["FNOSYM", "IPOSYM", "LIQBIG"]
+    assert tags == {"FNOSYM": "F&O", "IPOSYM": "YoungIPO", "LIQBIG": "NSE"}
+    assert counts["LiquidMCap1000"] == 1
+    assert counts["TotalUnique"] == 3
+
+
 

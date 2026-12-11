@@ -30,6 +30,9 @@ SCRIP_MASTER_URL = (
 )
 NSE_FNO_CSV_URL = "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv"
 NSE_EQUITY_CSV_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
+TV_INDIA_SCANNER_URL = "https://scanner.tradingview.com/india/scan"
+LIQUID_MIN_MCAP_CR = 1000.0
+LIQUID_MIN_TURNOVER_CR = 1.0
 
 # Verified against Angel One SmartAPI historical candle documentation.
 ANGEL_INTERVAL_MAP: Dict[str, str] = {
@@ -600,6 +603,83 @@ def fetch_nse_all_equity_symbols(
         header = (
             f"# All NSE EQ/BE equity symbols refreshed from {NSE_EQUITY_CSV_URL} "
             f"at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
+        )
+        output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
+    return unique_syms
+
+
+def fetch_nse_liquid_mcap_symbols(
+    output_path: Optional[Path] = None,
+    min_mcap_cr: float = LIQUID_MIN_MCAP_CR,
+    min_turnover_cr: float = LIQUID_MIN_TURNOVER_CR,
+    timeout: int = 25,
+) -> List[str]:
+    """
+    Fetch active NSE EQ/BE equities with Market Cap > min_mcap_cr (Rs Cr)
+    and 30-day average daily turnover >= min_turnover_cr (Rs Cr).
+    """
+    eq_rows = _fetch_nse_equity_rows(timeout=timeout)
+    eq_be = {
+        row[0].strip().upper()
+        for row in eq_rows[1:]
+        if len(row) >= 3 and row[0].strip() and row[2].strip().upper() in {"EQ", "BE"}
+    }
+    if not eq_be:
+        raise RuntimeError("Parsed zero EQ/BE symbols from NSE EQUITY_L.csv")
+
+    min_mcap_inr = float(min_mcap_cr) * 1e7  # 1 Cr = 10^7 INR
+    min_turnover_inr = float(min_turnover_cr) * 1e7
+    payload = {
+        "filter": [
+            {"left": "exchange", "operation": "equal", "right": "NSE"},
+            {"left": "type", "operation": "equal", "right": "stock"},
+            {"left": "market_cap_basic", "operation": "greater", "right": min_mcap_inr},
+        ],
+        "columns": ["name", "close", "market_cap_basic", "average_volume_30d_calc"],
+        "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
+        "range": [0, 3500],
+    }
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json",
+    }
+    resp = requests.post(TV_INDIA_SCANNER_URL, json=payload, headers=headers, timeout=timeout)
+    resp.raise_for_status()
+    rows = (resp.json() or {}).get("data") or []
+
+    liquid: List[str] = []
+    for item in rows:
+        vals = item.get("d") if isinstance(item, dict) else None
+        if not isinstance(vals, (list, tuple)) or len(vals) < 4:
+            continue
+        sym = str(vals[0] or "").strip().upper()
+        if sym not in eq_be:
+            continue
+        try:
+            close_p = float(vals[1] or 0.0)
+            mcap_inr = float(vals[2] or 0.0)
+            avg_vol = float(vals[3] or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if mcap_inr <= min_mcap_inr:
+            continue
+        if min_turnover_inr > 0 and (close_p * avg_vol) < min_turnover_inr:
+            continue
+        liquid.append(sym)
+
+    unique_syms = sorted(set(liquid))
+    if not unique_syms:
+        raise RuntimeError("Parsed zero liquid NSE equities for MCap filter")
+
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        header = (
+            f"# Liquid NSE EQ/BE symbols (MCap > Rs {min_mcap_cr:.0f} Cr, "
+            f"30d avg turnover >= Rs {min_turnover_cr:.1f} Cr) "
+            f"refreshed at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
         )
         output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
     return unique_syms
