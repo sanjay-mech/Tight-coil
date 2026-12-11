@@ -10,6 +10,12 @@
     "#2dd4bf",
     "#fb923c",
     "#f472b6",
+    "#60a5fa",
+    "#34d399",
+    "#facc15",
+    "#f87171",
+    "#a78bfa",
+    "#4ade80",
   ];
 
   const PALETTE_LIGHT = [
@@ -21,6 +27,12 @@
     "#0f766e",
     "#c2410c",
     "#be185d",
+    "#1d4ed8",
+    "#047857",
+    "#a16207",
+    "#dc2626",
+    "#6d28d9",
+    "#166534",
   ];
 
   function getColors() {
@@ -69,24 +81,33 @@
 
     const state = {
       mode: (opts && opts.initialMode === "daily") ? "daily" : "weekly",
+      scope: "sectors", // sectors (all broad) | industries (all industries)
       hoveredName: null,
       hiddenSet: new Set(),
       hitPoints: [],
       ro: null,
     };
 
+    const hasIndustries = Boolean(data && (data.industries_weekly || data.industries_daily));
+
     hostEl.innerHTML = `
       <div class="sec-head sd-rrg-head">
         <div>
           <div class="eyebrow">SECTOR ROTATION</div>
           <h2 class="sec-title">Relative Rotation Graph (RRG)</h2>
-          <p class="hint">Top 7 sectors vs <strong>${esc(data.benchmark || "Nifty MidSmallcap 400")}</strong> &middot; Trailing tails show path over recent periods. Click any sector to inspect swing setups.</p>
+          <p class="hint">All sectors vs <strong>${esc(data.benchmark || "Tracked Market (Eq-Wt)")}</strong> &middot; Trailing tails show path over recent periods. Click any sector to inspect swing setups.</p>
         </div>
         <div class="sd-rrg-ctrls">
+          ${hasIndustries ? `
+            <div class="seg-group" id="sdRrgScopeTabs" role="group" aria-label="RRG scope">
+              <button type="button" class="press seg-btn active" data-rrg-scope="sectors">All Sectors</button>
+              <button type="button" class="press seg-btn" data-rrg-scope="industries">All Industries</button>
+            </div>` : ""}
           <div class="seg-group" id="sdRrgModeTabs" role="group" aria-label="RRG timeframe">
             <button type="button" class="press seg-btn${state.mode === "weekly" ? " active" : ""}" data-rrg-mode="weekly">Weekly</button>
             <button type="button" class="press seg-btn${state.mode === "daily" ? " active" : ""}" data-rrg-mode="daily">Daily</button>
           </div>
+          <button type="button" class="press btn-sm" id="sdRrgToggleAllBtn">Hide all</button>
         </div>
       </div>
 
@@ -118,7 +139,8 @@
     const dateStamp = hostEl.querySelector("#sdRrgDateStamp");
 
     function getActiveBlock() {
-      return (data && data[state.mode]) || (data && data.weekly) || { dates: [], sectors: {} };
+      const key = state.scope === "industries" ? `industries_${state.mode}` : state.mode;
+      return (data && data[key]) || (data && data[state.mode]) || (data && data.weekly) || { dates: [], sectors: {} };
     }
 
     function normalizePts(rawPts) {
@@ -425,6 +447,32 @@
         renderLegendAndTable();
         draw();
       });
+    });
+
+    hostEl.querySelectorAll("#sdRrgScopeTabs [data-rrg-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.scope = btn.getAttribute("data-rrg-scope") === "industries" ? "industries" : "sectors";
+        state.hiddenSet.clear();
+        state.hoveredName = null;
+        hostEl.querySelectorAll("#sdRrgScopeTabs [data-rrg-scope]").forEach((b) => b.classList.toggle("active", b === btn));
+        const togBtn = hostEl.querySelector("#sdRrgToggleAllBtn");
+        if (togBtn) togBtn.textContent = "Hide all";
+        renderLegendAndTable();
+        draw();
+      });
+    });
+
+    hostEl.querySelector("#sdRrgToggleAllBtn")?.addEventListener("click", (e) => {
+      const names = Object.keys((getActiveBlock() && getActiveBlock().sectors) || {});
+      if (state.hiddenSet.size >= names.length) {
+        state.hiddenSet.clear();
+        e.currentTarget.textContent = "Hide all";
+      } else {
+        names.forEach((n) => state.hiddenSet.add(n));
+        e.currentTarget.textContent = "Show all";
+      }
+      renderLegendAndTable();
+      draw();
     });
 
     if (typeof ResizeObserver === "function" && canvas && canvas.parentElement) {

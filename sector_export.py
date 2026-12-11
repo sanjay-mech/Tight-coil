@@ -428,26 +428,34 @@ def refresh_sector_data(
                 asof_ymd=data_asof,
                 max_days=250,
             )
+            rrg_payload = compute_rrg_payload(
+                close_df=close_df,
+                sector_map=sector_map,
+                asof_ymd=data_asof,
+                min_stocks=3,
+            )
             _atomic_write_json(sector_dir / "leaders.json", leaders_payload, compact=True)
             _atomic_write_json(sector_dir / "clusters.json", clusters_payload, compact=True)
             _atomic_write_json(sector_dir / "closes.json", closes_payload, compact=True)
+            if rrg_payload.get("weekly", {}).get("sectors"):
+                _atomic_write_json(sector_dir / "rrg.json", rrg_payload, compact=True)
+                summary["updated"].append("rrg.json")
             summary["updated"].extend(["leaders.json", "clusters.json", "closes.json"])
         else:
             log.warning("Sector close matrix empty; keeping existing leaders/clusters/closes if present")
-            for fn in ("leaders.json", "clusters.json", "closes.json"):
+            for fn in ("leaders.json", "clusters.json", "closes.json", "rrg.json"):
                 if (sector_dir / fn).exists():
                     summary["kept_seeded"].append(fn)
     except Exception as exc:
         log.warning("Failed building leaders/clusters/closes (%s); keeping existing files", exc)
-        for fn in ("leaders.json", "clusters.json", "closes.json"):
+        for fn in ("leaders.json", "clusters.json", "closes.json", "rrg.json"):
             if (sector_dir / fn).exists():
                 summary["kept_seeded"].append(fn)
 
     # 5. TODO(sector_export): Proprietary multi-month Sector Desk engines kept seeded unless reproduced locally:
-    # - rrg.json: JdK RS-Ratio / RS-Momentum trails vs Nifty MidSmallcap 400
     # - setups-daily.json & setups-weekly.json: Sector Desk swing pattern detector across 1,700+ symbols
     # - read.json / sessions.json / highs-lows.json / sectors.json: Market breadth >50DMA & composite ranking
-    for seeded_name in ("read.json", "sessions.json", "sectors.json", "rrg.json", "setups-daily.json", "setups-weekly.json", "highs-lows.json"):
+    for seeded_name in ("read.json", "sessions.json", "sectors.json", "setups-daily.json", "setups-weekly.json", "highs-lows.json"):
         if (sector_dir / seeded_name).exists():
             summary["kept_seeded"].append(seeded_name)
 
@@ -854,6 +862,108 @@ def build_closes_payload(
         "dates": dates,
         "symbols": symbols,
         "closes": closes_matrix,
+    }
+
+
+def _jdk_rrg_trail(
+    sec_index: "pd.Series",
+    bench_index: "pd.Series",
+    window: int,
+    tail_len: int,
+) -> Optional[List[List[float]]]:
+    """Compute trailing JdK [RS-Ratio, RS-Momentum] pairs around 100 from sector & benchmark indices."""
+    import numpy as np
+
+    aligned = sec_index.align(bench_index, join="inner")
+    s_ser, b_ser = aligned[0].dropna(), aligned[1].dropna()
+    common = s_ser.index.intersection(b_ser.index)
+    if len(common) < max(window + tail_len + 2, 12):
+        return None
+    s_vals = s_ser.loc[common].astype(float)
+    b_vals = b_ser.loc[common].astype(float).replace(0.0, np.nan)
+    rs = (100.0 * (s_vals / b_vals)).dropna()
+    if len(rs) < window + tail_len + 1:
+        return None
+
+    rm = rs.rolling(window).mean()
+    rstd = rs.rolling(window).std(ddof=0).clip(lower=1e-6)
+    rs_ratio = 100.0 + ((rs - rm) / rstd) * 1.5
+
+    roc = rs_ratio.diff(1)
+    mm = roc.rolling(max(4, window // 2)).mean()
+    mstd = roc.rolling(max(4, window // 2)).std(ddof=0).clip(lower=1e-6)
+    rs_mom = 100.0 + ((roc - mm) / mstd) * 1.5
+
+    valid = rs_ratio.notna() & rs_mom.notna()
+    rr_tail = rs_ratio[valid].tail(tail_len)
+    rm_tail = rs_mom[valid].tail(tail_len)
+    if len(rr_tail) < 2:
+        return None
+    return [[round(float(x), 2), round(float(y), 2)] for x, y in zip(rr_tail.tolist(), rm_tail.tolist())]
+
+
+def compute_rrg_payload(
+    close_df: "pd.DataFrame",
+    sector_map: Dict[str, Any],
+    asof_ymd: str,
+    min_stocks: int = 3,
+    tail_len: int = 5,
+) -> Dict[str, Any]:
+    """
+    Compute JdK RS-Ratio & RS-Momentum trails across ALL broad sectors and ALL fine industries
+    (min ``min_stocks``) for both Weekly and Daily timeframes vs the equal-weighted tracked market.
+    """
+    import pandas as pd
+
+    if close_df.empty or len(close_df) < 30:
+        return {"asof": asof_ymd, "benchmark": "Tracked Market (Eq-Wt)", "weekly": {"dates": [], "sectors": {}}, "daily": {"dates": [], "sectors": {}}}
+
+    df = close_df.sort_index().copy()
+    df.index = pd.to_datetime(df.index)
+    rets = df.pct_change().replace([float("inf"), float("-inf")], float("nan"))
+    mkt_ret = rets.mean(axis=1, skipna=True).fillna(0.0)
+    bench_daily = (1.0 + mkt_ret).cumprod() * 100.0
+
+    sym_meta = sector_map.get("symbols") or {}
+    sec_groups: Dict[str, List[str]] = {}
+    ind_groups: Dict[str, List[str]] = {}
+    for sym in df.columns:
+        meta = sym_meta.get(sym) or {}
+        sec = str(meta.get("sector") or "").strip()
+        ind = str(meta.get("industry") or "").strip()
+        if sec and sec.lower() != "other":
+            sec_groups.setdefault(sec, []).append(sym)
+        if ind and ind.lower() != "other":
+            ind_groups.setdefault(ind, []).append(sym)
+
+    def _build_group_block(groups: Dict[str, List[str]], is_weekly: bool) -> Dict[str, Any]:
+        if is_weekly:
+            bench_ser = bench_daily.resample("W-FRI").last().dropna()
+            win = 10
+        else:
+            bench_ser = bench_daily
+            win = 14
+        dates_list = [d.strftime("%Y-%m-%d") for d in bench_ser.tail(tail_len).index]
+        out_secs: Dict[str, List[List[float]]] = {}
+        for name in sorted(groups.keys()):
+            cols = [c for c in groups[name] if c in rets.columns]
+            if len(cols) < min_stocks:
+                continue
+            grp_ret = rets[cols].mean(axis=1, skipna=True).fillna(0.0)
+            grp_daily = (1.0 + grp_ret).cumprod() * 100.0
+            grp_ser = grp_daily.resample("W-FRI").last().dropna() if is_weekly else grp_daily
+            trail = _jdk_rrg_trail(grp_ser, bench_ser, window=win, tail_len=tail_len)
+            if trail:
+                out_secs[name] = trail
+        return {"dates": dates_list, "sectors": out_secs}
+
+    return {
+        "asof": asof_ymd,
+        "benchmark": "Tracked Market (Eq-Wt)",
+        "weekly": _build_group_block(sec_groups, is_weekly=True),
+        "daily": _build_group_block(sec_groups, is_weekly=False),
+        "industries_weekly": _build_group_block(ind_groups, is_weekly=True),
+        "industries_daily": _build_group_block(ind_groups, is_weekly=False),
     }
 
 

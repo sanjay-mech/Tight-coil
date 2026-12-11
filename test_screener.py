@@ -2773,5 +2773,27 @@ def test_sector_leaders_clusters_and_closes_calculations() -> None:
     assert closes_p["closes"][b3_idx][0] is None
     assert closes_p["closes"][b3_idx][-1] == 4500
 
+    # RRG computation covers all broad sectors (>=3 stocks) and industries, not capped at 7
+    rrg_dates = pd.bdate_range("2026-01-01", periods=100).strftime("%Y-%m-%d").tolist()
+    rrg_cols = {}
+    rrg_sym_meta = {}
+    for s_idx in range(9):
+        sec_name = f"Sector{s_idx}"
+        ind_name = f"Industry{s_idx}"
+        for k in range(3):
+            sym = f"S{s_idx}_{k}"
+            rrg_cols[sym] = [100.0 + i * (0.2 + 0.05 * s_idx) for i in range(100)]
+            rrg_sym_meta[sym] = {"sector": sec_name, "industry": ind_name}
+    rrg_df = pd.DataFrame(rrg_cols, index=rrg_dates)
+    rrg_p = sector_export.compute_rrg_payload(
+        rrg_df,
+        {"symbols": rrg_sym_meta},
+        asof_ymd=rrg_dates[-1],
+        min_stocks=3,
+    )
+    assert len(rrg_p["daily"]["sectors"]) == 9
+    assert len(rrg_p["industries_daily"]["sectors"]) == 9
+    assert len(rrg_p["weekly"]["sectors"]) == 9
+
 
 
