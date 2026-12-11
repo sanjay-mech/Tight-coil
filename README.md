@@ -58,17 +58,19 @@ Other useful flags:
 - `--telegram` — send Telegram alerts for new signals (tags `(forming)` vs `(confirmed)`)
 - `--telegram-confirm` — send Telegram follow-up messages when a forming signal confirms or fades at bar close
 
-## Dashboard
+## Legacy Desktop App & Streamlit Dashboard (`legacy/`)
 
-Launch the interactive Streamlit dashboard (multi-timeframe tables, near-misses, Plotly candlestick + EMA + coil-box chart inspector, rule checklist, `signals_log.csv` viewer, and backtest runner):
+The older local Streamlit dashboard (`legacy/dashboard.py`), WebView wrapper (`legacy/app_launcher.py`), and PyInstaller spec (`legacy/TightCoilScreener.spec`) have been moved to `legacy/`. The primary web UI lives in `docs/`.
+
+To still run the legacy Streamlit dashboard locally:
 ```powershell
-streamlit run dashboard.py
+streamlit run legacy/dashboard.py
 ```
 
-## Standalone Windows `.exe`
+### Legacy Windows `.exe` (optional)
 
-A standalone single-file Windows desktop application is built at `dist\TightCoilScreener.exe`:
-- **Desktop App mode (default)**: Double-click `TightCoilScreener.exe` to open the full interactive dashboard inside its own native Windows application window (Edge WebView2, no external browser tab required). Cache and logs (`cache/`, `signals_log.csv`, `fno_symbols.txt`) are saved alongside the `.exe`.
+If rebuilt from `legacy/TightCoilScreener.spec`, `dist\TightCoilScreener.exe` supports:
+- **Desktop App mode (default)**: Opens the Streamlit dashboard inside Edge WebView2 (`cache/`, `signals_log.csv`, `fno_symbols.txt` saved next to the `.exe`).
 - **Terminal CLI mode**: Pass CLI flags directly, e.g.:
   ```powershell
   .\dist\TightCoilScreener.exe --cli --once --near --tf "15m,1h,1d"
@@ -76,7 +78,7 @@ A standalone single-file Windows desktop application is built at `dist\TightCoil
   ```
 - **Rebuild**:
   ```powershell
-  pyinstaller --noconfirm --clean TightCoilScreener.spec
+  pyinstaller --noconfirm --clean legacy/TightCoilScreener.spec
   ```
 
 ## Configuration

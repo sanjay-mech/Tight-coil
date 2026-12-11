@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import datetime as dt
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
 import pytest
+
+_LEGACY_DIR = Path(__file__).resolve().parent / "legacy"
+if str(_LEGACY_DIR) not in sys.path:
+    sys.path.insert(0, str(_LEGACY_DIR))
 
 from providers import (
     IST,
@@ -1295,7 +1300,7 @@ def test_secret_redaction_filter_masks_credentials_and_tokens(
     assert "[REDACTED]" in msg
 
     # Verify SRI integrity attribute present on html2canvas in dashboard source
-    dash_src = (Path(__file__).parent / "dashboard.py").read_text(encoding="utf-8")
+    dash_src = (Path(__file__).parent / "legacy" / "dashboard.py").read_text(encoding="utf-8")
     assert 'integrity="sha384-' in dash_src
     assert "time.sleep(" not in dash_src
 
@@ -1425,7 +1430,7 @@ def test_bse_suffix_young_ipo_3_to_n_coil_and_separate_universes(
     assert resolve_universe("All NSE Stocks", fno_path=all_path) == ["NEWIPO", "OLDCO"]
     assert resolve_universe("Young IPOs (< 1 Year)", fno_path=ipo_path) == ["NEWIPO"]
     # Verify sidebar remains clean (no extra sliders added)
-    assert "coil_min_bars" not in (Path(__file__).parent / "dashboard.py").read_text(encoding="utf-8")
+    assert "coil_min_bars" not in (Path(__file__).parent / "legacy" / "dashboard.py").read_text(encoding="utf-8")
 
 
 def test_export_site_generates_summary_and_charts(
@@ -1500,8 +1505,9 @@ def test_export_site_generates_summary_and_charts(
     assert chart_file.exists()
     chart_json = json.loads(chart_file.read_text(encoding="utf-8"))
     tf_1d = chart_json["timeframes"]["1d"]
-    assert len(tf_1d["candles"]) == 60
-    assert len(tf_1d["ema9"]) > 0
+    assert tf_1d.get("fmt") == "c2"
+    assert len(tf_1d["bars"]) == 60
+    assert any(b[6] is not None for b in tf_1d["bars"])  # ema9 populated
     assert tf_1d["pivots"] is not None
     assert tf_1d["coil_box"] is not None
     assert tf_1d["eval"]["passed_required"] is True
@@ -1687,7 +1693,9 @@ def test_phase8_rsi_targets_nifty_rs_outcomes_and_daily_wrap(
     assert "Daily Close Wrap" in alerts[1]
 
     chart_json = json.loads((out_dir / "charts" / "COILBK.json").read_text(encoding="utf-8"))
-    assert len(chart_json["timeframes"]["1d"]["rsi14"]) > 0
+    tf_1d = chart_json["timeframes"]["1d"]
+    assert tf_1d.get("fmt") == "c2"
+    assert any(b[10] is not None for b in tf_1d["bars"])  # rsi14 populated
 
 
 def test_phase9_high52w_early_entries_and_earnings_cache(
@@ -2188,9 +2196,428 @@ def test_young_ipo_20_to_35_daily_bars_evaluated_for_watchlist_and_breakout():
     assert ev_bk.passed_required is True
 
 
+def test_sector_desk_six_bug_invariants():
+    import json
+    from pathlib import Path
+    import sector_export
+    import tools.convert_sector_reference as conv
+
+    sec_dir = Path("docs/data/sector")
+
+    # 1. Nifty vs 52W High extracted from .lede and never null in seeded read.json
+    read_doc = json.loads((sec_dir / "read.json").read_text(encoding="utf-8"))
+    assert read_doc["nifty_pct_from_high"] is not None
+    assert float(read_doc["nifty_pct_from_high"]) < 0
+    parsed = conv._parse_read_block(
+        '<section id="read"><h2>Mixed</h2><p class="lede">The Nifty 50 is 2.5% under its one-year high.</p></section>',
+        {"mkt": {"dates": ["10/12/26"], "p50": [50.7], "n1": [1], "n6": [1], "n52": [1], "thrust": [38], "read": ["mixed"], "n": 1724, "today": {"p50": 50.7}}},
+    )
+    assert parsed["nifty_pct_from_high"] == -2.5
+
+    # 2. Clean Top 7 sector header copy in docs/sector.js (no "Streak ...</strong>d")
+    sector_js = Path("docs/sector.js").read_text(encoding="utf-8")
+    assert "Streak <strong>" not in sector_js
+    assert ">d " not in sector_js
+
+    # 3. Sector Desk read.json tracks its own count (1,724) separately from Scanner's summary.json
+    assert read_doc["total_stocks"] == 1724
+
+    # 4. Canonical sector_map.json maps symbols -> { sector (broad), industry (fine) }
+    smap = json.loads((sec_dir / "sector_map.json").read_text(encoding="utf-8"))
+    assert smap["count"] >= 3000
+    assert smap["symbols"]["TCS"] == {"sector": "IT", "industry": "Information Technology"}
+    assert smap["symbols"]["RELIANCE"] == {"sector": "Energy", "industry": "Oil Gas & Consumable Fuels"}
+    assert conv.map_industry_to_sector("Chemicals") == "Materials"
+    assert conv.map_industry_to_sector("Defence & aerospace") == "Industrials"
+
+    # 5. Last Sessions ordered chronologically ascending and ending at read_doc["asof"]
+    sessions = json.loads((sec_dir / "sessions.json").read_text(encoding="utf-8"))["sessions"]
+    dates = [s["date"] for s in sessions]
+    assert dates == sorted(dates)
+    assert dates[-1] == read_doc["asof"]
+    assert len(dates) >= 250
+
+    # 6. Unique deterministic ranks (-score, -1M, -1W, name) in Top 7 & NSE Indices + parse_nse_all_indices
+    idx_rows = json.loads((sec_dir / "indices.json").read_text(encoding="utf-8"))["indices"]
+    ranks = [r["rank"] for r in idx_rows]
+    assert ranks == list(range(1, len(idx_rows) + 1))
+    assert idx_rows[0]["sector"] == "Textiles" and idx_rows[1]["sector"] == "PSU Bank"
+
+    tied_out = sector_export.parse_nse_all_indices(
+        {
+            "data": [
+                {"key": "SECTOR", "index": "PSU Bank", "percentChange": 0.5, "perChange30d": 9.9, "perChange365d": 12.0},
+                {"key": "SECTOR", "index": "Textiles", "percentChange": 0.3, "perChange30d": 13.2, "perChange365d": 18.0},
+            ]
+        },
+        {"indices": [
+            {"sector": "PSU Bank", "rank": 1, "score": 87, "ret_1w_pct": 4.0},
+            {"sector": "Textiles", "rank": 2, "score": 87, "ret_1w_pct": 2.2, "note": "own group"},
+        ]},
+        "2026-12-10",
+    )
+    assert [x["sector"] for x in tied_out["indices"]] == ["Textiles", "PSU Bank"]
+    assert [x["rank"] for x in tied_out["indices"]] == [1, 2]
 
 
+def test_sector_join_filter_and_track_record_stats():
+    import json
+    import subprocess
+    from pathlib import Path
 
+    sec_dir = Path("docs/data/sector")
+    sector_js_path = Path("docs/sector.js").resolve()
+    app_js = Path("docs/app.js").read_text(encoding="utf-8")
+    alerts_js = Path("docs/alerts.js").read_text(encoding="utf-8")
+    index_html = Path("docs/index.html").read_text(encoding="utf-8")
+    style_css = Path("docs/style.css").read_text(encoding="utf-8")
+
+    # Static UI & state integration invariants (#7-#11)
+    assert "tightcoil-leading-only" in app_js
+    assert 'p.has("lead")' in alerts_js and 'p.set("lead", "1")' in alerts_js
+    assert "col-ind-badge" in app_js and ".col-ind-badge" in style_css
+    assert "tabCountScanner" in index_html and "tabCountSignals" in index_html and "tabCountOutcomes" in index_html
+    assert "inspectorSectorBlock" in index_html and "trackRecordSectorSummary" in index_html
+    assert 'host.setAttribute("role", "button")' in app_js  # #marketReadStrip clickable
+
+    node_script = rf"""
+    const fs = require('fs');
+    const vm = require('vm');
+    const path = require('path');
+
+    const sectorDir = {json.dumps(str(sec_dir.resolve()))};
+    const meta = {{
+      read: JSON.parse(fs.readFileSync(path.join(sectorDir, 'read.json'), 'utf8')),
+      sectors: JSON.parse(fs.readFileSync(path.join(sectorDir, 'sectors.json'), 'utf8')),
+      sectorMap: JSON.parse(fs.readFileSync(path.join(sectorDir, 'sector_map.json'), 'utf8')),
+      indices: JSON.parse(fs.readFileSync(path.join(sectorDir, 'indices.json'), 'utf8')),
+    }};
+
+    const sandbox = {{
+      window: {{}},
+      document: {{ querySelector: () => null, querySelectorAll: () => [], getElementById: () => null }},
+      localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+      console,
+    }};
+    sandbox.window.TightCoilApp = {{
+      esc: (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      fmtNum: (v, d = 2) => (v == null ? '-' : Number(v).toFixed(d)),
+      fmtPct: (v) => `${{Number(v) > 0 ? '+' : ''}}${{Number(v).toFixed(2)}}%`,
+      getSectorMeta: () => meta,
+    }};
+    vm.runInNewContext(fs.readFileSync({json.dumps(str(sector_js_path))}, 'utf8'), sandbox);
+    const S = sandbox.window.TightCoilSector;
+
+    // Join logic: known Top-7 symbol
+    const chem = S.resolveSymbolSector('CHEMPLASTS', meta);
+    if (!chem || chem.industry !== 'Chemicals' || chem.sector !== 'Materials' || chem.rank !== 1 || !chem.in_top7) {{
+      throw new Error('Bad CHEMPLASTS join: ' + JSON.stringify(chem));
+    }}
+    const badge = S.renderIndustryBadge('CHEMPLASTS', meta);
+    if (!badge.includes('Chemicals #1') || !badge.includes('data-sector-jump="Chemicals"')) {{
+      throw new Error('Bad badge HTML: ' + badge);
+    }}
+
+    // Missing symbol handled gracefully: null info, empty badge, no error
+    const missing = S.resolveSymbolSector('TOTALLYMISSINGXYZ', meta);
+    if (missing !== null) throw new Error('Expected null for missing symbol');
+    if (S.renderIndustryBadge('TOTALLYMISSINGXYZ', meta) !== '') throw new Error('Expected empty badge for missing symbol');
+
+    // Rank at signal predates cutoff (2026-12-03 < 2026-12-10) -> predates=true, rank=null
+    const oldRk = S.getRankAtSignal({{ symbol: 'CHEMPLASTS', date: '2026-12-03' }}, meta);
+    if (!oldRk.predates || oldRk.rank !== null) throw new Error('Old date should predate: ' + JSON.stringify(oldRk));
+    const curRk = S.getRankAtSignal({{ symbol: 'CHEMPLASTS', date: '2026-12-10' }}, meta);
+    if (curRk.predates || curRk.rank !== 1 || !curRk.inTop7) throw new Error('Current date failed: ' + JSON.stringify(curRk));
+
+    // Track Record win rate & average R summary calculation (point-in-time >= asof)
+    const sampleTrades = [
+      {{ symbol: 'CHEMPLASTS', date: '2026-12-10', price: 100, sl: 95, target: 110, risk_pct: 5, outcome: 'TARGET HIT' }},
+      {{ symbol: 'CHEMPLASTS', date: '2026-12-10', price: 100, sl: 95, target: 110, risk_pct: 5, outcome: 'SL HIT' }},
+      {{ symbol: 'TCS', date: '2026-12-10', price: 100, sl: 95, target: 110, risk_pct: 5, gain_7d_pct: 5.0, outcome: 'CLOSED 7D' }},
+    ];
+    const stats = S.computeTrackRecordSectorStats(sampleTrades, meta);
+    if (!stats.usingPointInTime || stats.top7.n !== 2 || Math.abs(stats.top7.winRatePct - 50.0) > 1e-6 || Math.abs(stats.top7.avgR - 0.5) > 1e-6) {{
+      throw new Error('Bad Top7 stats: ' + JSON.stringify(stats));
+    }}
+    if (stats.other.n !== 1 || Math.abs(stats.other.winRatePct - 100.0) > 1e-6 || Math.abs(stats.other.avgR - 1.0) > 1e-6) {{
+      throw new Error('Bad Other stats: ' + JSON.stringify(stats));
+    }}
+    console.log('OK');
+    """
+    proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Node assertion failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+
+
+def test_reliability_deep_links_migration_stamps_and_workflows():
+    import json
+    import subprocess
+    from pathlib import Path
+
+    # 13. Split workflows & separate concurrency groups + rebase
+    wf_scan = Path(".github/workflows/update-site.yml").read_text(encoding="utf-8")
+    wf_sec = Path(".github/workflows/update-sector-data.yml").read_text(encoding="utf-8")
+    assert "sector_export.py" not in wf_scan and "--sector-only" not in wf_scan
+    assert "group: update-tight-coil-site" in wf_scan
+    assert "git pull --rebase" in wf_scan
+    assert "group: update-tight-coil-sector-data" in wf_sec
+    assert 'cron: "30 13 * * 1-5"' in wf_sec and "workflow_dispatch:" in wf_sec
+    assert "python sector_export.py" in wf_sec
+    assert "git add docs/data/sector" in wf_sec
+    assert "git pull --rebase" in wf_sec
+
+    # 15 & 17. Mobile sheet & skeletons in HTML
+    index_html = Path("docs/index.html").read_text(encoding="utf-8")
+    assert "mobMoreHowItWorks" in index_html
+    assert "t.me/tradematricx" in index_html
+    assert "outcomesOverallSummary" in index_html
+    assert "watchlistAlertsPanel" in index_html
+    assert "inspectorAlertBtn" in index_html
+
+    alerts_js_path = Path("docs/alerts.js").resolve()
+    node_script = rf"""
+    const fs = require('fs');
+    const vm = require('vm');
+
+    const storeData = {{
+      'tightcoil-starred': JSON.stringify(['ABB']),
+      'sd-stars': JSON.stringify(['CHEMPLASTS', 'tcs']),
+      'sd-hold': JSON.stringify(['RELIANCE', {{ symbol: 'INFY', qty: 10, avgPrice: 1500 }}]),
+    }};
+    const fakeStorage = {{
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(storeData, k) ? storeData[k] : null),
+      setItem: (k, v) => {{ storeData[k] = String(v); }},
+      removeItem: (k) => {{ delete storeData[k]; }},
+    }};
+
+    const sandbox = {{ window: {{}}, localStorage: fakeStorage, console, Date, Set, Map, Array, Object, JSON, URLSearchParams }};
+    sandbox.window = sandbox;
+    vm.runInNewContext(fs.readFileSync({json.dumps(str(alerts_js_path))}, 'utf8'), sandbox);
+    const A = sandbox.TightCoilAlerts;
+
+    // 16. Deep links: valid params + safe ignoring of unknown values
+    const ok = A.parseDeepLinkParams('?sym=abb&view=sectors&tf=1H&univ=F%26O&lead=1&sector=Industrials&industry=Industrial+machinery');
+    if (ok.sym !== 'ABB' || ok.view !== 'sectors' || ok.tf !== '1h' || ok.univ !== 'F&O' || ok.lead !== true || ok.sector !== 'Industrials' || ok.industry !== 'Industrial machinery') {{
+      throw new Error('Failed valid deep-link parse: ' + JSON.stringify(ok));
+    }}
+    const built = A.buildDeepLinkSearch({{ activeView: 'scanner', tf: '1h', univ: 'F&O', sectorFilter: 'Industrials', industryFilter: 'Textiles', leadingOnly: true, selectedSymbol: 'ABB', chartTf: '1h' }});
+    if (!built.includes('sector=Industrials') || !built.includes('industry=Textiles') || !built.includes('lead=1') || !built.includes('sym=ABB')) {{
+      throw new Error('Bad buildDeepLinkSearch: ' + built);
+    }}
+    const bad = A.parseDeepLinkParams('?sym=<script>&view=badview&tf=99m&univ=CRYPTO&lead=yes&sector=<b>x</b>');
+    if (Object.keys(bad).length !== 0) {{
+      throw new Error('Unknown/unsafe values should be ignored: ' + JSON.stringify(bad));
+    }}
+
+    // 19. Migration: single watchlist + backup keys + idempotency
+    const res1 = A.migrateSectorDeskStorage(fakeStorage);
+    if (!res1.migrated) throw new Error('Expected migration: ' + JSON.stringify(res1));
+    const stars = JSON.parse(fakeStorage.getItem('tightcoil-starred'));
+    for (const s of ['ABB', 'CHEMPLASTS', 'TCS', 'RELIANCE', 'INFY']) {{
+      if (!stars.includes(s)) throw new Error('Missing migrated star ' + s);
+    }}
+    const holds = JSON.parse(fakeStorage.getItem('tightcoil-holdings'));
+    if (!holds.some((h) => h.symbol === 'INFY' && h.qty === 10 && h.avgPrice === 1500)) {{
+      throw new Error('Missing migrated holding INFY');
+    }}
+    if (!fakeStorage.getItem('tightcoil-backup-sd-stars') || !fakeStorage.getItem('tightcoil-backup-sd-hold')) {{
+      throw new Error('Backup copies missing');
+    }}
+    if (fakeStorage.getItem('sd-stars') !== null || fakeStorage.getItem('sd-hold') !== null) {{
+      throw new Error('Legacy keys should be removed after backup + merge');
+    }}
+    const res2 = A.migrateSectorDeskStorage(fakeStorage);
+    if (!res2.alreadyDone) throw new Error('Second run must be idempotent');
+
+    // 12. Holiday-aware trading day count & stale warnings
+    // 2026-12-24 -> 2026-12-28 spans Fri Dec 25 (NSE Christmas holiday) + Sat/Sun -> only 1 trading day (Mon Dec 28)
+    const td = A.countTradingDaysSince('2026-12-24', new Date('2026-12-28T10:00:00Z'));
+    if (td !== 1) throw new Error('Expected 1 trading day over holiday weekend, got ' + td);
+    const stamps = A.getFreshnessStamps(
+      {{ generated_at_ist: '2026-12-10 10:00 IST', generated_at_utc: '2026-12-10T04:30:00Z' }},
+      {{ sectors: {{ asof: '2026-12-01' }} }},
+      {{ marketOpen: true }},
+      Date.parse('2026-12-10T05:10:00Z') // 40m old scan (>20m cycle) + >3 trading days old sectors
+    );
+    if (!stamps.scanStale || !stamps.sectorsStale || !stamps.scanText.startsWith('Scan:') || !stamps.sectorsText.startsWith('Sectors:')) {{
+      throw new Error('Bad freshness stamps: ' + JSON.stringify(stamps));
+    }}
+
+    // 18. Per-stock alerts matching & dedupe
+    A.toggleAlert('ABB', '1d', fakeStorage);
+    const fakeSummary = {{ results: {{ '1d': {{ breakouts: [{{ symbol: 'ABB', close: 6200, status_label: 'Triggered', timestamp: '2026-12-10' }}] }} }} }};
+    const hits1 = A.findMatchingBreakoutHits(fakeSummary, fakeStorage);
+    const hits2 = A.findMatchingBreakoutHits(fakeSummary, fakeStorage);
+    if (hits1.length !== 1 || hits2.length !== 0) throw new Error('Alert fire/dedupe failed');
+
+    console.log('OK');
+    """
+    proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Node assertion failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+
+
+def test_chart_trimming_round_trip_preserves_ema200_levels_and_rsi() -> None:
+    import export_site
+    from screener import compute_indicators, evaluate_latest_bar
+
+    df = _make_coiled_breakout_df(n_trend=250, coil_bars=12, loose_coil=False)
+    df.index = pd.bdate_range(end="2026-12-10", periods=len(df), tz=IST)
+    ev = evaluate_latest_bar(df, "TESTTRIM", "1d", CONFIG)
+    assert ev is not None
+
+    trimmed = export_site.build_symbol_chart_json(
+        symbol="TESTTRIM",
+        universe_tag="F&O",
+        bars_by_tf={"1d": df},
+        evals_by_tf={"1d": ev},
+        confluence_by_tf={"1d": {}},
+        cfg=CONFIG,
+        generated_at="2026-12-11T10:00:00Z",
+        bars_to_show=export_site.DEFAULT_CHART_BARS,
+    )
+    full = export_site.build_symbol_chart_json(
+        symbol="TESTTRIM",
+        universe_tag="F&O",
+        bars_by_tf={"1d": df},
+        evals_by_tf={"1d": ev},
+        confluence_by_tf={"1d": {}},
+        cfg=CONFIG,
+        generated_at="2026-12-11T10:00:00Z",
+        bars_to_show=260,
+    )
+
+    tf_trim = trimmed["timeframes"]["1d"]
+    tf_full = full["timeframes"]["1d"]
+    assert tf_trim.get("fmt") == "c2"
+    assert len(tf_trim["bars"]) == export_site.DEFAULT_CHART_BARS
+
+    # Verify EMAs (especially EMA200 warmed on full 260 bars) and RSI14 match on the overlapping tail
+    trim_bars = tf_trim["bars"]
+    full_tail = tf_full["bars"][-export_site.DEFAULT_CHART_BARS :]
+    assert len(trim_bars) == len(full_tail)
+    for b_t, b_f in zip(trim_bars, full_tail):
+        assert len(b_t) == 11
+        assert b_t[0] == b_f[0]
+        # Tick-rounded OHLC (multiple of 0.05) and exact EMA/RSI match
+        for idx in range(1, 5):
+            assert abs((b_t[idx] * 20) - round(b_t[idx] * 20)) < 1e-6
+            assert b_t[idx] == b_f[idx]
+        for idx in (6, 7, 8, 9, 10):
+            assert b_t[idx] == b_f[idx]
+    assert trim_bars[-1][9] is not None and trim_bars[0][9] is not None
+
+    # Levels (breakout, stop, 2R, 3R, coil box, pivots) remain identical
+    for k in ("breakout_level", "stop", "target_2r", "target_3r"):
+        assert abs(tf_trim["eval"][k] - tf_full["eval"][k]) <= 0.05
+    assert tf_trim["coil_box"] == tf_full["coil_box"]
+    assert tf_trim["pivots"] == tf_full["pivots"]
+
+    # Check backward-compatible trim_chart_payload + trim_summary_payload
+    legacy_payload = {
+        "symbol": "TESTTRIM",
+        "timeframes": {
+            "1d": {
+                "candles": [
+                    {"time": b[0], "open": b[1], "high": b[2], "low": b[3], "close": b[4], "volume": b[5]}
+                    for b in tf_full["bars"]
+                ],
+                "ema9": [{"time": b[0], "value": b[6]} for b in tf_full["bars"] if b[6] is not None],
+                "ema21": [{"time": b[0], "value": b[7]} for b in tf_full["bars"] if b[7] is not None],
+                "ema50": [{"time": b[0], "value": b[8]} for b in tf_full["bars"] if b[8] is not None],
+                "ema200": [{"time": b[0], "value": b[9]} for b in tf_full["bars"] if b[9] is not None],
+                "rsi14": [{"time": b[0], "value": b[10]} for b in tf_full["bars"] if b[10] is not None],
+                "eval": dict(tf_full["eval"]),
+                "pivots": tf_full["pivots"],
+            }
+        },
+    }
+    compacted = export_site.trim_chart_payload(legacy_payload, max_bars=90)
+    assert compacted["timeframes"]["1d"]["fmt"] == "c2"
+    assert len(compacted["timeframes"]["1d"]["bars"]) == 90
+    assert compacted["timeframes"]["1d"]["bars"][-1][9] == tf_full["bars"][-1][9]
+
+    summary_sample = {
+        "results": {
+            "1d": {
+                "breakouts": [{"symbol": "TESTTRIM", "close": 100.123, "rule_details": [{"id": "trend"}]}],
+                "coiling_watchlist": [],
+                "near_misses": [],
+            }
+        }
+    }
+    trimmed_summary = export_site.trim_summary_payload(summary_sample)
+    assert "rule_details" not in trimmed_summary["results"]["1d"]["breakouts"][0]
+
+    # Verify JS unpackChartTf handles both compact c2 and legacy dicts cleanly
+    import json
+    import subprocess
+    app_js = (Path(__file__).parent / "docs" / "app.js").read_text(encoding="utf-8")
+    # Extract unpackChartTf function safely via Node VM test on trimmed payload
+    js_check = f"""
+    const fs = require('fs');
+    const src = fs.readFileSync({json.dumps(str(Path(__file__).parent / "docs" / "app.js"))}, 'utf8');
+    const fnMatch = src.match(/function unpackChartTf\\(tfData\\)[\\s\\S]*?^  \\}}/m);
+    if (!fnMatch) throw new Error('unpackChartTf not found');
+    const unpack = eval('(' + fnMatch[0].replace('function unpackChartTf', 'function') + ')');
+    const uCompact = unpack({json.dumps(tf_trim)});
+    const uFullLegacy = unpack({{
+      candles: {json.dumps([{"time": b[0], "open": b[1], "high": b[2], "low": b[3], "close": b[4], "volume": b[5]} for b in tf_full["bars"]])},
+      ema9: {json.dumps([{"time": b[0], "value": b[6]} for b in tf_full["bars"] if b[6] is not None])},
+      ema21: {json.dumps([{"time": b[0], "value": b[7]} for b in tf_full["bars"] if b[7] is not None])},
+      ema50: {json.dumps([{"time": b[0], "value": b[8]} for b in tf_full["bars"] if b[8] is not None])},
+      ema200: {json.dumps([{"time": b[0], "value": b[9]} for b in tf_full["bars"] if b[9] is not None])},
+      rsi14: {json.dumps([{"time": b[0], "value": b[10]} for b in tf_full["bars"] if b[10] is not None])}
+    }});
+    if (uCompact.candles.length !== 90) throw new Error('Bad unpacked candle len');
+    if (uCompact.ema200.length !== 90) throw new Error('EMA200 missing on compact view');
+    if (uCompact.ema200[89].value !== uFullLegacy.ema200[uFullLegacy.ema200.length - 1].value) throw new Error('EMA200 mismatch');
+    if (uCompact.rsi14[uCompact.rsi14.length - 1].value !== uFullLegacy.rsi14[uFullLegacy.rsi14.length - 1].value) throw new Error('RSI14 mismatch');
+    console.log('OK');
+    """
+    proc = subprocess.run(["node", "-"], input=js_check, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"JS unpack check failed:\n{proc.stderr}\n{proc.stdout}"
+
+
+def test_export_disclaimer_leading_filter_and_ci_workflows() -> None:
+    import json
+    import subprocess
+
+    root = Path(__file__).parent
+    alerts_js = root / "docs" / "alerts.js"
+    app_js = root / "docs" / "app.js"
+    sector_js = root / "docs" / "sector.js"
+
+    # 1. Verify EXPORT_DISCLAIMER constant and usage across export paths
+    node_script = f"""
+    const fs = require('fs');
+    const vm = require('vm');
+    const sandbox = {{ window: {{}}, localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }}, console, Date, Set, Map, Array, Object, JSON, URLSearchParams }};
+    sandbox.window = sandbox;
+    vm.runInNewContext(fs.readFileSync({json.dumps(str(alerts_js))}, 'utf8'), sandbox);
+    const expected = 'Educational only. Not financial advice. Not SEBI-registered.';
+    if (sandbox.TightCoilAlerts.EXPORT_DISCLAIMER !== expected) {{
+      throw new Error('Unexpected EXPORT_DISCLAIMER: ' + sandbox.TightCoilAlerts.EXPORT_DISCLAIMER);
+    }}
+    const appSrc = fs.readFileSync({json.dumps(str(app_js))}, 'utf8');
+    const secSrc = fs.readFileSync({json.dumps(str(sector_js))}, 'utf8');
+    if (!appSrc.includes('TightCoilAlerts.EXPORT_DISCLAIMER')) throw new Error('app.js missing EXPORT_DISCLAIMER');
+    if (!secSrc.includes('TightCoilAlerts.EXPORT_DISCLAIMER')) throw new Error('sector.js missing EXPORT_DISCLAIMER');
+    if (!appSrc.includes('# ${{disclaimer}}')) throw new Error('CSV export missing comment disclaimer');
+    // Ensure copyTableSymbols keeps clipboard strictly comma-separated NSE:SYM list
+    const copyBlock = appSrc.slice(appSrc.indexOf('async function copyTableSymbols'), appSrc.indexOf('// ---- Chart & Mobile Full-Screen Panel'));
+    if (!copyBlock.includes('const text = list.join(",");') || !copyBlock.includes('showToast')) {{
+      throw new Error('copyTableSymbols must keep clipboard clean and show toast disclaimer');
+    }}
+    console.log('OK');
+    """
+    proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"JS disclaimer check failed:\n{proc.stderr}\n{proc.stdout}"
+
+    # 2. Verify CI workflows & requirements-ci.txt enforce pytest
+    req_ci = (root / "requirements-ci.txt").read_text(encoding="utf-8")
+    assert "pytest" in req_ci
+    for wf in (".github/workflows/update-site.yml", ".github/workflows/update-sector-data.yml"):
+        wf_txt = (root / wf).read_text(encoding="utf-8")
+        assert "pytest" in wf_txt, f"{wf} must run pytest in CI"
 
 
 

@@ -4,21 +4,6 @@
   "indices": [
     {
       "rank": 1,
-      "delta": 0,
-      "was_rank": null,
-      "note": "",
-      "sector": "PSU Bank",
-      "score": 87,
-      "near_52w": "8/12",
-      "ret_1d_pct": -0.1,
-      "ret_1w_pct": 4.0,
-      "ret_1m_pct": 9.9,
-      "ret_1y_pct": 19.5,
-      "under_high_pct": 1.9,
-      "up_down": "6/6"
-    },
-    {
-      "rank": 2,
       "delta": 4,
       "was_rank": 6,
       "note": "own group",
@@ -30,7 +15,24 @@
       "ret_1m_pct": 13.2,
       "ret_1y_pct": 28.3,
       "under_high_pct": 0.0,
-      "up_down": "8/4"
+      "up_down": "8/4",
+      "parent_sector": "Consumer"
+    },
+    {
+      "rank": 2,
+      "delta": 0,
+      "was_rank": null,
+      "note": "",
+      "sector": "PSU Bank",
+      "score": 87,
+      "near_52w": "8/12",
+      "ret_1d_pct": -0.1,
+      "ret_1w_pct": 4.0,
+      "ret_1m_pct": 9.9,
+      "ret_1y_pct": 19.5,
+      "under_high_pct": 1.9,
+      "up_down": "6/6",
+      "parent_sector": "Financials"
     },
     {
       "rank": 3,
@@ -45,7 +47,8 @@
       "ret_1m_pct": 4.7,
       "ret_1y_pct": 34.1,
       "under_high_pct": 1.0,
-      "up_down": "8/12"
+      "up_down": "8/12",
+      "parent_sector": "Pharma & Health"
     },
     {
       "rank": 4,
@@ -60,40 +63,11 @@
       "ret_1m_pct": 8.1,
       "ret_1y_pct": 29.9,
       "under_high_pct": 2.9,
-      "up_down": "8/14"
+      "up_down": "8/14",
+      "parent_sector": "Industrials"
     },
     {
       "rank": 5,
-      "delta": 2,
-      "was_rank": 7,
-      "note": "",
-      "sector": "Healthcare",
-      "score": 72,
-      "near_52w": "19/20",
-      "ret_1d_pct": -0.6,
-      "ret_1w_pct": 0.5,
-      "ret_1m_pct": 5.7,
-      "ret_1y_pct": 26.2,
-      "under_high_pct": 1.0,
-      "up_down": "6/14"
-    },
-    {
-      "rank": 6,
-      "delta": -2,
-      "was_rank": 4,
-      "note": "",
-      "sector": "MidSmall Healthcare",
-      "score": 72,
-      "near_52w": "25/30",
-      "ret_1d_pct": -0.6,
-      "ret_1w_pct": 1.3,
-      "ret_1m_pct": 5.6,
-      "ret_1y_pct": 33.7,
-      "under_high_pct": 1.2,
-      "up_down": "7/23"
-    },
-    {
-      "rank": 7,
       "delta": -5,
       "was_rank": 2,
       "note": "",
@@ -105,7 +79,40 @@
       "ret_1m_pct": 6.7,
       "ret_1y_pct": 6.8,
       "under_high_pct": 0.9,
-      "up_down": "6/17"
+      "up_down": "6/17",
+      "parent_sector": "IT"
+    },
+    {
+      "rank": 6,
+      "delta": 2,
+      "was_rank": 7,
+      "note": "",
+      "sector": "Healthcare",
+      "score": 72,
+      "near_52w": "19/20",
+      "ret_1d_pct": -0.6,
+      "ret_1w_pct": 0.5,
+      "ret_1m_pct": 5.7,
+      "ret_1y_pct": 26.2,
+      "under_high_pct": 1.0,
+      "up_down": "6/14",
+      "parent_sector": "Pharma & Health"
+    },
+    {
+      "rank": 7,
+      "delta": -2,
+      "was_rank": 4,
+      "note": "",
+      "sector": "MidSmall Healthcare",
+      "score": 72,
+      "near_52w": "25/30",
+      "ret_1d_pct": -0.6,
+      "ret_1w_pct": 1.3,
+      "ret_1m_pct": 5.6,
+      "ret_1y_pct": 33.7,
+      "under_high_pct": 1.2,
+      "up_down": "7/23",
+      "parent_sector": "Pharma & Health"
     },
     {
       "rank": 8,
@@ -120,7 +127,8 @@
       "ret_1m_pct": 2.1,
       "ret_1y_pct": 5.5,
       "under_high_pct": 1.3,
-      "up_down": "12/18"
+      "up_down": "12/18",
+      "parent_sector": "Industrials"
     },
     {
       "rank": 9,
@@ -135,7 +143,8 @@
       "ret_1m_pct": 6.5,
       "ret_1y_pct": 35.8,
       "under_high_pct": 1.8,
-      "up_down": "7/10"
+      "up_down": "7/10",
+      "parent_sector": "Financials"
     },
     {
       "rank": 10,
@@ -150,25 +159,11 @@
       "ret_1m_pct": 6.9,
       "ret_1y_pct": 8.3,
       "under_high_pct": 2.0,
-      "up_down": "4/10"
+      "up_down": "4/10",
+      "parent_sector": "Financials"
     },
     {
       "rank": 11,
-      "delta": 11,
-      "was_rank": 22,
-      "note": "",
-      "sector": "Auto",
-      "score": 64,
-      "near_52w": "8/15",
-      "ret_1d_pct": -0.1,
-      "ret_1w_pct": 0.4,
-      "ret_1m_pct": 1.1,
-      "ret_1y_pct": 3.2,
-      "under_high_pct": 5.5,
-      "up_down": "5/10"
-    },
-    {
-      "rank": 12,
       "delta": 7,
       "was_rank": 19,
       "note": "",
@@ -180,7 +175,24 @@
       "ret_1m_pct": 6.6,
       "ret_1y_pct": 5.6,
       "under_high_pct": 6.5,
-      "up_down": "6/14"
+      "up_down": "6/14",
+      "parent_sector": "Materials"
+    },
+    {
+      "rank": 12,
+      "delta": 11,
+      "was_rank": 22,
+      "note": "",
+      "sector": "Auto",
+      "score": 64,
+      "near_52w": "8/15",
+      "ret_1d_pct": -0.1,
+      "ret_1w_pct": 0.4,
+      "ret_1m_pct": 1.1,
+      "ret_1y_pct": 3.2,
+      "under_high_pct": 5.5,
+      "up_down": "5/10",
+      "parent_sector": "Consumer"
     },
     {
       "rank": 13,
@@ -195,7 +207,8 @@
       "ret_1m_pct": 2.7,
       "ret_1y_pct": -4.8,
       "under_high_pct": 4.6,
-      "up_down": "15/28"
+      "up_down": "15/28",
+      "parent_sector": "Consumer"
     },
     {
       "rank": 14,
@@ -210,7 +223,8 @@
       "ret_1m_pct": 2.2,
       "ret_1y_pct": 1.2,
       "under_high_pct": 2.6,
-      "up_down": "5/6"
+      "up_down": "5/6",
+      "parent_sector": "Consumer"
     },
     {
       "rank": 15,
@@ -225,7 +239,8 @@
       "ret_1m_pct": 6.3,
       "ret_1y_pct": 10.5,
       "under_high_pct": 1.9,
-      "up_down": "2/8"
+      "up_down": "2/8",
+      "parent_sector": "Financials"
     },
     {
       "rank": 16,
@@ -240,25 +255,11 @@
       "ret_1m_pct": 4.6,
       "ret_1y_pct": 11.3,
       "under_high_pct": 2.9,
-      "up_down": "5/25"
+      "up_down": "5/25",
+      "parent_sector": "Financials"
     },
     {
       "rank": 17,
-      "delta": 3,
-      "was_rank": 20,
-      "note": "",
-      "sector": "Reits & Realty",
-      "score": 50,
-      "near_52w": "5/9",
-      "ret_1d_pct": -0.6,
-      "ret_1w_pct": -0.4,
-      "ret_1m_pct": 1.8,
-      "ret_1y_pct": 0.0,
-      "under_high_pct": 4.0,
-      "up_down": "5/10"
-    },
-    {
-      "rank": 18,
       "delta": 7,
       "was_rank": 25,
       "note": "",
@@ -270,7 +271,24 @@
       "ret_1m_pct": 5.1,
       "ret_1y_pct": -10.0,
       "under_high_pct": 11.7,
-      "up_down": "4/11"
+      "up_down": "4/11",
+      "parent_sector": "FMCG"
+    },
+    {
+      "rank": 18,
+      "delta": 3,
+      "was_rank": 20,
+      "note": "",
+      "sector": "Reits & Realty",
+      "score": 50,
+      "near_52w": "5/9",
+      "ret_1d_pct": -0.6,
+      "ret_1w_pct": -0.4,
+      "ret_1m_pct": 1.8,
+      "ret_1y_pct": 0.0,
+      "under_high_pct": 4.0,
+      "up_down": "5/10",
+      "parent_sector": "Real Estate"
     },
     {
       "rank": 19,
@@ -285,7 +303,8 @@
       "ret_1m_pct": 6.2,
       "ret_1y_pct": -8.7,
       "under_high_pct": 14.4,
-      "up_down": "0/10"
+      "up_down": "0/10",
+      "parent_sector": "IT"
     },
     {
       "rank": 20,
@@ -300,7 +319,8 @@
       "ret_1m_pct": -0.6,
       "ret_1y_pct": 6.2,
       "under_high_pct": 6.5,
-      "up_down": "32/68"
+      "up_down": "32/68",
+      "parent_sector": "Industrials"
     },
     {
       "rank": 21,
@@ -315,7 +335,8 @@
       "ret_1m_pct": 1.7,
       "ret_1y_pct": 25.6,
       "under_high_pct": 6.7,
-      "up_down": "37/84"
+      "up_down": "37/84",
+      "parent_sector": "Industrials"
     },
     {
       "rank": 22,
@@ -330,7 +351,8 @@
       "ret_1m_pct": 4.2,
       "ret_1y_pct": 4.1,
       "under_high_pct": 2.2,
-      "up_down": "3/17"
+      "up_down": "3/17",
+      "parent_sector": "Financials"
     },
     {
       "rank": 23,
@@ -345,7 +367,8 @@
       "ret_1m_pct": -1.2,
       "ret_1y_pct": -5.1,
       "under_high_pct": 10.0,
-      "up_down": "6/9"
+      "up_down": "6/9",
+      "parent_sector": "Energy"
     },
     {
       "rank": 24,
@@ -360,7 +383,8 @@
       "ret_1m_pct": 4.3,
       "ret_1y_pct": 8.0,
       "under_high_pct": 6.7,
-      "up_down": "3/7"
+      "up_down": "3/7",
+      "parent_sector": "Real Estate"
     },
     {
       "rank": 25,
@@ -375,25 +399,11 @@
       "ret_1m_pct": -1.2,
       "ret_1y_pct": 6.1,
       "under_high_pct": 12.2,
-      "up_down": "14/26"
+      "up_down": "14/26",
+      "parent_sector": "Energy"
     },
     {
       "rank": 26,
-      "delta": -2,
-      "was_rank": 24,
-      "note": "",
-      "sector": "Consumer Durables",
-      "score": 38,
-      "near_52w": "5/14",
-      "ret_1d_pct": -0.7,
-      "ret_1w_pct": 0.2,
-      "ret_1m_pct": -0.0,
-      "ret_1y_pct": 6.4,
-      "under_high_pct": 6.6,
-      "up_down": "3/11"
-    },
-    {
-      "rank": 27,
       "delta": -16,
       "was_rank": 11,
       "note": "",
@@ -405,7 +415,24 @@
       "ret_1m_pct": 2.6,
       "ret_1y_pct": 2.7,
       "under_high_pct": 2.0,
-      "up_down": "1/19"
+      "up_down": "1/19",
+      "parent_sector": "IT"
+    },
+    {
+      "rank": 27,
+      "delta": -2,
+      "was_rank": 24,
+      "note": "",
+      "sector": "Consumer Durables",
+      "score": 38,
+      "near_52w": "5/14",
+      "ret_1d_pct": -0.7,
+      "ret_1w_pct": 0.2,
+      "ret_1m_pct": -0.0,
+      "ret_1y_pct": 6.4,
+      "under_high_pct": 6.6,
+      "up_down": "3/11",
+      "parent_sector": "Consumer"
     },
     {
       "rank": 28,
@@ -420,7 +447,8 @@
       "ret_1m_pct": -1.6,
       "ret_1y_pct": -1.0,
       "under_high_pct": 4.9,
-      "up_down": "7/23"
+      "up_down": "7/23",
+      "parent_sector": "Industrials"
     },
     {
       "rank": 29,
@@ -435,7 +463,8 @@
       "ret_1m_pct": -4.9,
       "ret_1y_pct": -22.5,
       "under_high_pct": 37.4,
-      "up_down": "4/13"
+      "up_down": "4/13",
+      "parent_sector": "Industrials"
     },
     {
       "rank": 30,
@@ -450,7 +479,8 @@
       "ret_1m_pct": -5.3,
       "ret_1y_pct": -4.1,
       "under_high_pct": 20.9,
-      "up_down": "9/14"
+      "up_down": "9/14",
+      "parent_sector": "Utilities"
     },
     {
       "rank": 31,
@@ -465,7 +495,8 @@
       "ret_1m_pct": -4.0,
       "ret_1y_pct": -17.3,
       "under_high_pct": 19.8,
-      "up_down": "5/17"
+      "up_down": "5/17",
+      "parent_sector": "Industrials"
     },
     {
       "rank": 32,
@@ -480,7 +511,8 @@
       "ret_1m_pct": -2.9,
       "ret_1y_pct": 0.0,
       "under_high_pct": 23.0,
-      "up_down": "2/10"
+      "up_down": "2/10",
+      "parent_sector": "Materials"
     },
     {
       "rank": 33,
@@ -495,7 +527,8 @@
       "ret_1m_pct": -5.1,
       "ret_1y_pct": -9.9,
       "under_high_pct": 35.7,
-      "up_down": "16/26"
+      "up_down": "16/26",
+      "parent_sector": "Consumer"
     },
     {
       "rank": 34,
@@ -510,7 +543,8 @@
       "ret_1m_pct": -4.6,
       "ret_1y_pct": 15.4,
       "under_high_pct": 13.1,
-      "up_down": "2/10"
+      "up_down": "2/10",
+      "parent_sector": "Telecom"
     },
     {
       "rank": 35,
@@ -525,7 +559,8 @@
       "ret_1m_pct": -3.5,
       "ret_1y_pct": 16.6,
       "under_high_pct": 8.6,
-      "up_down": "1/9"
+      "up_down": "1/9",
+      "parent_sector": "Consumer"
     },
     {
       "rank": 36,
@@ -540,7 +575,8 @@
       "ret_1m_pct": -7.3,
       "ret_1y_pct": 15.6,
       "under_high_pct": 15.7,
-      "up_down": "1/14"
+      "up_down": "1/14",
+      "parent_sector": "Materials"
     }
   ]
 }

@@ -7,18 +7,19 @@
   const SEEN_BK_KEY = "tightcoil-seen-breakouts";
   const LAST_GOOD_KEY = "tightcoil-last-good-time";
   const STARRED_STORAGE_KEY = "tightcoil-starred";
+  const LEADING_STORAGE_KEY = "tightcoil-leading-only";
   const HOLDINGS_STORAGE_KEY = "tightcoil-holdings";
   const WORKER_URL_KEY = "tightcoil-worker-url";
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261211b";
+  const SECTOR_ASSET_VER = "20261211i";
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
   const MORE_SHEET_NAVS = new Set(["nearmisses", "signals", "outcomes", "rotation", "journal", "tools"]);
 
-  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "52W High%"]);
+  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
     const slots = [];
     for (let t = 9 * 60 + 15; t <= 16 * 60; t += 15) {
@@ -36,6 +37,7 @@
     starredOnly: false,
     leadingOnly: false,
     sectorFilter: "ALL",
+    industryFilter: "ALL",
     bestSetups: false,
     activeView: "scanner",
     activeNav: "scanner",
@@ -46,6 +48,7 @@
     selectedSymbol: null,
     chartTf: "1d",
     chartDataCache: new Map(),
+    chartFetchPromises: new Map(),
     tvChart: null,
     resizeObserver: null,
     theme: "dark",
@@ -54,9 +57,11 @@
     forwardTf: "ALL",
     notifyEnabled: false,
     lastFocusedEl: null,
-    sectorMeta: { read: null, sectors: null, loaded: false, staleDays: 0 },
+    sectorMeta: { read: null, sectors: null, sectorMap: null, indices: null, loaded: false, staleDays: 0 },
     sectorJsonCache: new Map(),
-    sectorModulePromise: null,
+    sectorScriptPromise: null,
+    sectorRrgPromise: null,
+    inspectorViewed: false,
   };
 
   function esc(val) {
@@ -111,7 +116,9 @@
     const totalMin = hour * 60 + minute;
     const isWeekday = weekday >= 1 && weekday <= 5;
     const inHours = totalMin >= 9 * 60 + 15 && totalMin <= 15 * 60 + 30;
-    const isHoliday = Boolean(state.summary && state.summary.is_holiday);
+    const ymd = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
+    const calHoliday = Boolean(window.TightCoilAlerts && window.TightCoilAlerts.isNseHolidayYmd(ymd));
+    const isHoliday = Boolean((state.summary && state.summary.is_holiday) || calHoliday);
     const marketOpen = isWeekday && inHours && !isHoliday;
     return { ist, weekday, hour, minute, totalMin, isWeekday, inHours, isHoliday, marketOpen };
   }
@@ -128,29 +135,14 @@
   }
 
   function getFreshnessInfo() {
-    const s = state.summary;
     const clk = getIstClock();
-    if (!s) return { cls: "pill-muted", text: "Loading..." };
-    const rawIso = s.generated_at_utc || s.generated_iso;
-    let ageMin = null;
-    if (rawIso) {
-      const parsed = Date.parse(rawIso);
-      if (Number.isFinite(parsed)) {
-        ageMin = Math.max(0, Math.round((Date.now() - parsed) / 60000));
-      }
+    if (window.TightCoilAlerts && typeof window.TightCoilAlerts.getFreshnessStamps === "function") {
+      const st = window.TightCoilAlerts.getFreshnessStamps(state.summary, state.sectorMeta, clk);
+      return { cls: st.scanCls, text: st.scanText, tip: st.scanTip, stamps: st };
     }
-    let cls = "pill-muted";
-    let note = "";
-    if (ageMin != null && clk.marketOpen) {
-      if (ageMin > 120) {
-        cls = "pill-stale-danger";
-        note = ` (${Math.floor(ageMin / 60)}h+ old)`;
-      } else if (ageMin > 30) {
-        cls = "pill-stale-warn";
-        note = ` (${ageMin}m old)`;
-      }
-    }
-    return { cls, text: `Updated: ${s.generated_at_ist || "-"}${note}` };
+    const s = state.summary;
+    if (!s) return { cls: "pill-muted", text: "Scan: -", tip: "" };
+    return { cls: "pill-muted", text: `Scan: ${s.generated_at_ist || "-"}`, tip: "" };
   }
 
   // ---- Theme ----
@@ -327,8 +319,59 @@
     });
   }
 
+  function alertBellBtnHtml(symbol) {
+    const sym = String(symbol || "").trim().toUpperCase();
+    const on = Boolean(sym && window.TightCoilAlerts && window.TightCoilAlerts.hasAlert(sym));
+    return `<button type="button" class="alert-bell-btn${on ? " alerted" : ""}" data-alert-sym="${esc(sym)}" aria-pressed="${on ? "true" : "false"}" aria-label="${on ? "Remove alert for" : "Alert me when"} ${esc(sym)} triggers" title="Alert me when this triggers or enters the Breakouts table">&#128276;</button>`;
+  }
+
+  function syncInspectorAlertBtn() {
+    const btn = document.getElementById("inspectorAlertBtn");
+    if (!btn) return;
+    const sym = String(state.selectedSymbol || "").toUpperCase();
+    const on = Boolean(sym && window.TightCoilAlerts && window.TightCoilAlerts.hasAlert(sym));
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.title = sym
+      ? `Alert me when ${sym} triggers or enters the Breakouts table`
+      : "Alert me when this triggers or enters the Breakouts table";
+    const lbl = document.getElementById("inspectorAlertLabel");
+    if (lbl) lbl.textContent = on ? "Alert On" : "Alert";
+  }
+
+  function renderWatchlistAlertsSection() {
+    const host = document.getElementById("watchlistAlertsPanel");
+    if (!host || !window.TightCoilAlerts) return;
+    window.TightCoilAlerts.renderWatchlistAlertsPanel(host, state.summary, {
+      selectSymbol: (sym, tf) => selectSymbol(sym, tf || state.tf, true),
+      onAlertsChanged: () => {
+        renderTables();
+        syncInspectorAlertBtn();
+      },
+    });
+  }
+
+  function wireAlertButtons(rootEl) {
+    if (!rootEl || !window.TightCoilAlerts) return;
+    rootEl.querySelectorAll(".alert-bell-btn[data-alert-sym]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const sym = btn.getAttribute("data-alert-sym");
+        const on = window.TightCoilAlerts.toggleAlert(sym, state.tf);
+        btn.classList.toggle("alerted", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        syncInspectorAlertBtn();
+        renderWatchlistAlertsSection();
+        announce(on ? `Breakout alert enabled for ${sym}` : `Breakout alert removed for ${sym}`);
+      });
+    });
+  }
+
   // ---- Sector Integration Helpers & Lazy Loader ----
   function countTradingDaysSince(asofYmd) {
+    if (window.TightCoilAlerts && typeof window.TightCoilAlerts.countTradingDaysSince === "function") {
+      return window.TightCoilAlerts.countTradingDaysSince(asofYmd);
+    }
     if (!asofYmd || !/^\d{4}-\d{2}-\d{2}$/.test(asofYmd)) return 0;
     const [y, m, d] = asofYmd.split("-").map(Number);
     const startUtc = Date.UTC(y, m - 1, d);
@@ -379,37 +422,86 @@
     });
   }
 
-  function ensureSectorModules() {
-    if (window.TightCoilSector && window.TightCoilRRG) {
-      return Promise.resolve();
-    }
-    if (!state.sectorModulePromise) {
-      state.sectorModulePromise = (async () => {
-        await loadScriptOnce(`sector-rrg.js?v=${SECTOR_ASSET_VER}`);
-        await loadScriptOnce(`sector.js?v=${SECTOR_ASSET_VER}`);
-      })().catch((err) => {
-        state.sectorModulePromise = null;
+  function ensureSectorScript() {
+    if (window.TightCoilSector) return Promise.resolve();
+    if (!state.sectorScriptPromise) {
+      state.sectorScriptPromise = loadScriptOnce(`sector.js?v=${SECTOR_ASSET_VER}`).catch((err) => {
+        state.sectorScriptPromise = null;
         throw err;
       });
     }
-    return state.sectorModulePromise;
+    return state.sectorScriptPromise;
+  }
+
+  function ensureRrgScript() {
+    if (window.TightCoilRRG) return Promise.resolve();
+    if (!state.sectorRrgPromise) {
+      state.sectorRrgPromise = loadScriptOnce(`sector-rrg.js?v=${SECTOR_ASSET_VER}`).catch((err) => {
+        state.sectorRrgPromise = null;
+        throw err;
+      });
+    }
+    return state.sectorRrgPromise;
+  }
+
+  function ensureSectorModules(includeRrg) {
+    if (includeRrg) {
+      return Promise.all([ensureRrgScript(), ensureSectorScript()]);
+    }
+    return ensureSectorScript();
+  }
+
+  function getSectorMapEntry(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    const sm = state.sectorMeta.sectorMap;
+    if (!sm) return null;
+    if (sm.symbols && sm.symbols[sym]) return sm.symbols[sym];
+    return sm[sym] || null;
+  }
+
+  function getBroadSectorForRow(row) {
+    if (!row) return "Other";
+    const mapped = getSectorMapEntry(row.symbol);
+    if (row.sector && row.sector !== "-" && row.sector !== "Other") return row.sector;
+    return (mapped && mapped.sector) || row.sector || "Other";
+  }
+
+  function getIndustryInfoForSymbol(symbol, fallbackSector) {
+    const sym = String(symbol || "").toUpperCase();
+    const hit = state.sectorMeta.sectors && state.sectorMeta.sectors.lookup_by_symbol && state.sectorMeta.sectors.lookup_by_symbol[sym];
+    const mapped = getSectorMapEntry(sym);
+    const top = (state.sectorMeta.sectors && state.sectorMeta.sectors.top_sectors) || [];
+
+    const indName = (hit && hit.sector) || (mapped && mapped.industry) || "";
+    const broadSec = (mapped && mapped.sector) || (hit && hit.parent_sector) || (fallbackSector && fallbackSector !== "-" ? fallbackSector : "");
+    if (hit) {
+      return { ...hit, industry: indName || hit.sector, sector: broadSec || hit.parent_sector || hit.sector };
+    }
+    if (indName) {
+      const norm = indName.trim().toLowerCase();
+      const match = top.find((t) => String(t.sector || "").trim().toLowerCase() === norm);
+      return {
+        sector: broadSec || (match && match.parent_sector) || "Other",
+        industry: indName,
+        parent_sector: broadSec || (match && match.parent_sector) || "Other",
+        rank: match ? match.rank : null,
+        score: match ? match.score : null,
+        in_top7: Boolean(match),
+      };
+    }
+    if (fallbackSector && fallbackSector !== "-") {
+      return { sector: fallbackSector, industry: fallbackSector, parent_sector: fallbackSector, rank: null, score: null, in_top7: false };
+    }
+    return null;
   }
 
   function getSectorInfoForSymbol(symbol, fallbackSector) {
-    const sym = String(symbol || "").toUpperCase();
-    const hit = state.sectorMeta.sectors && state.sectorMeta.sectors.lookup_by_symbol && state.sectorMeta.sectors.lookup_by_symbol[sym];
-    if (hit) return hit;
-    if (!fallbackSector || fallbackSector === "-") return null;
-    const top = (state.sectorMeta.sectors && state.sectorMeta.sectors.top_sectors) || [];
-    const norm = String(fallbackSector).trim().toLowerCase();
-    const match = top.find((t) => String(t.sector || "").trim().toLowerCase() === norm || String(t.sector || "").toLowerCase().includes(norm));
-    if (match) return { sector: match.sector, rank: match.rank, score: match.score, in_top7: true };
-    return { sector: fallbackSector, rank: null, score: null, in_top7: false };
+    return getIndustryInfoForSymbol(symbol, fallbackSector);
   }
 
   function isTop7SectorRow(row) {
     if (!row) return false;
-    const info = getSectorInfoForSymbol(row.symbol, row.sector);
+    const info = getIndustryInfoForSymbol(row.symbol, row.sector);
     return Boolean(info && info.in_top7);
   }
 
@@ -423,44 +515,75 @@
     }
     const v = String(rd.verdict || "MIXED").toUpperCase();
     const vCls = v === "BULLISH" ? "bg-mint" : v === "BEARISH" ? "bg-coral" : "bg-yellow";
-    const p50 = rd.today.p50 != null ? `${Number(rd.today.p50).toFixed(1)}%` : "-";
-    const nOff = rd.nifty_pct_from_high != null ? `${Number(rd.nifty_pct_from_high).toFixed(1)}%` : "-";
+    const p50 = rd.today.p50 != null && Number.isFinite(Number(rd.today.p50)) ? `${Number(rd.today.p50).toFixed(1)}%` : null;
+    const hasNifty = rd.nifty_pct_from_high != null && Number.isFinite(Number(rd.nifty_pct_from_high));
+    const nOff = hasNifty ? `${Number(rd.nifty_pct_from_high).toFixed(1)}%` : null;
     const h52 = rd.today.h52 ?? "-";
     const l52 = rd.today.l52 ?? "-";
     host.classList.remove("hidden");
+    host.setAttribute("role", "button");
+    host.setAttribute("tabindex", "0");
+    host.setAttribute("title", "Open Sectors view & full market breadth");
     host.innerHTML = `
       <div class="sd-mread-left">
         <span class="idx-chip ${vCls}">${esc(v)}</span>
-        <span class="sd-mread-label">Market Read</span>
-        <span class="sd-mread-stat">&gt;50DMA: <strong>${esc(p50)}</strong></span>
-        <span class="sd-mread-stat">Nifty vs 52W High: <strong>${esc(nOff)}</strong></span>
+        <span class="sd-mread-label">Market Read${rd.total_stocks ? ` (${Number(rd.total_stocks).toLocaleString("en-IN")} tracked)` : ""}</span>
+        ${p50 ? `<span class="sd-mread-stat">&gt;50DMA: <strong>${esc(p50)}</strong></span>` : ""}
+        ${hasNifty ? `<span class="sd-mread-stat">Nifty vs 52W High: <strong>${esc(nOff)}</strong></span>` : ""}
         <span class="sd-mread-stat">52W H/L: <strong class="pos">${esc(h52)}</strong> / <strong class="neg">${esc(l52)}</strong></span>
         ${rd.asof ? `<span class="sd-mread-asof">as of ${esc(rd.asof)}</span>` : ""}
       </div>
       <div class="sd-mread-right">
-        <button type="button" class="press btn-sm" id="marketReadJumpBtn">Sectors Desk &rarr;</button>
+        <span class="press btn-sm">Sectors Desk &rarr;</span>
       </div>
     `;
-    host.querySelector("#marketReadJumpBtn")?.addEventListener("click", () => goTo("sectors"));
+    if (!host.getAttribute("data-mread-wired")) {
+      host.setAttribute("data-mread-wired", "1");
+      host.addEventListener("click", () => goTo("sectors"));
+      host.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          goTo("sectors");
+        }
+      });
+    }
   }
 
-  async function loadSectorMetaLight() {
+  async function loadSectorMetaLight(forceReload) {
     try {
-      const [readData, sectorsData] = await Promise.all([
-        fetchSectorJson("read"),
-        fetchSectorJson("sectors"),
+      const [readData, sectorsData, sectorMapData] = await Promise.all([
+        fetchSectorJson("read", forceReload),
+        fetchSectorJson("sectors", forceReload),
+        fetchSectorJson("sector_map", forceReload).catch(() => null),
       ]);
       state.sectorMeta.read = readData;
       state.sectorMeta.sectors = sectorsData;
+      state.sectorMeta.sectorMap = sectorMapData;
       state.sectorMeta.loaded = true;
       const asof = (sectorsData && sectorsData.asof) || (readData && readData.asof) || "";
       state.sectorMeta.staleDays = countTradingDaysSince(asof);
       renderTopAndHero();
       renderMarketReadStrip();
-      if (state.summary) renderTables();
+      if (state.summary) {
+        renderTables();
+        renderSignalsLog();
+      }
+      if (state.activeView === "outcomes" && window.TightCoilSector) {
+        renderOutcomesView();
+      }
       maybeHydrateHoldings();
     } catch (e) {
-      // Non-fatal on Scanner initial load; sector views handle explicit retry UX.
+      const strip = document.getElementById("marketReadStrip");
+      if (strip) {
+        strip.classList.remove("hidden");
+        strip.removeAttribute("role");
+        strip.removeAttribute("tabindex");
+        strip.innerHTML = `<div class="sd-mread-left"><span class="sd-mread-label">Couldn't load Market Read (${esc(e.message)})</span></div><button type="button" class="press btn-sm" id="retryMarketReadBtn">Retry</button>`;
+        strip.querySelector("#retryMarketReadBtn")?.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          loadSectorMetaLight(true);
+        });
+      }
     }
   }
 
@@ -509,29 +632,79 @@
     goTo("sectors");
   }
 
+  function filterScannerByIndustry(industryName) {
+    const val = String(industryName || "").trim();
+    state.industryFilter = val || "ALL";
+    state.sectorFilter = "ALL";
+    state._pushUrlNext = true;
+    closeChartDrawer(false);
+    goTo("scanner");
+    renderTables();
+    renderSignalsLog();
+    announce(val ? `Filtered scanner to Industry: ${val}` : "Cleared industry filter");
+  }
+
   function renderSectorStrip() {
     const host = document.getElementById("sectorStrip");
     if (!host) return;
     const list = (state.summary && state.summary.sector_counts) || [];
-    if (!list.length) {
+    if (!list.length && state.industryFilter === "ALL") {
       host.classList.add("hidden");
       host.innerHTML = "";
       return;
     }
     host.classList.remove("hidden");
     const pills = [
-      `<button type="button" class="press sector-pill${state.sectorFilter === "ALL" ? " active" : ""}" data-sector="ALL">All Sectors</button>`,
+      `<button type="button" class="press sector-pill${state.sectorFilter === "ALL" && state.industryFilter === "ALL" ? " active" : ""}" data-sector="ALL">All Sectors</button>`,
       ...list.slice(0, 10).map(
         (item) =>
           `<button type="button" class="press sector-pill${state.sectorFilter === item.sector ? " active" : ""}" data-sector="${esc(item.sector)}">${esc(item.sector)} <span class="sec-cnt">${esc(item.count)}</span></button>`
       ),
     ];
-    host.innerHTML = `<span class="label-mono">Sectors</span><div class="sector-pills">${pills.join("")}</div>`;
-    host.querySelectorAll(".sector-pill").forEach((btn) => {
+    if (state.industryFilter !== "ALL") {
+      pills.push(`<button type="button" class="press sector-pill active" id="clearIndustryPillBtn" title="Clear Industry filter">Industry: ${esc(state.industryFilter)} &times;</button>`);
+    }
+    host.innerHTML = `<span class="label-mono">Sector</span><div class="sector-pills">${pills.join("")}</div>`;
+    host.querySelectorAll(".sector-pill[data-sector]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sec = btn.getAttribute("data-sector") || "ALL";
+        if (sec === "ALL") state.industryFilter = "ALL";
         state.sectorFilter = state.sectorFilter === sec && sec !== "ALL" ? "ALL" : sec;
+        state._pushUrlNext = true;
         renderTables();
+        renderSignalsLog();
+      });
+    });
+    host.querySelector("#clearIndustryPillBtn")?.addEventListener("click", () => {
+      state.industryFilter = "ALL";
+      state._pushUrlNext = true;
+      renderTables();
+      renderSignalsLog();
+    });
+  }
+
+  function rowIndustryBadgeHtml(row) {
+    if (!row || !row.symbol) return "";
+    if (window.TightCoilSector && typeof window.TightCoilSector.renderIndustryBadge === "function") {
+      return window.TightCoilSector.renderIndustryBadge(row.symbol, state.sectorMeta);
+    }
+    const sym = String(row.symbol || "").toUpperCase();
+    const hit = state.sectorMeta.sectors && state.sectorMeta.sectors.lookup_by_symbol && state.sectorMeta.sectors.lookup_by_symbol[sym];
+    const mapped = getSectorMapEntry(sym);
+    if (!hit && !mapped) return "";
+    const indName = (hit && hit.sector) || (mapped && mapped.industry) || "";
+    if (!indName) return "";
+    const rk = hit && hit.rank ? ` #${hit.rank}` : "";
+    const cls = hit && hit.in_top7 ? "tag-forming" : "tag-wide";
+    return `<button type="button" class="tag ${cls} sd-ind-badge" data-sector-jump="${esc(indName)}" title="Industry: ${esc(indName)} (click for Sectors view)">${esc(indName)}${esc(rk)}</button>`;
+  }
+
+  function wireSectorJumpButtons(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll(".sd-sec-chip[data-sector-jump], .sd-ind-badge[data-sector-jump]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openSectorFocus(btn.getAttribute("data-sector-jump"));
       });
     });
   }
@@ -544,6 +717,13 @@
     return rowUniv === filter;
   }
 
+  function matchIndustryName(rowInd, filterInd) {
+    const a = String(rowInd || "").trim().toLowerCase();
+    const b = String(filterInd || "").trim().toLowerCase();
+    if (!a || !b) return false;
+    return a === b || a.includes(b) || b.includes(a);
+  }
+
   function filterRows(rows) {
     const q = state.search.trim().toUpperCase();
     return (rows || []).filter((r) => {
@@ -553,9 +733,12 @@
       if (state.starredOnly && !state.starred.has(String(r.symbol).toUpperCase())) return false;
       if (state.leadingOnly && !isTop7SectorRow(r)) return false;
       if (state.sectorFilter !== "ALL") {
-        const info = getSectorInfoForSymbol(r.symbol, r.sector);
-        const rowSec = (info && info.sector) || r.sector || "Other";
-        if (rowSec !== state.sectorFilter) return false;
+        if (getBroadSectorForRow(r) !== state.sectorFilter) return false;
+      }
+      if (state.industryFilter !== "ALL") {
+        const info = getIndustryInfoForSymbol(r.symbol, r.sector);
+        const rowInd = (info && info.industry) || "";
+        if (!matchIndustryName(rowInd, state.industryFilter)) return false;
       }
       if (q && !String(r.symbol).toUpperCase().includes(q)) return false;
       return true;
@@ -633,16 +816,15 @@
     const counts = s.universe_counts || {};
 
     if (pillsEl) {
-      const secAsof = (state.sectorMeta.sectors && state.sectorMeta.sectors.asof) || (state.sectorMeta.read && state.sectorMeta.read.asof) || "";
-      const secStale = state.sectorMeta.staleDays > 3;
-      const secPill = secAsof
-        ? `<span class="pill ${secStale ? "pill-stale-warn" : "pill-muted"}" title="${secStale ? `Sector data is ${state.sectorMeta.staleDays} weekdays old (>3 trading days)` : "Daily sector rotation dataset date"}">Sector data as of ${esc(secAsof)}${secStale ? " (Stale)" : ""}</span>`
-        : "";
+      const st = fresh.stamps || {};
+      const scanTip = st.scanTip || fresh.tip || "";
+      const secText = st.sectorsText || "";
+      const secCls = st.sectorsCls || "pill-muted";
+      const secTip = st.sectorsTip || "";
       pillsEl.innerHTML = [
         `<span class="pill ${marketCls}">${esc(marketText)}</span>`,
-        `<span class="pill ${fresh.cls}">${esc(fresh.text)}</span>`,
-        `<span class="pill pill-muted">All NSE: ${esc(counts.TotalUnique ?? counts.AllNSE ?? ((counts["F&O"] ?? 0) + (counts.YoungIPO ?? 0)))} | F&amp;O: ${esc(counts["F&O"] ?? 0)} | Young IPO: ${esc(counts.YoungIPO ?? 0)}</span>`,
-        secPill,
+        `<span class="pill ${fresh.cls}"${scanTip ? ` title="${esc(scanTip)}"` : ""}>${esc(fresh.text)}</span>`,
+        secText ? `<span class="pill ${secCls}"${secTip ? ` title="${esc(secTip)}"` : ""}>${esc(secText)}</span>` : "",
       ].filter(Boolean).join("");
     }
 
@@ -725,7 +907,9 @@
       "RSI(14)": "14-period Wilder RSI measuring momentum strength.",
       "RS Nifty": "20-bar percentage outperformance of the stock relative to Nifty 50 (^NSEI).",
       "2R Target": "Projected 2:1 Reward:Risk price target = Entry + 2 * (Entry - Stop).",
-      Sector: "NSE industry sector classification.",
+      Sector: "Broad NSE equity sector classification.",
+      Industry: "Granular Sector Desk industry group and current relative strength rank (#1-#36). Click badge to open Sectors view.",
+      "Industry rank at signal": "Sector Desk industry rank on the signal's date. Shows — for historical signals logged before Sector Desk snapshots began.",
       "52W High%": "Percent distance of close from the 52-week (252-session) daily high (0.00% = at high).",
     };
     return fallback[term] || "";
@@ -868,14 +1052,16 @@
   }
 
   function renderHeaderCell(c, i, sortState) {
+    const clsAttr = c.cls ? ` class="${esc(c.cls)}"` : "";
     const helpBtn = HEADER_TERMS.has(c.label)
       ? `<button type="button" class="th-help" data-term="${esc(c.label)}" aria-label="Explain ${esc(c.label)}">?</button>`
       : "";
-    if (!c.sort) return `<th><span class="th-inner">${esc(c.label)}${helpBtn}</span></th>`;
+    if (!c.sort) return `<th${clsAttr}><span class="th-inner">${esc(c.label)}${helpBtn}</span></th>`;
     const active = sortState && sortState.idx === i;
     const aria = active ? (sortState.dir === "desc" ? "descending" : "ascending") : "none";
     const arrow = active ? (sortState.dir === "desc" ? "&#9660;" : "&#9650;") : "";
-    return `<th class="sortable" data-idx="${i}" tabindex="0" aria-sort="${aria}" title="Sort by ${esc(c.label)}"><span class="th-inner">${esc(c.label)}${helpBtn}<span class="sort-ind" aria-hidden="true">${arrow}</span></span></th>`;
+    const thCls = ["sortable", c.cls || ""].filter(Boolean).join(" ");
+    return `<th class="${esc(thCls)}" data-idx="${i}" tabindex="0" aria-sort="${aria}" title="Sort by ${esc(c.label)}"><span class="th-inner">${esc(c.label)}${helpBtn}<span class="sort-ind" aria-hidden="true">${arrow}</span></span></th>`;
   }
 
   function renderTable(tableId, storeKey, rows, cols, emptyTitle, emptyHint) {
@@ -895,19 +1081,15 @@
         const sel = state.selectedSymbol === r.symbol;
         const lowQual = storeKey === "breakouts" && (!r.is_tight_coil || !r.coil_dry_vol);
         const clsList = [sel ? "selected" : "", lowQual ? "row-low-quality" : ""].filter(Boolean).join(" ");
-        const tds = cols.map((c) => `<td>${c.render(r)}</td>`).join("");
+        const tds = cols.map((c) => `<td${c.cls ? ` class="${esc(c.cls)}"` : ""}>${c.render(r)}</td>`).join("");
         return `<tr class="${clsList}" data-symbol="${esc(r.symbol)}" data-tf="${esc(r.timeframe || "")}" tabindex="0"${sel ? ' aria-current="true"' : ""}>${tds}</tr>`;
       })
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
     wireSort(table, tableId);
     wireStarButtons(table);
-    table.querySelectorAll(".sd-sec-chip[data-sector-jump]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openSectorFocus(btn.getAttribute("data-sector-jump"));
-      });
-    });
+    wireAlertButtons(table);
+    wireSectorJumpButtons(table);
 
     table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
       const open = () => {
@@ -939,12 +1121,17 @@
         const lowQual = storeKey === "breakouts" && (!r.is_tight_coil || !r.coil_dry_vol);
         if (storeKey === "forward") {
           const isStarred = state.starred.has(String(r.symbol).toUpperCase());
+          const indBadge = rowIndustryBadgeHtml(r);
+          const rkInfo = window.TightCoilSector?.getRankAtSignal?.(r, state.sectorMeta);
+          const rkTxt = rkInfo && !rkInfo.predates && rkInfo.rank != null ? `#${rkInfo.rank}` : "—";
+          const broadSec = getBroadSectorForRow(r);
           return `
           <div class="m-card" data-symbol="${sym}" data-tf="${esc(r.timeframe || "")}">
             <div class="m-card-top">
-              <div style="display:flex;align-items:center;gap:6px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="star-btn${isStarred ? " starred" : ""}" data-star="${sym}" aria-pressed="${isStarred ? "true" : "false"}" aria-label="Star ${sym}">${isStarred ? "&#9733;" : "&#9734;"}</button>
                 <strong>${sym} (${esc(String(r.timeframe || "").toUpperCase())})</strong>
+                ${indBadge}
               </div>
               ${fmtOutcomeTag(r)}
             </div>
@@ -954,14 +1141,23 @@
               <div class="m-kv"><span>% Gain (7D)</span>${r.gain_7d_pct != null ? fmtPct(r.gain_7d_pct) : "-"}</div>
               <div class="m-kv"><span>SL</span>${fmtNum(r.sl)}</div>
               <div class="m-kv"><span>Target</span>${fmtNum(r.target)}</div>
+              <div class="m-kv"><span>Rank @ Sig</span>${esc(rkTxt)}</div>
+              <div class="m-kv"><span>Sector</span>${esc(broadSec && broadSec !== "-" ? broadSec : "-")}</div>
               <div class="m-kv"><span>Peak 7D%</span>${r.peak_7d_pct != null ? fmtPct(r.peak_7d_pct) : "-"}</div>
             </div>
           </div>`;
         }
         if (storeKey === "signals") {
+          const indBadge = rowIndustryBadgeHtml(r);
           return `
           <div class="m-card" data-symbol="${sym}" data-tf="${esc(r.timeframe || "")}">
-            <div class="m-card-top"><strong>${sym} (${esc(String(r.timeframe || "").toUpperCase())})</strong>${fmtSignalCell("confirmed", r.confirmed)}</div>
+            <div class="m-card-top">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>${sym} (${esc(String(r.timeframe || "").toUpperCase())})</strong>
+                ${indBadge}
+              </div>
+              ${fmtSignalCell("confirmed", r.confirmed)}
+            </div>
             <div class="m-card-grid">
               <div class="m-kv"><span>Time</span>${esc(fmtSignalTime(r.timestamp))}</div>
               <div class="m-kv"><span>Close</span>${fmtNum(r.close)}</div>
@@ -972,14 +1168,11 @@
         const secondMetric = storeKey === "breakouts"
           ? `<div class="m-kv"><span>Chg%</span>${fmtPct(r.pct_change)}</div>`
           : `<div class="m-kv"><span>Dist%</span>${fmtNum(r.dist_to_breakout_pct)}%</div>`;
-        const secInfo = getSectorInfoForSymbol(r.symbol, r.sector);
-        const secTag = secInfo && secInfo.sector
-          ? `<button type="button" class="sd-sec-chip${secInfo.in_top7 ? " sd-sec-top7" : ""}" data-sector-jump="${esc(secInfo.sector)}">${esc(secInfo.sector)}${secInfo.rank ? ` #${secInfo.rank}` : ""}</button>`
-          : "";
+        const indTag = rowIndustryBadgeHtml(r);
         const tags = [
           univBadge(r.universe),
           coilBadge(r),
-          secTag,
+          indTag,
           r.readiness_score != null ? `<span class="tag tag-fno">Ready ${esc(r.readiness_score)}/4</span>` : "",
         ].filter(Boolean).join(" ");
         const detailsHtml = `
@@ -1000,6 +1193,7 @@
           <div class="m-card-top">
             <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" class="star-btn${isStarred ? " starred" : ""}" data-star="${sym}" aria-pressed="${isStarred ? "true" : "false"}" aria-label="Star ${sym}">${isStarred ? "&#9733;" : "&#9734;"}</button>
+              ${storeKey === "watchlist" ? alertBellBtnHtml(r.symbol) : ""}
               <div><strong>${sym}</strong> ${lowQual && !r.is_tight_coil ? '<span class="low-quality-note">Wide coil, lower quality</span>' : ""}</div>
             </div>
             ${statusBadge(r)}
@@ -1039,13 +1233,9 @@
         selectSymbol(card.getAttribute("data-symbol"), tf, true);
       });
     });
-    host.querySelectorAll(".sd-sec-chip[data-sector-jump]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openSectorFocus(btn.getAttribute("data-sector-jump"));
-      });
-    });
+    wireSectorJumpButtons(host);
     wireStarButtons(host);
+    wireAlertButtons(host);
   }
 
   function renderEarlyEntryStrip() {
@@ -1054,7 +1244,12 @@
     const list = (state.summary && state.summary.early_entries) || [];
     const filtered = list.filter((item) => {
       if (!universeMatch(item.universe, state.univ)) return false;
-      if (state.sectorFilter !== "ALL" && (item.sector || "Other") !== state.sectorFilter) return false;
+      if (state.leadingOnly && !isTop7SectorRow(item)) return false;
+      if (state.sectorFilter !== "ALL" && getBroadSectorForRow(item) !== state.sectorFilter) return false;
+      if (state.industryFilter !== "ALL") {
+        const info = getIndustryInfoForSymbol(item.symbol, item.sector);
+        if (!matchIndustryName((info && info.industry) || "", state.industryFilter)) return false;
+      }
       if (state.starredOnly && !state.starred.has(String(item.symbol).toUpperCase())) return false;
       return true;
     });
@@ -1093,11 +1288,14 @@
     document.getElementById("breakoutCount").textContent = String(breakouts.length);
     document.getElementById("watchlistCount").textContent = String(watchlist.length);
     document.getElementById("nearMissCount").textContent = String(nearMisses.length);
+    const tabScanEl = document.getElementById("tabCountScanner");
+    if (tabScanEl) tabScanEl.textContent = String(breakouts.length + watchlist.length);
     renderTopAndHero();
     renderSectorStrip();
     renderEarlyEntryStrip();
     renderKpis(breakouts, watchlist, tfData.evaluated ?? 0);
-    syncUrlState();
+    syncUrlState(Boolean(state._pushUrlNext));
+    state._pushUrlNext = false;
 
     const n = (k) => (r) => (r[k] == null || r[k] === "" ? null : Number(r[k]));
     const flag = (k) => (r) => (r[k] ? 1 : 0);
@@ -1122,19 +1320,27 @@
       },
       sort: str("symbol"),
     };
+    const watchlistSymCol = {
+      label: "Symbol",
+      render: (r) => {
+        const s = esc(r.symbol);
+        const on = state.starred.has(String(r.symbol).toUpperCase());
+        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button>${alertBellBtnHtml(r.symbol)}<strong>${s}</strong>${earningsBadge(r)}</span>`;
+      },
+      sort: str("symbol"),
+    };
     const sectorCol = {
       label: "Sector",
-      render: (r) => {
-        const info = getSectorInfoForSymbol(r.symbol, r.sector);
-        const secName = (info && info.sector) || r.sector || "";
-        if (!secName || secName === "-") return '<span class="sector-txt">-</span>';
-        const rankTxt = info && info.rank ? ` #${info.rank}` : "";
-        const topCls = info && info.in_top7 ? " sd-sec-top7" : "";
-        return `<button type="button" class="sd-sec-chip${topCls}" data-sector-jump="${esc(secName)}" title="Open Sectors view for ${esc(secName)}${info && info.score ? ` (Score ${info.score})` : ""}">${esc(secName)}${esc(rankTxt)}</button>`;
-      },
+      render: (r) => `<span class="sector-txt">${esc(getBroadSectorForRow(r) || "-")}</span>`,
+      sort: (r) => getBroadSectorForRow(r),
+    };
+    const indBadgeCol = {
+      label: "Industry",
+      cls: "col-ind-badge",
+      render: (r) => rowIndustryBadgeHtml(r) || '<span class="muted-dash">&mdash;</span>',
       sort: (r) => {
-        const info = getSectorInfoForSymbol(r.symbol, r.sector);
-        return (info && info.sector) || r.sector || "";
+        const info = getIndustryInfoForSymbol(r.symbol, r.sector);
+        return (info && info.industry) || "";
       },
     };
     const high52Col = { label: "52W High%", render: (r) => fmt52w(r.pct_from_52w_high), sort: n("pct_from_52w_high") };
@@ -1162,12 +1368,10 @@
     const dryCol = { label: "DryVol", render: (r) => (r.coil_dry_vol ? "Yes" : "No"), sort: flag("coil_dry_vol") };
     const confCol = { label: "Conf", render: (r) => esc(r.confluence || "-"), sort: str("confluence") };
 
-    const emptyBkTitle = !clk.marketOpen
-      ? "Market closed, showing last session"
-      : `No breakouts yet today on ${state.tf.toUpperCase()}`;
+    const emptyBkTitle = "No breakouts right now";
     const emptyBkHint = !clk.marketOpen
-      ? `No breakouts in the last session match your current filters. Next scan around ${nextScanHint()}.`
-      : `Next scan around ${nextScanHint()}. Try another timeframe or relax filters.`;
+      ? `Market closed, showing last session. Next scan around ${nextScanHint()}.`
+      : `No ${state.tf.toUpperCase()} breakouts match your filters right now. Next scan around ${nextScanHint()}.`;
 
     renderTable(
       "breakoutTable",
@@ -1176,6 +1380,7 @@
       [
         symCol,
         univCol,
+        indBadgeCol,
         sectorCol,
         coilCol,
         statusCol,
@@ -1207,8 +1412,9 @@
       "watchlist",
       watchlist,
       [
-        symCol,
+        watchlistSymCol,
         univCol,
+        indBadgeCol,
         sectorCol,
         coilCol,
         { label: "Ready", render: (r) => `<strong>${esc(r.readiness_score)}/4</strong>`, sort: n("readiness_score") },
@@ -1237,6 +1443,7 @@
       [
         symCol,
         univCol,
+        indBadgeCol,
         closeCol,
         coilWCol,
         { label: "Dist%", render: (r) => `${fmtNum(r.dist_to_breakout_pct)}%`, sort: n("dist_to_breakout_pct") },
@@ -1325,6 +1532,9 @@
     }
     const ov = out.overall || {};
     if (countEl) countEl.textContent = String(out.evaluated_signals || 0);
+    if (window.TightCoilSector && typeof window.TightCoilSector.renderTrackRecordOverview === "function") {
+      window.TightCoilSector.renderTrackRecordOverview(document.getElementById("outcomesOverallSummary"), out);
+    }
 
     const cards = [
       { label: "Tracked Trades", val: out.evaluated_signals ?? 0, tag: "7D", bg: "bg-cyan", cls: "", sub: `${ov.target_hits ?? 0} Target / ${ov.sl_hits ?? 0} SL` },
@@ -1349,9 +1559,34 @@
     const trades = rawTrades.filter((t) => {
       if (state.forwardTf !== "ALL" && String(t.timeframe).toLowerCase() !== state.forwardTf) return false;
       if (state.starredOnly && !state.starred.has(String(t.symbol).toUpperCase())) return false;
+      if (state.leadingOnly && !isTop7SectorRow(t)) return false;
+      if (state.sectorFilter !== "ALL" && getBroadSectorForRow(t) !== state.sectorFilter) return false;
+      if (state.industryFilter !== "ALL") {
+        const info = getIndustryInfoForSymbol(t.symbol, t.sector);
+        if (!matchIndustryName((info && info.industry) || "", state.industryFilter)) return false;
+      }
       if (q && !String(t.symbol).toUpperCase().includes(q)) return false;
       return true;
     });
+    const tabOutEl = document.getElementById("tabCountOutcomes");
+    if (tabOutEl) tabOutEl.textContent = String(trades.length);
+
+    const sumHost = document.getElementById("trackRecordSectorSummary");
+    if (window.TightCoilSector && typeof window.TightCoilSector.renderTrackRecordSummary === "function") {
+      window.TightCoilSector.renderTrackRecordSummary(sumHost, trades, state.sectorMeta);
+    }
+
+    const getTradeRankInfo = (r) => {
+      if (window.TightCoilSector && typeof window.TightCoilSector.getRankAtSignal === "function") {
+        return window.TightCoilSector.getRankAtSignal(r, state.sectorMeta);
+      }
+      const asof = (state.sectorMeta.sectors && state.sectorMeta.sectors.asof) || "";
+      const dt = String(r.date || "").slice(0, 10);
+      if (!asof || !dt || dt < asof) return { rank: null, predates: true };
+      const info = getIndustryInfoForSymbol(r.symbol, r.sector);
+      return { rank: info && info.rank ? Number(info.rank) : null, predates: false };
+    };
+
     const fn = (k) => (r) => (r[k] == null || r[k] === "" ? null : Number(r[k]));
     const fstr = (k) => (r) => String(r[k] ?? "");
     renderTable(
@@ -1367,6 +1602,35 @@
             return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button><strong>${s}</strong></span>`;
           },
           sort: fstr("symbol"),
+        },
+        {
+          label: "Sector",
+          render: (r) => {
+            const b = getBroadSectorForRow(r);
+            return b && b !== "Other" ? `<span class="sector-txt">${esc(b)}</span>` : '<span class="muted-dash">&mdash;</span>';
+          },
+          sort: (r) => getBroadSectorForRow(r),
+        },
+        {
+          label: "Industry",
+          cls: "col-ind-badge",
+          render: (r) => rowIndustryBadgeHtml(r) || '<span class="muted-dash">&mdash;</span>',
+          sort: (r) => {
+            const info = getIndustryInfoForSymbol(r.symbol, r.sector);
+            return (info && info.industry) || "";
+          },
+        },
+        {
+          label: "Industry rank at signal",
+          render: (r) => {
+            const rk = getTradeRankInfo(r);
+            if (rk.predates || rk.rank == null) return '<span class="muted-dash" title="Signal predates available sector rank snapshot">&mdash;</span>';
+            return `<span class="mono-num${rk.inTop7 ? " pos" : ""}">#${esc(rk.rank)}</span>`;
+          },
+          sort: (r) => {
+            const rk = getTradeRankInfo(r);
+            return rk.predates || rk.rank == null ? 9999 : rk.rank;
+          },
         },
         { label: "TF", render: (r) => esc(String(r.timeframe || "").toUpperCase()), sort: fstr("timeframe") },
         { label: "Date", render: (r) => esc(r.date || "-"), sort: fstr("timestamp") },
@@ -1409,27 +1673,53 @@
 
   function renderSignalsLog() {
     const raw = (state.summary && state.summary.recent_signals) || [];
-    const rows = dedupeSignals(raw);
+    const deduped = dedupeSignals(raw);
+    const q = state.search.trim().toUpperCase();
+    const rows = deduped.filter((r) => {
+      if (state.leadingOnly && !isTop7SectorRow(r)) return false;
+      if (state.starredOnly && !state.starred.has(String(r.symbol).toUpperCase())) return false;
+      if (state.sectorFilter !== "ALL" && getBroadSectorForRow(r) !== state.sectorFilter) return false;
+      if (state.industryFilter !== "ALL") {
+        const info = getIndustryInfoForSymbol(r.symbol, r.sector);
+        if (!matchIndustryName((info && info.industry) || "", state.industryFilter)) return false;
+      }
+      if (q && !String(r.symbol).toUpperCase().includes(q)) return false;
+      return true;
+    });
     state.renderedRows.signals = rows;
     const countEl = document.getElementById("signalsCount");
     countEl.textContent = String(rows.length);
-    const removed = raw.length - rows.length;
+    const tabSigEl = document.getElementById("tabCountSignals");
+    if (tabSigEl) tabSigEl.textContent = String(rows.length);
+    const removed = raw.length - deduped.length;
     countEl.title = removed > 0 ? `${removed} duplicate rows hidden` : "";
 
     const table = document.getElementById("signalsTable");
     if (!rows.length) {
-      table.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>No historical triggered signals recorded yet</strong><div>Confirmed breakout logs from signals_log.csv appear here automatically.</div></div></td></tr></tbody>';
-      renderMobileCards("signalsMobileCards", "signals", [], "No historical triggered signals", "Signals log updates during scans.");
+      table.innerHTML = '<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>No historical triggered signals match your filters</strong><div>Confirmed breakout logs from signals_log.csv appear here automatically.</div></div></td></tr></tbody>';
+      renderMobileCards("signalsMobileCards", "signals", [], "No matching triggered signals", "Try relaxing search or sector filters.");
       return;
     }
     const keySet = new Set();
     rows.forEach((r) => Object.keys(r || {}).forEach((k) => keySet.add(k)));
     const headers = Array.from(keySet).slice(0, 8);
-    const thead = `<thead><tr>${headers.map((h) => `<th>${esc(SIGNAL_LABELS[h] || h)}</th>`).join("")}</tr></thead>`;
+    const symIdx = headers.indexOf("symbol");
+    const headCells = headers.map((h) => `<th>${esc(SIGNAL_LABELS[h] || h)}</th>`);
+    const indHead = `<th class="col-ind-badge">Industry</th>`;
+    if (symIdx >= 0) headCells.splice(symIdx + 1, 0, indHead);
+    else headCells.push(indHead);
+    const thead = `<thead><tr>${headCells.join("")}</tr></thead>`;
     const tbody = rows
-      .map((r) => `<tr data-symbol="${esc(r.symbol || "")}" data-tf="${esc(String(r.timeframe || state.tf).toLowerCase())}" tabindex="0">${headers.map((h) => `<td>${fmtSignalCell(h, r[h])}</td>`).join("")}</tr>`)
+      .map((r) => {
+        const cells = headers.map((h) => `<td>${fmtSignalCell(h, r[h])}</td>`);
+        const indCell = `<td class="col-ind-badge">${rowIndustryBadgeHtml(r) || '<span class="muted-dash">&mdash;</span>'}</td>`;
+        if (symIdx >= 0) cells.splice(symIdx + 1, 0, indCell);
+        else cells.push(indCell);
+        return `<tr data-symbol="${esc(r.symbol || "")}" data-tf="${esc(String(r.timeframe || state.tf).toLowerCase())}" tabindex="0">${cells.join("")}</tr>`;
+      })
       .join("");
     table.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
+    wireSectorJumpButtons(table);
     table.querySelectorAll("tbody tr[data-symbol]").forEach((tr) => {
       const open = () => {
         const sym = tr.getAttribute("data-symbol");
@@ -1466,7 +1756,8 @@
       const s = String(Array.isArray(v) ? v.join(";") : (v ?? ""));
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = [cols.join(","), ...rows.map((r) => cols.map((c) => escapeCsv(r[c])).join(","))];
+    const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
+    const lines = [cols.join(","), ...rows.map((r) => cols.map((c) => escapeCsv(r[c])).join(",")), `# ${disclaimer}`];
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1508,6 +1799,8 @@
         btnEl.textContent = `Copied ${list.length}`;
         setTimeout(() => { btnEl.textContent = orig; }, 1600);
       }
+      const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
+      window.TightCoilAlerts?.showToast?.(`Copied ${list.length} TradingView symbols`, disclaimer);
       announce(`Copied ${list.length} TradingView symbols`);
     } catch (e) {
       announce("Could not access clipboard");
@@ -1578,9 +1871,10 @@
       const weeklyHit = weeklyData && weeklyData.by_symbol && weeklyData.by_symbol[fallbackSym];
       const hasAny = Boolean(rsRow || secInfo || dailyHit || weeklyHit);
       if (!hasAny) {
-        chartSubtitle.textContent = `Chart data unavailable (${errMessage})`;
+        chartSubtitle.textContent = `Couldn't load ${fallbackSym} chart (${errMessage})`;
         if (container) {
-          container.innerHTML = `<div class="empty-state-box" style="margin:24px;">Chart payload unavailable (${esc(errMessage)})</div>`;
+          container.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Couldn't load ${esc(fallbackSym)} chart</strong><div>${esc(errMessage)}</div><div style="margin-top:8px;"><button type="button" class="press btn-sm" id="retryChartBtn">Retry</button></div></div>`;
+          container.querySelector("#retryChartBtn")?.addEventListener("click", () => selectSymbol(symbol, state.chartTf, false, true));
         }
         renderMetricsAndChecklist(null, null);
         return;
@@ -1647,14 +1941,67 @@
     });
   }
 
-  async function selectSymbol(symbol, preferredTf, userInitiated) {
+  function fetchChartJson(symbol, forceReload) {
+    if (!forceReload && state.chartDataCache.has(symbol)) {
+      return Promise.resolve(state.chartDataCache.get(symbol));
+    }
+    if (!forceReload && state.chartFetchPromises.has(symbol)) {
+      return state.chartFetchPromises.get(symbol);
+    }
+    const p = fetch(`data/charts/${safeFilename(symbol)}.json`, { cache: "no-store" })
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.json();
+      })
+      .then((payload) => {
+        state.chartDataCache.set(symbol, payload);
+        state.chartFetchPromises.delete(symbol);
+        return payload;
+      })
+      .catch((err) => {
+        state.chartFetchPromises.delete(symbol);
+        throw err;
+      });
+    state.chartFetchPromises.set(symbol, p);
+    return p;
+  }
+
+  function unpackChartTf(tfData) {
+    if (!tfData) return null;
+    if (Array.isArray(tfData.candles)) return tfData;
+    if (tfData._unpacked) return tfData._unpacked;
+    if (!Array.isArray(tfData.bars)) return tfData;
+    const candles = [];
+    const ema9 = [];
+    const ema21 = [];
+    const ema50 = [];
+    const ema200 = [];
+    const rsi14 = [];
+    for (const row of tfData.bars) {
+      if (!Array.isArray(row) || row.length < 5) continue;
+      const t = row[0];
+      candles.push({ time: t, open: row[1], high: row[2], low: row[3], close: row[4], volume: row[5] ?? 0 });
+      if (row[6] != null) ema9.push({ time: t, value: row[6] });
+      if (row[7] != null) ema21.push({ time: t, value: row[7] });
+      if (row[8] != null) ema50.push({ time: t, value: row[8] });
+      if (row[9] != null) ema200.push({ time: t, value: row[9] });
+      if (row[10] != null) rsi14.push({ time: t, value: row[10] });
+    }
+    const unpacked = { ...tfData, candles, ema9, ema21, ema50, ema200, rsi14 };
+    tfData._unpacked = unpacked;
+    return unpacked;
+  }
+
+  async function selectSymbol(symbol, preferredTf, userInitiated, forceReload) {
     state.selectedSymbol = symbol;
     if (preferredTf) state.chartTf = preferredTf;
-    syncUrlState();
+    if (userInitiated) state.inspectorViewed = true;
+    syncUrlState(Boolean(userInitiated));
+    syncInspectorAlertBtn();
     renderTablesHighlight();
     if (userInitiated) openChartDrawer();
 
-    let payload = state.chartDataCache.get(symbol);
+    let payload = !forceReload ? state.chartDataCache.get(symbol) : null;
     if (!payload) {
       document.getElementById("chartTitle").textContent = symbol;
       document.getElementById("chartSubtitle").textContent = "Fetching chart bars and overlays...";
@@ -1662,10 +2009,7 @@
       destroyChart();
       if (chartBox) chartBox.innerHTML = '<div class="skeleton skeleton-chart"></div>';
       try {
-        const resp = await fetch(`data/charts/${safeFilename(symbol)}.json`, { cache: "no-store" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        payload = await resp.json();
-        state.chartDataCache.set(symbol, payload);
+        payload = await fetchChartJson(symbol, forceReload);
       } catch (err) {
         renderSectorChartFallback(
           symbol,
@@ -1708,7 +2052,8 @@
   }
 
   function renderChart(payload) {
-    const tfData = (payload.timeframes || {})[state.chartTf];
+    const rawTfData = (payload.timeframes || {})[state.chartTf];
+    const tfData = unpackChartTf(rawTfData);
     const container = document.getElementById("tvChart");
     destroyChart();
 
@@ -1726,7 +2071,7 @@
     const ev = tfData.eval;
     document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())} ${univBadge(payload.universe)}`;
     document.getElementById("chartSubtitle").textContent = ev
-      ? `${ev.passed_required ? "BREAKOUT" : ev.is_coiling_watchlist ? "WATCHLIST" : "NEAR MISS"} | ${ev.status_label || ev.status} | Ready ${ev.readiness_score}/4 | Coil ${ev.coil_tag}`
+      ? `${ev.passed_required ? "BREAKOUT" : ev.is_coiling_watchlist ? "WATCHLIST" : "NEAR MISS"} | ${ev.status_label || ev.status} | Ready ${ev.readiness_score}/4 | Coil ${ev.coil_tag || (ev.is_tight_coil ? "TIGHT" : "WIDE")}`
       : `Updated ${payload.generated_at_ist}`;
 
     container.innerHTML = "";
@@ -1942,43 +2287,41 @@
     const sym = String(state.selectedSymbol || "").toUpperCase();
     if (!sym) return;
     const titleEl = document.getElementById("chartTitle");
-    if (titleEl && secInfo && secInfo.sector && !titleEl.querySelector(".sd-sec-chip")) {
+    const indLabel = secInfo && (secInfo.industry || secInfo.sector);
+    if (titleEl && indLabel && !titleEl.querySelector(".sd-sec-chip")) {
       const rankTxt = secInfo.rank ? ` #${secInfo.rank}` : "";
       const topCls = secInfo.in_top7 ? " sd-sec-top7" : "";
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `sd-sec-chip${topCls}`;
-      btn.textContent = `${secInfo.sector}${rankTxt}`;
-      btn.title = `Open Sectors view for ${secInfo.sector}`;
-      btn.addEventListener("click", () => openSectorFocus(secInfo.sector));
+      btn.textContent = `${indLabel}${rankTxt}`;
+      btn.title = `Open Sectors view for Industry: ${indLabel} (Sector: ${secInfo.sector || fallbackSector || "-"})`;
+      btn.addEventListener("click", () => openSectorFocus(indLabel));
       titleEl.appendChild(document.createTextNode(" "));
       titleEl.appendChild(btn);
     }
+  }
 
-    // Lazily enrich Chart Inspector metrics with Sector Desk RS & Swing Setup badges
-    Promise.all([
-      fetchSectorJson("rs").catch(() => null),
-      fetchSectorJson("setups-daily").catch(() => null),
-      fetchSectorJson("setups-weekly").catch(() => null),
-    ]).then(([rsData, dailyData, weeklyData]) => {
-      if (String(state.selectedSymbol || "").toUpperCase() !== sym) return;
-      const metricsEl = document.getElementById("chartMetrics");
-      if (!metricsEl) return;
-      const rsRow = rsData && rsData.stocks && rsData.stocks[sym];
-      const dailyHit = dailyData && dailyData.by_symbol && dailyData.by_symbol[sym];
-      const weeklyHit = weeklyData && weeklyData.by_symbol && weeklyData.by_symbol[sym];
-      metricsEl.querySelectorAll(".sd-extra-metric").forEach((el) => el.remove());
-
-      const extras = [];
-      if (rsRow && rsRow.rs != null) {
-        extras.push(`<div class="metric-box sd-extra-metric">SD RS Rating<strong>${esc(rsRow.rs)}</strong></div>`);
-      }
-      if (dailyHit || weeklyHit) {
-        const txt = [dailyHit ? "Daily" : "", weeklyHit ? "Weekly" : ""].filter(Boolean).join(" + ");
-        extras.push(`<div class="metric-box sd-extra-metric">Swing Setup<strong class="pos">${esc(txt)}</strong></div>`);
-      }
-      if (extras.length) metricsEl.insertAdjacentHTML("beforeend", extras.join(""));
-    });
+  function updateInspectorSectorBlock(symbol, ev, isFallback) {
+    const host = document.getElementById("inspectorSectorBlock");
+    if (!host) return;
+    if (window.TightCoilSector && typeof window.TightCoilSector.renderInspectorSectorBlock === "function") {
+      window.TightCoilSector.renderInspectorSectorBlock(host, symbol, ev, isFallback);
+      return;
+    }
+    if (!state.inspectorViewed && state.activeView === "scanner") {
+      host.classList.add("hidden");
+      return;
+    }
+    ensureSectorModules(false)
+      .then(() => {
+        if (String(state.selectedSymbol || "").toUpperCase() === String(symbol || "").toUpperCase()) {
+          window.TightCoilSector?.renderInspectorSectorBlock?.(host, symbol, ev, isFallback);
+        }
+      })
+      .catch(() => {
+        host.classList.add("hidden");
+      });
   }
 
   function renderMetricsAndChecklist(ev, lastBar, isFallback) {
@@ -1989,6 +2332,7 @@
       metricsEl.innerHTML = lastBar
         ? `<div class="metric-box">Last Close<strong>${fmtNum(lastBar.close)}</strong></div>`
         : "";
+      document.getElementById("inspectorSectorBlock")?.classList.add("hidden");
       if (sumEl) sumEl.textContent = "";
       listEl.innerHTML = '<div class="empty-state-box">No rule checklist attached for this bar.</div>';
       updatePositionSizeHelper(null);
@@ -2009,11 +2353,16 @@
       listEl.innerHTML = `
         <div class="rule-item ${ev._sd_daily ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_daily ? "PASS" : "INFO"} &middot; Daily Swing Setup</strong></div><div>${ev._sd_daily ? `${esc(sym)} appears in today's Sector Desk Daily Setups.` : "Not listed in today's Daily Swing Setups."}</div></div>
         <div class="rule-item ${ev._sd_weekly ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_weekly ? "PASS" : "INFO"} &middot; Weekly Swing Setup</strong></div><div>${ev._sd_weekly ? `${esc(sym)} appears in Sector Desk Weekly Setups.` : "Not listed in Weekly Swing Setups."}</div></div>`;
+      updateInspectorSectorBlock(state.selectedSymbol, ev, true);
       updatePositionSizeHelper(ev);
       return;
     }
 
-    const secInfo = getSectorInfoForSymbol(state.selectedSymbol, ev.sector);
+    const secInfo = getIndustryInfoForSymbol(state.selectedSymbol, ev.sector);
+    const broadSec = getBroadSectorForRow({ symbol: state.selectedSymbol, sector: ev.sector });
+    const indTxt = secInfo && secInfo.industry && secInfo.industry !== broadSec
+      ? `${secInfo.industry}${secInfo.rank ? ` (#${secInfo.rank})` : ""}`
+      : (secInfo && secInfo.rank ? `#${secInfo.rank}` : "-");
     const boxes = [
       ["Close", fmtNum(ev.close)],
       ["Breakout", fmtNum(ev.breakout_level)],
@@ -2027,12 +2376,14 @@
       ["Ready", `${ev.readiness_score ?? 0}/4`],
       ["DryVol", ev.coil_dry_vol ? "Yes" : "No"],
       ["Confluence", ev.confluence || "-"],
-      ["Sector", secInfo ? `${secInfo.sector}${secInfo.rank ? ` (#${secInfo.rank})` : ""}` : (ev.sector || "-")],
+      ["Sector", broadSec || "-"],
+      ["Industry", indTxt],
     ];
     metricsEl.innerHTML = boxes
       .map(([k, v]) => `<div class="metric-box">${esc(k)}<strong>${esc(v)}</strong></div>`)
       .join("");
     enlargeChartHeaderWithSector(ev.sector, secInfo);
+    updateInspectorSectorBlock(state.selectedSymbol, ev, false);
 
     const failed = new Set(ev.failed_rules || []);
     const entries = Object.entries(ev.rule_details || {});
@@ -2194,6 +2545,7 @@
   // ---- Navigation & Synced Filters ----
   function setUniverse(univVal) {
     state.univ = univVal;
+    state._pushUrlNext = true;
     document.querySelectorAll("#univTabs .univ-item").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-univ") === univVal);
     });
@@ -2210,21 +2562,28 @@
     if (desk && desk.value !== state.search) desk.value = state.search;
     if (mob && mob.value !== state.search) mob.value = state.search;
     renderTables();
+    renderSignalsLog();
     if (window.TightCoilSector && typeof window.TightCoilSector.onSearchChange === "function") {
       try { window.TightCoilSector.onSearchChange(state.search); } catch (e) {}
     }
   }
 
-  function closeMobileMoreSheet() {
-    document.getElementById("mobileMoreSheet")?.classList.add("hidden");
+  function closeMobileMoreSheet(restoreFocus) {
+    const sheet = document.getElementById("mobileMoreSheet");
+    const wasOpen = sheet && !sheet.classList.contains("hidden");
+    sheet?.classList.add("hidden");
     document.getElementById("mobileMoreBackdrop")?.classList.add("hidden");
-    document.getElementById("mobileMoreBtn")?.setAttribute("aria-expanded", "false");
+    const moreBtn = document.getElementById("mobileMoreBtn");
+    moreBtn?.setAttribute("aria-expanded", "false");
+    if (wasOpen && restoreFocus !== false) moreBtn?.focus();
   }
 
   function openMobileMoreSheet() {
     document.getElementById("mobileMoreBackdrop")?.classList.remove("hidden");
-    document.getElementById("mobileMoreSheet")?.classList.remove("hidden");
+    const sheet = document.getElementById("mobileMoreSheet");
+    sheet?.classList.remove("hidden");
     document.getElementById("mobileMoreBtn")?.setAttribute("aria-expanded", "true");
+    sheet?.querySelector(".sd-more-item, #mobileMoreCloseBtn")?.focus();
   }
 
   function switchView(viewName, scrollTargetId, opts) {
@@ -2269,12 +2628,16 @@
       crumbSection.textContent = labelMap[scrollTargetId || view] || "Scanner";
     }
 
+    if (view === "outcomes" && !window.TightCoilSector) {
+      ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
+    }
+
     if (SECTOR_VIEWS.has(view)) {
       const targetEl = document.getElementById(viewIds[view]);
       if (targetEl && !targetEl.getAttribute("data-sd-mounted")) {
         targetEl.innerHTML = '<div class="sec-block"><div class="empty-state-box">Loading module...</div></div>';
       }
-      ensureSectorModules()
+      ensureSectorModules(view === "rotation")
         .then(() => {
           if (window.TightCoilSector && typeof window.TightCoilSector.renderView === "function") {
             window.TightCoilSector.renderView(view, {
@@ -2321,12 +2684,15 @@
     });
     const moreBtn = document.getElementById("mobileMoreBtn");
     if (moreBtn) {
-      moreBtn.classList.toggle("active", MORE_SHEET_NAVS.has(nav));
+      const moreActive = MORE_SHEET_NAVS.has(nav);
+      moreBtn.classList.toggle("active", moreActive);
+      if (moreActive) moreBtn.setAttribute("aria-current", "page");
+      else moreBtn.removeAttribute("aria-current");
     }
   }
 
   function goTo(nav, opts) {
-    closeMobileMoreSheet();
+    closeMobileMoreSheet(false);
     setNavActive(nav);
     const navOpts = { pushHistory: true, ...(opts || {}) };
     if (nav === "signals") switchView("signals", "signals", navOpts);
@@ -2390,9 +2756,22 @@
     document.getElementById("chartDrawerBackdrop")?.addEventListener("click", () => closeChartDrawer(false));
     document.getElementById("prevChartBtn")?.addEventListener("click", () => stepSymbolSelection(-1));
     document.getElementById("nextChartBtn")?.addEventListener("click", () => stepSymbolSelection(1));
+    document.getElementById("inspectorAlertBtn")?.addEventListener("click", () => {
+      if (!state.selectedSymbol || !window.TightCoilAlerts) return;
+      const on = window.TightCoilAlerts.toggleAlert(state.selectedSymbol, state.chartTf);
+      syncInspectorAlertBtn();
+      renderTables();
+      renderWatchlistAlertsSection();
+      announce(on ? `Breakout alert enabled for ${state.selectedSymbol}` : `Breakout alert removed for ${state.selectedSymbol}`);
+    });
+
+    document.getElementById("mobMoreHowItWorks")?.addEventListener("click", (e) => {
+      closeMobileMoreSheet(false);
+      openDrawer(document.getElementById("mobileMoreBtn") || e.currentTarget);
+    });
 
     document.getElementById("mobSearchJump")?.addEventListener("click", () => {
-      closeMobileMoreSheet();
+      closeMobileMoreSheet(false);
       const mob = document.getElementById("mobileSearchInput");
       if (mob) {
         mob.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2428,6 +2807,7 @@
     document.querySelectorAll("#tfTabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.tf = btn.getAttribute("data-tf");
+        state._pushUrlNext = true;
         document.querySelectorAll("#tfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
         state.selectedSymbol = null;
         renderTables();
@@ -2451,19 +2831,26 @@
 
     document.getElementById("tightOnlyToggle").addEventListener("change", (e) => {
       state.tightOnly = e.target.checked;
+      state._pushUrlNext = true;
       renderTables();
     });
     document.getElementById("dryVolOnlyToggle").addEventListener("change", (e) => {
       state.dryVolOnly = e.target.checked;
+      state._pushUrlNext = true;
       renderTables();
     });
     document.getElementById("starredOnlyToggle")?.addEventListener("change", (e) => {
       state.starredOnly = e.target.checked;
+      state._pushUrlNext = true;
       renderTables();
+      renderSignalsLog();
     });
     document.getElementById("leadingSectorsToggle")?.addEventListener("change", (e) => {
       state.leadingOnly = e.target.checked;
+      state._pushUrlNext = true;
+      try { localStorage.setItem(LEADING_STORAGE_KEY, state.leadingOnly ? "1" : "0"); } catch (err) {}
       renderTables();
+      renderSignalsLog();
     });
     document.getElementById("bestSetupsBtn")?.addEventListener("click", (e) => {
       state.bestSetups = !state.bestSetups;
@@ -2567,12 +2954,15 @@
     document.getElementById("copyLinkBtn")?.addEventListener("click", async (e) => {
       syncUrlState();
       const btn = e.currentTarget;
+      const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
+      const shareText = `${window.location.href}\n${disclaimer}`;
       try {
-        await navigator.clipboard.writeText(window.location.href);
+        await navigator.clipboard.writeText(shareText);
         const orig = btn.textContent;
         btn.textContent = "Link Copied";
         setTimeout(() => { btn.textContent = orig; }, 1600);
-        announce("Copied shareable link");
+        window.TightCoilAlerts?.showToast?.("Link copied", disclaimer);
+        announce("Copied shareable link with disclaimer");
       } catch (err) {
         announce("Copy failed");
       }
@@ -2622,17 +3012,21 @@
       }
     });
 
-    // Back/forward button & horizontal swipe-right gesture closes chart drawer or restores view
+    // Back/forward button & horizontal swipe-right gesture closes chart drawer or restores full deep-link state
     window.addEventListener("popstate", () => {
       const insp = document.getElementById("chartInspectorSection");
       if (insp && insp.classList.contains("inspector-drawer-open") && !(history.state && history.state.chartDrawer)) {
         closeChartDrawer(true);
         return;
       }
-      const p = new URLSearchParams(window.location.search);
-      const v = p.get("view") || "scanner";
-      setNavActive(v);
-      switchView(ALL_VIEWS.has(v) ? v : "scanner", (v === "watchlist" || v === "nearmisses") ? v : null, { fromPopstate: true });
+      applyUrlParams(window.location.search, { fromPopstate: true });
+      if (state.summary) {
+        renderTables();
+        renderSignalsLog();
+      }
+      if (state.selectedSymbol) {
+        selectSymbol(state.selectedSymbol, state.chartTf, false);
+      }
     });
     let touchStartX = null;
     const inspSec = document.getElementById("chartInspectorSection");
@@ -2652,20 +3046,9 @@
   function syncUrlState(push) {
     if (!state.urlReady) return;
     try {
-      const p = new URLSearchParams();
-      if (state.activeView && state.activeView !== "scanner") p.set("view", state.activeView);
-      else if (state.activeNav === "watchlist" || state.activeNav === "nearmisses") p.set("view", state.activeNav);
-      if (state.tf && state.tf !== "1d") p.set("tf", state.tf);
-      if (state.univ && state.univ !== "ALL") p.set("univ", state.univ);
-      if (state.sectorFilter && state.sectorFilter !== "ALL") p.set("sec", state.sectorFilter);
-      if (state.tightOnly) p.set("tight", "1");
-      if (state.dryVolOnly) p.set("dry", "1");
-      if (state.starredOnly) p.set("star", "1");
-      if (state.leadingOnly) p.set("lead", "1");
-      if (state.bestSetups) p.set("best", "1");
-      if (state.selectedSymbol) p.set("sym", state.selectedSymbol);
-      if (state.chartTf && state.chartTf !== state.tf) p.set("ctf", state.chartTf);
-      const q = p.toString();
+      const q = (window.TightCoilAlerts && typeof window.TightCoilAlerts.buildDeepLinkSearch === "function")
+        ? window.TightCoilAlerts.buildDeepLinkSearch(state)
+        : "";
       const target = q ? `${window.location.pathname}?${q}` : window.location.pathname;
       if (push && window.location.search !== (q ? `?${q}` : "")) {
         window.history.pushState({ view: state.activeView, nav: state.activeNav }, "", target);
@@ -2675,62 +3058,70 @@
     } catch (e) {}
   }
 
-  function applyUrlParams() {
+  function applyUrlParams(searchOverride, opts) {
+    const fromPopstate = Boolean(opts && opts.fromPopstate);
     try {
-      const p = new URLSearchParams(window.location.search);
-      const tf = p.get("tf");
-      if (tf === "1w" || tf === "1d" || tf === "1h" || tf === "15m") {
-        state.tf = tf;
-        state.chartTf = tf;
-        document.querySelectorAll("#tfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tf") === tf));
+      const searchStr = searchOverride != null ? searchOverride : window.location.search;
+      const parsed = (window.TightCoilAlerts && typeof window.TightCoilAlerts.parseDeepLinkParams === "function")
+        ? window.TightCoilAlerts.parseDeepLinkParams(searchStr, { validViews: new Set([...ALL_VIEWS, "watchlist", "nearmisses"]) })
+        : {};
+
+      if (fromPopstate) {
+        state.tf = "1d";
+        state.chartTf = "1d";
+        state.univ = "ALL";
+        state.sectorFilter = "ALL";
+        state.industryFilter = "ALL";
+        state.tightOnly = false;
+        state.dryVolOnly = false;
+        state.starredOnly = false;
+        state.leadingOnly = false;
+        state.bestSetups = false;
+        state.selectedSymbol = null;
       }
-      const ctf = p.get("ctf");
-      if (ctf === "1w" || ctf === "1d" || ctf === "1h" || ctf === "15m") state.chartTf = ctf;
-      const univ = p.get("univ");
-      if (univ === "ALL" || univ === "F&O" || univ === "YoungIPO") {
-        state.univ = univ;
-        document.querySelectorAll("#univTabs .univ-item").forEach((b) => b.classList.toggle("active", b.getAttribute("data-univ") === univ));
-        document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-muniv") === univ));
+
+      if (parsed.tf) {
+        state.tf = parsed.tf;
+        state.chartTf = parsed.tf;
       }
-      const sec = p.get("sec");
-      if (sec) state.sectorFilter = sec;
-      if (p.get("tight") === "1") {
-        state.tightOnly = true;
-        const el = document.getElementById("tightOnlyToggle");
-        if (el) el.checked = true;
+      if (parsed.ctf) state.chartTf = parsed.ctf;
+      if (parsed.univ) state.univ = parsed.univ;
+      if (parsed.sector) state.sectorFilter = parsed.sector;
+      if (parsed.industry) state.industryFilter = parsed.industry;
+      if (typeof parsed.tight === "boolean") state.tightOnly = parsed.tight;
+      if (typeof parsed.dry === "boolean") state.dryVolOnly = parsed.dry;
+      if (typeof parsed.star === "boolean") state.starredOnly = parsed.star;
+      if (typeof parsed.lead === "boolean") {
+        state.leadingOnly = parsed.lead;
+        try { localStorage.setItem(LEADING_STORAGE_KEY, state.leadingOnly ? "1" : "0"); } catch (err) {}
       }
-      if (p.get("dry") === "1") {
-        state.dryVolOnly = true;
-        const el = document.getElementById("dryVolOnlyToggle");
-        if (el) el.checked = true;
+      if (typeof parsed.best === "boolean") state.bestSetups = parsed.best;
+      if (parsed.sym) state.selectedSymbol = parsed.sym;
+
+      document.querySelectorAll("#tfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tf") === state.tf));
+      document.querySelectorAll("#univTabs .univ-item").forEach((b) => b.classList.toggle("active", b.getAttribute("data-univ") === state.univ));
+      document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-muniv") === state.univ));
+      const tightEl = document.getElementById("tightOnlyToggle");
+      if (tightEl) tightEl.checked = state.tightOnly;
+      const dryEl = document.getElementById("dryVolOnlyToggle");
+      if (dryEl) dryEl.checked = state.dryVolOnly;
+      const starEl = document.getElementById("starredOnlyToggle");
+      if (starEl) starEl.checked = state.starredOnly;
+      const leadEl = document.getElementById("leadingSectorsToggle");
+      if (leadEl) leadEl.checked = state.leadingOnly;
+      const bestEl = document.getElementById("bestSetupsBtn");
+      if (bestEl) {
+        bestEl.classList.toggle("active", state.bestSetups);
+        bestEl.setAttribute("aria-pressed", state.bestSetups ? "true" : "false");
       }
-      if (p.get("star") === "1") {
-        state.starredOnly = true;
-        const el = document.getElementById("starredOnlyToggle");
-        if (el) el.checked = true;
-      }
-      if (p.get("lead") === "1") {
-        state.leadingOnly = true;
-        const el = document.getElementById("leadingSectorsToggle");
-        if (el) el.checked = true;
-      }
-      if (p.get("best") === "1") {
-        state.bestSetups = true;
-        const el = document.getElementById("bestSetupsBtn");
-        if (el) {
-          el.classList.add("active");
-          el.setAttribute("aria-pressed", "true");
-        }
-      }
-      const sym = p.get("sym");
-      if (sym) state.selectedSymbol = sym.trim().toUpperCase();
-      const view = p.get("view");
+
+      const view = parsed.view || (fromPopstate ? "scanner" : "");
       if (view && (ALL_VIEWS.has(view) || view === "watchlist" || view === "nearmisses")) {
         setNavActive(view);
         if (view === "watchlist" || view === "nearmisses") {
-          switchView("scanner", view);
+          switchView("scanner", view, { fromPopstate });
         } else {
-          switchView(view);
+          switchView(view, null, { fromPopstate });
         }
       }
     } catch (e) {}
@@ -2828,8 +3219,9 @@
     ctx.strokeStyle = "#111111";
     ctx.strokeRect(pad, footY, cw, footH - 8);
     ctx.fillStyle = "#111111";
-    ctx.font = "800 14px 'JetBrains Mono', monospace";
-    ctx.fillText("TIGHT-COIL NSE SCREENER   ·   t.me/tradematricx   ·   Educational only", pad + 16, footY + 23);
+    ctx.font = "800 13px 'JetBrains Mono', monospace";
+    const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
+    ctx.fillText(`TIGHT-COIL NSE SCREENER  ·  t.me/tradematricx  ·  ${disclaimer}`, pad + 16, footY + 23);
 
     const link = document.createElement("a");
     link.download = `${state.selectedSymbol}_${state.chartTf}_tradematricx_card.png`;
@@ -2841,7 +3233,7 @@
   async function loadSummary(isPoll) {
     const errEl = document.getElementById("loadErrorBanner");
     try {
-      const resp = await fetch("data/summary.json", { cache: "no-store" });
+      const resp = await fetch("data/summary.json", { cache: "no-store", credentials: "omit" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.summary = await resp.json();
       try {
@@ -2850,12 +3242,17 @@
       errEl?.classList.add("hidden");
       renderTopAndHero();
       renderTables();
-      if (state.selectedSymbol && !state.chartDataCache.has(state.selectedSymbol)) {
+      if (state.selectedSymbol && !state.chartDataCache.has(state.selectedSymbol) && !state.chartFetchPromises.has(state.selectedSymbol)) {
         selectSymbol(state.selectedSymbol, state.chartTf, false);
       }
       renderSignalsLog();
       renderOutcomesView();
+      renderWatchlistAlertsSection();
       checkBreakoutNotifications(Boolean(isPoll));
+      window.TightCoilAlerts?.evaluateAlerts?.(state.summary, {
+        notifyEnabled: state.notifyEnabled,
+        onInspect: (sym, tf) => selectSymbol(sym, tf || state.tf, true),
+      });
     } catch (err) {
       let lastGood = "";
       try { lastGood = localStorage.getItem(LAST_GOOD_KEY) || ""; } catch (e) {}
@@ -2878,13 +3275,29 @@
           const el = document.getElementById(id);
           if (el) el.textContent = "0";
         });
+        [
+          ["breakoutTable", "breakouts"],
+          ["watchlistTable", "coiling watchlist"],
+          ["nearMissTable", "near misses"],
+          ["signalsTable", "signals log"],
+          ["forwardTradesTable", "track record ledger"],
+          ["outcomesTable", "track record outcomes"],
+        ].forEach(([tblId, thing]) => {
+          const tbl = document.getElementById(tblId);
+          if (!tbl) return;
+          tbl.innerHTML = `<tbody><tr><td class="empty-row"><div class="empty-state-box"><strong>Couldn't load ${esc(thing)} (${esc(err.message)})</strong><div style="margin-top:8px;"><button type="button" class="press btn-sm tc-retry-summary">Retry</button></div></div></td></tr></tbody>`;
+          tbl.querySelector(".tc-retry-summary")?.addEventListener("click", () => loadSummary(false));
+        });
         destroyChart();
         const chartEl = document.getElementById("tvChart");
-        if (chartEl) chartEl.innerHTML = '<div class="empty-state-box" style="margin:24px;">Chart data unavailable until summary.json loads.</div>';
+        if (chartEl) {
+          chartEl.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Couldn't load chart summary (${esc(err.message)})</strong><div style="margin-top:8px;"><button type="button" class="press btn-sm" id="retryChartSummaryBtn">Retry</button></div></div>`;
+          chartEl.querySelector("#retryChartSummaryBtn")?.addEventListener("click", () => loadSummary(false));
+        }
       }
       if (errEl) {
         errEl.classList.remove("hidden");
-        errEl.innerHTML = `<div><strong>Failed to load summary.json (${esc(err.message)})</strong>${lastGood ? `<div class="hint">Last good data: ${esc(lastGood)}</div>` : ""}</div><button type="button" class="btn-outline" id="retryLoadBtn">Retry</button>`;
+        errEl.innerHTML = `<div><strong>Couldn't load summary data (${esc(err.message)})</strong>${lastGood ? `<div class="hint">Last good data: ${esc(lastGood)}</div>` : ""}</div><button type="button" class="btn-outline" id="retryLoadBtn">Retry</button>`;
         document.getElementById("retryLoadBtn")?.addEventListener("click", () => loadSummary(false));
       }
       announce(`Failed to load summary.json: ${err.message}`);
@@ -3072,12 +3485,18 @@
     getSearch: () => state.search,
     setSearchQuery,
     getSummary: () => state.summary,
+    getSelectedSymbol: () => state.selectedSymbol,
+    unpackChartTf,
     getSectorMeta: () => state.sectorMeta,
+    getSectorMap: () => state.sectorMeta.sectorMap,
     fetchSectorJson,
     getSectorInfoForSymbol,
+    getIndustryInfoForSymbol,
     isTop7SectorRow,
     selectSymbol: (sym, tf) => selectSymbol(sym, tf || state.tf, true),
+    closeChartDrawer,
     openSectorFocus,
+    filterScannerByIndustry,
     goTo,
     isStarred: (sym) => state.starred.has(String(sym || "").toUpperCase()),
     getStarredList: () => Array.from(state.starred),
@@ -3108,8 +3527,16 @@
   };
 
   async function init() {
+    window.TightCoilAlerts?.migrateSectorDeskStorage?.();
     loadPosInputs();
     loadStarred();
+    try {
+      if (localStorage.getItem(LEADING_STORAGE_KEY) === "1") {
+        state.leadingOnly = true;
+        const leadEl = document.getElementById("leadingSectorsToggle");
+        if (leadEl) leadEl.checked = true;
+      }
+    } catch (e) {}
     try {
       state.notifyEnabled = localStorage.getItem(NOTIFY_STORAGE_KEY) === "on" && typeof Notification !== "undefined" && Notification.permission === "granted";
     } catch (e) {}
@@ -3119,6 +3546,21 @@
     enhanceTabs();
     applyUrlParams();
     renderChartLegend();
+    const inspSection = document.getElementById("chartInspectorSection");
+    if (inspSection && typeof IntersectionObserver === "function") {
+      const obs = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          state.inspectorViewed = true;
+          obs.disconnect();
+          if (state.selectedSymbol) {
+            const payload = state.chartDataCache.get(state.selectedSymbol);
+            const tfObj = payload && payload.timeframes && payload.timeframes[state.chartTf];
+            if (tfObj) updateInspectorSectorBlock(state.selectedSymbol, tfObj.eval, false);
+          }
+        }
+      }, { threshold: 0.05 });
+      obs.observe(inspSection);
+    }
     initGoogleAnalyticsIfSet();
     trackPromoEvent("visit");
     loadPromotions();

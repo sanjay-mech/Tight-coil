@@ -1,0 +1,501 @@
+(function (root) {
+  "use strict";
+
+  // NSE 2026 Market Holidays (from NSE circular / repo Sector Desk holiday list)
+  const NSE_HOLIDAYS = new Set([
+    "2026-01-15", "2026-01-26", "2026-02-15", "2026-03-03", "2026-03-21",
+    "2026-03-26", "2026-03-31", "2026-04-03", "2026-04-14", "2026-05-01",
+    "2026-05-28", "2026-06-26", "2026-08-15", "2026-09-14", "2026-10-02",
+    "2026-10-20", "2026-11-08", "2026-11-10", "2026-11-24", "2026-12-25",
+  ]);
+
+  const ALERTS_STORAGE_KEY = "tightcoil-stock-alerts";
+  const FIRED_ALERTS_KEY = "tightcoil-fired-stock-alerts";
+  const STARRED_KEY = "tightcoil-starred";
+  const HOLDINGS_KEY = "tightcoil-holdings";
+  const MIGRATION_FLAG_KEY = "tightcoil-migration-sd-v1";
+  const BACKUP_SD_STARS_KEY = "tightcoil-backup-sd-stars";
+  const BACKUP_SD_HOLD_KEY = "tightcoil-backup-sd-hold";
+
+  const EXPECTED_SCAN_CYCLE_MIN = 20; // 15m workflow + CI runner buffer
+  const EXPORT_DISCLAIMER = "Educational only. Not financial advice. Not SEBI-registered.";
+
+  function getStorage(opt) {
+    if (opt) return opt;
+    try { return root.localStorage; } catch (e) { return null; }
+  }
+
+  function escHtml(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function formatIstYmd(nowDate) {
+    const d = nowDate || new Date();
+    const ist = new Date(d.getTime() + 330 * 60 * 1000);
+    const y = ist.getUTCFullYear();
+    const m = String(ist.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(ist.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function isNseHolidayYmd(ymd) {
+    return NSE_HOLIDAYS.has(String(ymd || "").slice(0, 10));
+  }
+
+  function countTradingDaysSince(asofYmd, nowDate) {
+    if (!asofYmd || !/^\d{4}-\d{2}-\d{2}$/.test(asofYmd)) return 0;
+    const [y, m, d] = asofYmd.split("-").map(Number);
+    const startUtc = Date.UTC(y, m - 1, d);
+    const dNow = nowDate || new Date();
+    const ist = new Date(dNow.getTime() + 330 * 60 * 1000);
+    const endUtc = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
+    if (endUtc <= startUtc) return 0;
+    let count = 0;
+    for (let t = startUtc + 86400000; t <= endUtc; t += 86400000) {
+      const dt = new Date(t);
+      const dow = dt.getUTCDay();
+      if (dow === 0 || dow === 6) continue;
+      const iso = dt.toISOString().slice(0, 10);
+      if (NSE_HOLIDAYS.has(iso)) continue;
+      count += 1;
+    }
+    return count;
+  }
+
+  function getFreshnessStamps(summary, sectorMeta, clk, nowMsOpt) {
+    const nowMs = nowMsOpt != null ? nowMsOpt : Date.now();
+    const s = summary || null;
+    const rawIso = s && (s.generated_at_utc || s.generated_iso);
+    let ageMin = null;
+    if (rawIso) {
+      const parsed = Date.parse(rawIso);
+      if (Number.isFinite(parsed)) {
+        ageMin = Math.max(0, Math.round((nowMs - parsed) / 60000));
+      }
+    }
+    const marketOpen = Boolean(clk && clk.marketOpen);
+    let scanCls = "pill-muted";
+    let scanTip = s && s.generated_at_ist
+      ? `Intraday scanner updated at ${s.generated_at_ist}`
+      : "Intraday scanner timestamp";
+    if (!s) {
+      scanTip = "Waiting for summary.json scan data";
+    } else if (ageMin != null && marketOpen) {
+      if (ageMin > 120) {
+        scanCls = "pill-stale-danger";
+        scanTip = `Warning: Scan is ${Math.floor(ageMin / 60)}h ${ageMin % 60}m old during NSE market hours (expected every 15 min).`;
+      } else if (ageMin > EXPECTED_SCAN_CYCLE_MIN) {
+        scanCls = "pill-stale-warn";
+        scanTip = `Warning: Scan is ${ageMin}m old during NSE market hours — older than the expected 15-min update cycle.`;
+      } else {
+        scanTip = `Up to date (${ageMin}m ago during NSE market hours).`;
+      }
+    } else if (ageMin != null && !marketOpen) {
+      scanTip = `Market closed (${s.is_holiday ? "NSE Holiday" : "outside 09:15–15:30 IST"}). Showing latest scan: ${s.generated_at_ist || "-"}.`;
+    }
+    const scanText = `Scan: ${(s && s.generated_at_ist) || "-"}`;
+
+    const secAsof = (sectorMeta && sectorMeta.sectors && sectorMeta.sectors.asof)
+      || (sectorMeta && sectorMeta.read && sectorMeta.read.asof)
+      || "";
+    const tradingDays = secAsof ? countTradingDaysSince(secAsof, new Date(nowMs)) : 0;
+    const secStale = tradingDays > 3;
+    const sectorsCls = secStale ? "pill-stale-warn" : "pill-muted";
+    const sectorsText = secAsof ? `Sectors: ${secAsof}${secStale ? " (!)" : ""}` : "";
+    const sectorsTip = secAsof
+      ? (secStale
+        ? `Warning: Sector Desk data (${secAsof}) is ${tradingDays} NSE trading days old (>3 trading days, excluding weekends & NSE holidays).`
+        : `Daily Sector Desk rotation & breadth dataset as of ${secAsof} (${tradingDays} trading day(s) ago).`)
+      : "";
+
+    return {
+      scanText,
+      scanCls,
+      scanTip,
+      scanStale: scanCls !== "pill-muted",
+      sectorsText,
+      sectorsCls,
+      sectorsTip,
+      sectorsStale: secStale,
+      staleTradingDays: tradingDays,
+    };
+  }
+
+  // ---- Shareable Deep-Link Parser & Builder (#16) ----
+  const VALID_TFS = new Set(["1w", "1d", "1h", "15m"]);
+  const VALID_UNIVS = new Set(["ALL", "F&O", "YoungIPO"]);
+  const DEFAULT_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "watchlist", "nearmisses"]);
+
+  function sanitizeTextParam(v, maxLen) {
+    const s = String(v ?? "").trim();
+    if (!s || s.length > (maxLen || 60) || /[<>]/.test(s)) return null;
+    return s;
+  }
+
+  function parseDeepLinkParams(searchStr, opts) {
+    const validViews = (opts && opts.validViews) || DEFAULT_VIEWS;
+    const p = new URLSearchParams(String(searchStr || ""));
+    const out = {};
+
+    const view = p.get("view");
+    if (view && validViews.has(view)) out.view = view;
+
+    const tf = p.get("tf");
+    if (tf && VALID_TFS.has(tf.toLowerCase())) out.tf = tf.toLowerCase();
+
+    const ctf = p.get("ctf");
+    if (ctf && VALID_TFS.has(ctf.toLowerCase())) out.ctf = ctf.toLowerCase();
+
+    const univ = p.get("univ");
+    if (univ && VALID_UNIVS.has(univ)) out.univ = univ;
+
+    if (p.has("lead")) {
+      const lv = p.get("lead");
+      if (lv === "1") out.lead = true;
+      else if (lv === "0") out.lead = false;
+    }
+
+    const sec = sanitizeTextParam(p.get("sector") ?? p.get("sec"), 60);
+    if (sec && sec.toUpperCase() !== "ALL") out.sector = sec;
+
+    const ind = sanitizeTextParam(p.get("industry") ?? p.get("ind"), 80);
+    if (ind && ind.toUpperCase() !== "ALL") out.industry = ind;
+
+    const symRaw = String(p.get("sym") || "").trim().toUpperCase();
+    if (symRaw && /^[A-Z0-9._&-]{1,24}$/.test(symRaw)) out.sym = symRaw;
+
+    if (p.get("tight") === "1") out.tight = true;
+    else if (p.get("tight") === "0") out.tight = false;
+
+    if (p.get("dry") === "1") out.dry = true;
+    else if (p.get("dry") === "0") out.dry = false;
+
+    if (p.get("star") === "1") out.star = true;
+    else if (p.get("star") === "0") out.star = false;
+
+    if (p.get("best") === "1") out.best = true;
+    else if (p.get("best") === "0") out.best = false;
+
+    return out;
+  }
+
+  function buildDeepLinkSearch(st) {
+    const p = new URLSearchParams();
+    if (st.activeView && st.activeView !== "scanner") p.set("view", st.activeView);
+    else if (st.activeNav === "watchlist" || st.activeNav === "nearmisses") p.set("view", st.activeNav);
+    if (st.tf && st.tf !== "1d") p.set("tf", st.tf);
+    if (st.univ && st.univ !== "ALL") p.set("univ", st.univ);
+    if (st.sectorFilter && st.sectorFilter !== "ALL") p.set("sector", st.sectorFilter);
+    if (st.industryFilter && st.industryFilter !== "ALL") p.set("industry", st.industryFilter);
+    if (st.tightOnly) p.set("tight", "1");
+    if (st.dryVolOnly) p.set("dry", "1");
+    if (st.starredOnly) p.set("star", "1");
+    if (st.leadingOnly) p.set("lead", "1");
+    if (st.bestSetups) p.set("best", "1");
+    if (st.selectedSymbol) p.set("sym", st.selectedSymbol);
+    if (st.chartTf && st.chartTf !== st.tf) p.set("ctf", st.chartTf);
+    return p.toString();
+  }
+
+  // ---- Single Watchlist Migration (#19) ----
+  function safeJsonParse(raw, fallback) {
+    try {
+      const v = JSON.parse(raw);
+      return v == null ? fallback : v;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function migrateSectorDeskStorage(storageOpt) {
+    const store = getStorage(storageOpt);
+    if (!store) return { migrated: false };
+    try {
+      if (store.getItem(MIGRATION_FLAG_KEY)) return { migrated: false, alreadyDone: true };
+
+      const rawSdStars = store.getItem("sd-stars");
+      const rawSdHold = store.getItem("sd-hold");
+      if (rawSdStars == null && rawSdHold == null) {
+        return { migrated: false, nothingToMigrate: true };
+      }
+
+      // Preserve raw backups before touching anything (zero data loss)
+      if (rawSdStars != null && !store.getItem(BACKUP_SD_STARS_KEY)) {
+        store.setItem(BACKUP_SD_STARS_KEY, rawSdStars);
+      }
+      if (rawSdHold != null && !store.getItem(BACKUP_SD_HOLD_KEY)) {
+        store.setItem(BACKUP_SD_HOLD_KEY, rawSdHold);
+      }
+
+      const existingStars = safeJsonParse(store.getItem(STARRED_KEY) || "[]", []);
+      const starSet = new Set(
+        (Array.isArray(existingStars) ? existingStars : [])
+          .map((s) => String(s || "").trim().toUpperCase())
+          .filter(Boolean)
+      );
+      const prevStarCount = starSet.size;
+
+      const sdStars = safeJsonParse(rawSdStars || "[]", []);
+      if (Array.isArray(sdStars)) {
+        for (const s of sdStars) {
+          const sym = String(s || "").trim().toUpperCase();
+          if (sym) starSet.add(sym);
+        }
+      }
+
+      const existingHold = safeJsonParse(store.getItem(HOLDINGS_KEY) || "[]", []);
+      const holdMap = new Map();
+      if (Array.isArray(existingHold)) {
+        for (const h of existingHold) {
+          if (h && typeof h === "object" && h.symbol) {
+            holdMap.set(String(h.symbol).trim().toUpperCase(), {
+              symbol: String(h.symbol).trim().toUpperCase(),
+              qty: Number(h.qty || 0),
+              avgPrice: Number(h.avgPrice || 0),
+            });
+          }
+        }
+      }
+      const prevHoldCount = holdMap.size;
+
+      const sdHold = safeJsonParse(rawSdHold || "[]", []);
+      if (Array.isArray(sdHold)) {
+        for (const item of sdHold) {
+          if (typeof item === "string") {
+            const sym = item.trim().toUpperCase();
+            if (sym) starSet.add(sym);
+          } else if (item && typeof item === "object" && item.symbol) {
+            const sym = String(item.symbol).trim().toUpperCase();
+            if (sym) {
+              starSet.add(sym);
+              if (!holdMap.has(sym)) {
+                holdMap.set(sym, {
+                  symbol: sym,
+                  qty: Number(item.qty || 0),
+                  avgPrice: Number(item.avgPrice || item.avg || 0),
+                });
+              }
+            }
+          }
+        }
+      }
+
+      store.setItem(STARRED_KEY, JSON.stringify(Array.from(starSet)));
+      if (holdMap.size > prevHoldCount) {
+        store.setItem(HOLDINGS_KEY, JSON.stringify(Array.from(holdMap.values())));
+      }
+
+      const receipt = {
+        migratedAt: new Date().toISOString(),
+        starsAdded: Math.max(0, starSet.size - prevStarCount),
+        holdingsAdded: Math.max(0, holdMap.size - prevHoldCount),
+        backupKeys: [
+          rawSdStars != null ? BACKUP_SD_STARS_KEY : null,
+          rawSdHold != null ? BACKUP_SD_HOLD_KEY : null,
+        ].filter(Boolean),
+      };
+      store.setItem(MIGRATION_FLAG_KEY, JSON.stringify(receipt));
+      if (rawSdStars != null) store.removeItem("sd-stars");
+      if (rawSdHold != null) store.removeItem("sd-hold");
+      return { migrated: true, ...receipt };
+    } catch (e) {
+      return { migrated: false, error: e.message };
+    }
+  }
+
+  // ---- Per-Stock Alerts (#18) ----
+  function loadAlerts(storageOpt) {
+    const store = getStorage(storageOpt);
+    if (!store) return [];
+    const arr = safeJsonParse(store.getItem(ALERTS_STORAGE_KEY) || "[]", []);
+    return Array.isArray(arr) ? arr.filter((x) => x && x.symbol) : [];
+  }
+
+  function saveAlerts(arr, storageOpt) {
+    const store = getStorage(storageOpt);
+    if (!store) return;
+    try { store.setItem(ALERTS_STORAGE_KEY, JSON.stringify(arr || [])); } catch (e) {}
+  }
+
+  function hasAlert(symbol, storageOpt) {
+    const sym = String(symbol || "").trim().toUpperCase();
+    return Boolean(sym && loadAlerts(storageOpt).some((a) => String(a.symbol).toUpperCase() === sym));
+  }
+
+  function toggleAlert(symbol, tf, storageOpt) {
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym) return false;
+    const list = loadAlerts(storageOpt);
+    const idx = list.findIndex((a) => String(a.symbol).toUpperCase() === sym);
+    let enabled = false;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      enabled = false;
+    } else {
+      list.unshift({ symbol: sym, tf: String(tf || "1d").toLowerCase(), createdAt: new Date().toISOString() });
+      enabled = true;
+    }
+    saveAlerts(list, storageOpt);
+    return enabled;
+  }
+
+  function removeAlert(symbol, storageOpt) {
+    const sym = String(symbol || "").trim().toUpperCase();
+    saveAlerts(loadAlerts(storageOpt).filter((a) => String(a.symbol).toUpperCase() !== sym), storageOpt);
+  }
+
+  function findMatchingBreakoutHits(summary, storageOpt) {
+    const alerts = loadAlerts(storageOpt);
+    if (!alerts.length || !summary || !summary.results) return [];
+    const alertSyms = new Set(alerts.map((a) => String(a.symbol).toUpperCase()));
+    const store = getStorage(storageOpt);
+    const firedRaw = store ? safeJsonParse(store.getItem(FIRED_ALERTS_KEY) || "[]", []) : [];
+    const firedSet = new Set(Array.isArray(firedRaw) ? firedRaw : []);
+
+    const hits = [];
+    for (const [tf, tfObj] of Object.entries(summary.results || {})) {
+      for (const r of (tfObj && tfObj.breakouts) || []) {
+        const sym = String(r.symbol || "").toUpperCase();
+        if (!alertSyms.has(sym)) continue;
+        const key = `${sym}|${tf}|${r.timestamp || ""}`;
+        if (firedSet.has(key)) continue;
+        hits.push({ key, symbol: sym, tf, close: r.close, status_label: r.status_label || "Breakout", timestamp: r.timestamp });
+        firedSet.add(key);
+      }
+    }
+    if (hits.length && store) {
+      try { store.setItem(FIRED_ALERTS_KEY, JSON.stringify(Array.from(firedSet).slice(-300))); } catch (e) {}
+    }
+    return hits;
+  }
+
+  function showToast(title, body, onClick) {
+    if (typeof document === "undefined") return;
+    let host = document.getElementById("tcToastContainer");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "tcToastContainer";
+      host.className = "tc-toast-stack";
+      host.setAttribute("aria-live", "polite");
+      document.body.appendChild(host);
+    }
+    const toast = document.createElement("div");
+    toast.className = "tc-toast";
+    toast.setAttribute("role", "status");
+    toast.innerHTML = `
+      <div class="tc-toast-copy">
+        <strong>${escHtml(title)}</strong>
+        <div>${escHtml(body)}</div>
+      </div>
+      <div class="tc-toast-actions">
+        ${onClick ? '<button type="button" class="press btn-sm tc-toast-open">Inspect</button>' : ""}
+        <button type="button" class="btn-icon tc-toast-close" aria-label="Dismiss toast">&times;</button>
+      </div>`;
+    host.appendChild(toast);
+    const close = () => toast.remove();
+    toast.querySelector(".tc-toast-close")?.addEventListener("click", close);
+    if (onClick) {
+      toast.querySelector(".tc-toast-open")?.addEventListener("click", () => { onClick(); close(); });
+    }
+    setTimeout(close, 8000);
+  }
+
+  function evaluateAlerts(summary, opts) {
+    const hits = findMatchingBreakoutHits(summary, opts && opts.storage);
+    if (!hits.length) return [];
+    const onInspect = opts && opts.onInspect;
+    const notifyEnabled = Boolean(opts && opts.notifyEnabled);
+    for (const h of hits.slice(0, 5)) {
+      const msg = `${h.symbol} (${h.tf.toUpperCase()}) entered Breakouts @ ${h.close != null ? Number(h.close).toFixed(2) : "-"} (${h.status_label})`;
+      showToast("Stock Alert Triggered", msg, onInspect ? () => onInspect(h.symbol, h.tf) : null);
+      if (notifyEnabled && typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try { new Notification(`Tight-Coil Alert: ${h.symbol}`, { body: msg }); } catch (e) {}
+      }
+    }
+    return hits;
+  }
+
+  function renderWatchlistAlertsPanel(hostEl, summary, appApi) {
+    if (!hostEl) return;
+    const alerts = loadAlerts();
+    const activeBreakouts = new Map();
+    for (const [tf, tfObj] of Object.entries((summary && summary.results) || {})) {
+      for (const r of (tfObj && tfObj.breakouts) || []) {
+        const s = String(r.symbol || "").toUpperCase();
+        if (!activeBreakouts.has(s)) activeBreakouts.set(s, []);
+        activeBreakouts.get(s).push(tf.toUpperCase());
+      }
+    }
+
+    hostEl.innerHTML = `
+      <div class="sd-hold-box tc-alerts-box">
+        <div class="sd-sub-head">
+          <div>
+            <strong>Per-Stock Breakout Alerts (${alerts.length})</strong>
+            <span class="hint">Stored locally in your browser. Triggers a toast + browser alert when a symbol enters the Breakouts table.</span>
+          </div>
+          ${alerts.length ? '<button type="button" class="press btn-sm" id="tcClearAlertsBtn">Clear all</button>' : ""}
+        </div>
+        ${alerts.length ? `
+          <div class="tc-alert-list">
+            ${alerts.map((a) => {
+              const sym = String(a.symbol).toUpperCase();
+              const hitTfs = activeBreakouts.get(sym);
+              const badge = hitTfs
+                ? `<span class="tag tag-confirmed">IN BREAKOUTS (${escHtml(hitTfs.join("+"))})</span>`
+                : `<span class="tag tag-wide">Watching</span>`;
+              return `
+                <div class="tc-alert-item">
+                  <button type="button" class="press btn-sm tc-alert-sym" data-alert-open="${esc(sym)}" data-alert-tf="${esc(a.tf || "1d")}">&#128276; ${escHtml(sym)}</button>
+                  ${badge}
+                  <button type="button" class="btn-icon tc-alert-del" data-alert-remove="${esc(sym)}" aria-label="Remove alert for ${escHtml(sym)}">&times;</button>
+                </div>`;
+            }).join("")}
+          </div>` : '<div class="hint">No per-stock alerts set yet. Click the bell button on any Watchlist row or inside the Chart Inspector.</div>'}
+      </div>`;
+
+    function esc(v) { return escHtml(v); }
+    hostEl.querySelector("#tcClearAlertsBtn")?.addEventListener("click", () => {
+      saveAlerts([]);
+      renderWatchlistAlertsPanel(hostEl, summary, appApi);
+      appApi?.onAlertsChanged?.();
+    });
+    hostEl.querySelectorAll("[data-alert-open]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appApi?.selectSymbol?.(btn.getAttribute("data-alert-open"), btn.getAttribute("data-alert-tf") || "1d");
+      });
+    });
+    hostEl.querySelectorAll("[data-alert-remove]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        removeAlert(btn.getAttribute("data-alert-remove"));
+        renderWatchlistAlertsPanel(hostEl, summary, appApi);
+        appApi?.onAlertsChanged?.();
+      });
+    });
+  }
+
+  root.TightCoilAlerts = {
+    NSE_HOLIDAYS,
+    EXPORT_DISCLAIMER,
+    formatIstYmd,
+    isNseHolidayYmd,
+    countTradingDaysSince,
+    getFreshnessStamps,
+    parseDeepLinkParams,
+    buildDeepLinkSearch,
+    migrateSectorDeskStorage,
+    loadAlerts,
+    saveAlerts,
+    hasAlert,
+    toggleAlert,
+    removeAlert,
+    findMatchingBreakoutHits,
+    evaluateAlerts,
+    showToast,
+    renderWatchlistAlertsPanel,
+  };
+})(typeof window !== "undefined" ? window : globalThis);

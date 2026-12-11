@@ -55,9 +55,10 @@ from screener import (
 log = logging.getLogger("export_site")
 
 DEFAULT_TIMEFRAMES: Tuple[str, ...] = ("1w", "1d", "1h", "15m")
-DEFAULT_CHART_BARS = 120
+DEFAULT_CHART_BARS = 90
 DEFAULT_NEAR_MISS_LIMIT = 20
 DEFAULT_SIGNALS_TAIL = 60
+NSE_PRICE_TICK = 0.05
 
 
 def _read_symbol_file(path: Path) -> List[str]:
@@ -232,6 +233,16 @@ def _safe_float(val: Any, ndigits: int = 2) -> Optional[float]:
     return round(f, ndigits)
 
 
+def _round_tick(val: Any, tick: float = NSE_PRICE_TICK) -> Optional[float]:
+    """Round an NSE equity price cleanly to tick size (0.05 INR)."""
+    f = _safe_float(val, 4)
+    if f is None:
+        return None
+    if tick > 0 and abs(f) >= 0.5:
+        return round(round(f / tick) * tick, 2)
+    return round(f, 2)
+
+
 def _chart_time(ts: pd.Timestamp, timeframe: str) -> Any:
     """Format timestamp cleanly for TradingView Lightweight Charts in IST."""
     if ts.tzinfo is not None:
@@ -399,6 +410,8 @@ def eval_to_dict(
     high_52w_map: Optional[Dict[str, float]] = None,
     earnings_map: Optional[Dict[str, Dict[str, Any]]] = None,
     early_entry_map: Optional[Dict[str, List[str]]] = None,
+    include_rule_details: bool = True,
+    compact_summary: bool = False,
 ) -> Dict[str, Any]:
     """Serialize a RuleEval instance cleanly into JSON-friendly fields."""
     cur_dt = now_dt or now_ist()
@@ -415,7 +428,7 @@ def eval_to_dict(
     h52 = (high_52w_map or {}).get(ev.symbol)
     pct_52w = round((float(ev.close) / h52 - 1.0) * 100.0, 2) if (h52 is not None and h52 > 0) else None
     earn = (earnings_map or {}).get(ev.symbol) or {}
-    return {
+    row: Dict[str, Any] = {
         "symbol": ev.symbol,
         "universe": universe_tag,
         "sector": (sector_map or {}).get(ev.symbol, "Other"),
@@ -428,41 +441,40 @@ def eval_to_dict(
         "setup": ev.setup_type or "HORIZONTAL",
         "close": round(float(ev.close), 2),
         "pct_change": round(float(ev.pct_change), 2),
-        "ext_ema21_pct": round(float(ev.ext_ema21_pct), 2),
         "breakout_level": round(float(ev.breakout_level), 2),
         "stop": round(stop_val, 2),
         "target_2r": t2r,
         "target_3r": t3r,
-        "high_52w": _safe_float(h52, 2),
         "pct_from_52w_high": pct_52w,
-        "earnings_date": earn.get("date"),
-        "earnings_days": earn.get("days"),
-        "early_entry_tfs": list((early_entry_map or {}).get(ev.symbol, [])) if ev.timeframe == "1d" else [],
         "risk_pct": round(float(ev.risk_pct), 2),
         "dist_to_breakout_pct": round(float(ev.dist_to_breakout_pct), 2),
         "coil_width_pct": round(float(ev.coil_width_pct), 2),
         "coil_bars": int(ev.coil_bars),
         "contraction_ratio": round(float(ev.contraction_ratio), 2),
-        "strong_close_ratio": round(float(ev.strong_close_ratio), 2),
-        "vol_ratio": round(float(ev.vol_ratio), 2),
         "rvol_ratio": _safe_float(ev.rvol_ratio, 2),
         "rsi14": _safe_float(ev.rsi14, 1),
         "rs_nifty_pct": _safe_float((rs_map or {}).get(ev.symbol), 2),
         "coil_dry_vol": bool(ev.coil_dry_vol),
-        "coil_vol_ratio": round(float(ev.coil_vol_ratio), 2),
         "is_tight_coil": bool(ev.is_tight_coil),
         "coil_tag": "TIGHT" if ev.is_tight_coil else "WIDE",
-        "is_fresh": bool(ev.is_fresh),
         "readiness_score": int(ev.readiness_score),
-        "quality_score": int(ev.quality_score),
-        "is_new": bool(ev.is_new),
         "confluence": confluence_map.get(ev.symbol, "") or "-",
         "passed_required": bool(ev.passed_required),
         "is_coiling_watchlist": bool(ev.is_coiling_watchlist),
         "failed_rules": list(ev.failed_rules),
-        "rule_details": dict(ev.rule_details),
-        "bonuses": {k: bool(v) for k, v in ev.bonuses.items()},
     }
+    if earn:
+        row["earnings_date"] = earn.get("date")
+        row["earnings_days"] = earn.get("days")
+    if ev.timeframe == "1d":
+        ee_list = list((early_entry_map or {}).get(ev.symbol, []))
+        if ee_list:
+            row["early_entry_tfs"] = ee_list
+    if h52 is not None and compact_summary:
+        row["high_52w"] = _safe_float(h52, 2)
+    if include_rule_details:
+        row["rule_details"] = dict(ev.rule_details)
+    return row
 
 
 def _safe_filename(symbol: str) -> str:
@@ -496,7 +508,7 @@ def build_symbol_chart_json(
     earnings_map: Optional[Dict[str, Dict[str, Any]]] = None,
     early_entry_map: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
-    """Build lightweight chart JSON payload across available timeframes for one symbol."""
+    """Build compact chart JSON payload across available timeframes (EMAs computed on full history)."""
     tf_payloads: Dict[str, Any] = {}
     for tf, df in bars_by_tf.items():
         if df is None or df.empty:
@@ -506,37 +518,30 @@ def build_symbol_chart_json(
         if view.empty:
             continue
 
-        candles: List[Dict[str, Any]] = []
-        ema9: List[Dict[str, Any]] = []
-        ema21: List[Dict[str, Any]] = []
-        ema50: List[Dict[str, Any]] = []
-        ema200: List[Dict[str, Any]] = []
-        rsi14: List[Dict[str, Any]] = []
-
+        # Columnar tuple per bar: [time, open, high, low, close, volume, ema9, ema21, ema50, ema200, rsi14]
+        bars: List[List[Any]] = []
         for ts, row in view.iterrows():
             t_val = _chart_time(ts, tf)
-            o_v = _safe_float(row["open"], 2)
-            h_v = _safe_float(row["high"], 2)
-            l_v = _safe_float(row["low"], 2)
-            c_v = _safe_float(row["close"], 2)
+            o_v = _round_tick(row["open"])
+            h_v = _round_tick(row["high"])
+            l_v = _round_tick(row["low"])
+            c_v = _round_tick(row["close"])
             vol_v = int(row["volume"]) if pd.notna(row["volume"]) else 0
             if None in (o_v, h_v, l_v, c_v):
                 continue
-            candles.append(
-                {
-                    "time": t_val,
-                    "open": o_v,
-                    "high": h_v,
-                    "low": l_v,
-                    "close": c_v,
-                    "volume": vol_v,
-                }
-            )
-            for col, target in (("ema9", ema9), ("ema21", ema21), ("ema50", ema50), ("ema200", ema200), ("rsi14", rsi14)):
-                if col in view.columns:
-                    v = _safe_float(row[col], 2)
-                    if v is not None:
-                        target.append({"time": t_val, "value": v})
+            bars.append([
+                t_val,
+                o_v,
+                h_v,
+                l_v,
+                c_v,
+                vol_v,
+                _safe_float(row["ema9"], 2) if "ema9" in view.columns else None,
+                _safe_float(row["ema21"], 2) if "ema21" in view.columns else None,
+                _safe_float(row["ema50"], 2) if "ema50" in view.columns else None,
+                _safe_float(row["ema200"], 2) if "ema200" in view.columns else None,
+                _safe_float(row["rsi14"], 1) if "rsi14" in view.columns else None,
+            ])
 
         ev = evals_by_tf.get(tf)
         eval_dict = (
@@ -549,6 +554,8 @@ def build_symbol_chart_json(
                 high_52w_map=high_52w_map,
                 earnings_map=earnings_map,
                 early_entry_map=early_entry_map,
+                include_rule_details=True,
+                compact_summary=False,
             )
             if ev
             else None
@@ -565,8 +572,8 @@ def build_symbol_chart_json(
                 coil_box = {
                     "start_time": _chart_time(coil_slice.index[0], tf),
                     "end_time": _chart_time(coil_slice.index[-1], tf),
-                    "high": round(float(coil_slice["high"].max()), 2),
-                    "low": round(float(coil_slice["low"].min()), 2),
+                    "high": _round_tick(float(coil_slice["high"].max())),
+                    "low": _round_tick(float(coil_slice["low"].min())),
                 }
             if ev.wedge_coords and len(view) >= 3:
                 wc = ev.wedge_coords
@@ -578,29 +585,28 @@ def build_symbol_chart_json(
                     t1 = _chart_time(view.index[x1_i], tf)
                     wedge_overlay = {
                         "upper": [
-                            {"time": t0, "value": round(float(wc["upper_start"]), 2)},
-                            {"time": t1, "value": round(float(wc["upper_end"]), 2)},
+                            {"time": t0, "value": _round_tick(float(wc["upper_start"]))},
+                            {"time": t1, "value": _round_tick(float(wc["upper_end"]))},
                         ],
                         "lower": [
-                            {"time": t0, "value": round(float(wc["lower_start"]), 2)},
-                            {"time": t1, "value": round(float(wc["lower_end"]), 2)},
+                            {"time": t0, "value": _round_tick(float(wc["lower_start"]))},
+                            {"time": t1, "value": _round_tick(float(wc["lower_end"]))},
                         ],
                     }
                 except Exception:
                     wedge_overlay = None
 
-        tf_payloads[tf] = {
-            "candles": candles,
-            "ema9": ema9,
-            "ema21": ema21,
-            "ema50": ema50,
-            "ema200": ema200,
-            "rsi14": rsi14,
+        tf_obj: Dict[str, Any] = {
+            "fmt": "c2",
+            "bars": bars,
             "eval": eval_dict,
-            "coil_box": coil_box,
-            "wedge": wedge_overlay,
             "pivots": compute_pivot_levels(df, tf, "Auto"),
         }
+        if coil_box:
+            tf_obj["coil_box"] = coil_box
+        if wedge_overlay:
+            tf_obj["wedge"] = wedge_overlay
+        tf_payloads[tf] = tf_obj
 
     return {
         "symbol": symbol,
@@ -1255,6 +1261,7 @@ def run_export(
                 e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
                 rs_map=rs_map, sector_map=sector_map, high_52w_map=high_52w_map,
                 earnings_map=earnings_map, early_entry_map=early_entry_map,
+                include_rule_details=False, compact_summary=True,
             )
             for e in breakouts
         ]
@@ -1263,6 +1270,7 @@ def run_export(
                 e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
                 rs_map=rs_map, sector_map=sector_map, high_52w_map=high_52w_map,
                 earnings_map=earnings_map, early_entry_map=early_entry_map,
+                include_rule_details=False, compact_summary=True,
             )
             for e in watchlist
         ]
@@ -1271,6 +1279,7 @@ def run_export(
                 e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
                 rs_map=rs_map, sector_map=sector_map, high_52w_map=high_52w_map,
                 earnings_map=earnings_map, early_entry_map=early_entry_map,
+                include_rule_details=False, compact_summary=True,
             )
             for e in near_misses
         ]
@@ -1437,7 +1446,7 @@ def run_export(
         "results": tf_summary,
         "recent_signals": signals_tail,
     }
-    _safe_write_text(summary_path, json.dumps(summary_payload, indent=2))
+    _safe_write_text(summary_path, json.dumps(summary_payload, separators=(",", ":")))
 
     if include_sector:
         try:
@@ -1457,6 +1466,101 @@ def run_export(
     return summary_payload
 
 
+_DROP_SUMMARY_KEYS = {
+    "rule_details", "ext_ema21_pct", "strong_close_ratio", "vol_ratio",
+    "coil_vol_ratio", "is_fresh", "quality_score", "is_new", "bonuses", "coil_tag",
+}
+
+
+def trim_summary_payload(summary_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip unused per-row fields from summary.json (keep failed_rules & rule_details on chart JSONs)."""
+    results = summary_payload.get("results") or {}
+    for tf_obj in results.values():
+        if not isinstance(tf_obj, dict):
+            continue
+        for list_key in ("breakouts", "watchlist", "near_misses"):
+            rows = tf_obj.get(list_key) or []
+            for r in rows:
+                if isinstance(r, dict):
+                    for k in _DROP_SUMMARY_KEYS:
+                        r.pop(k, None)
+                    if r.get("earnings_days") is None:
+                        r.pop("earnings_days", None)
+                        r.pop("earnings_date", None)
+                    if isinstance(r.get("early_entry_tfs"), list) and not r["early_entry_tfs"]:
+                        r.pop("early_entry_tfs", None)
+    return summary_payload
+
+
+def trim_chart_payload(payload: Dict[str, Any], max_bars: int = DEFAULT_CHART_BARS) -> Dict[str, Any]:
+    """Convert an existing chart JSON payload into compact c2 columnar bars + rounded prices."""
+    tfs = payload.get("timeframes") or {}
+    for tf, tf_obj in list(tfs.items()):
+        if not isinstance(tf_obj, dict):
+            continue
+        if isinstance(tf_obj.get("bars"), list):
+            tf_obj["bars"] = tf_obj["bars"][-max_bars:]
+        else:
+            candles = (tf_obj.get("candles") or [])[-max_bars:]
+            e9_map = {p["time"]: p["value"] for p in (tf_obj.get("ema9") or []) if "time" in p}
+            e21_map = {p["time"]: p["value"] for p in (tf_obj.get("ema21") or []) if "time" in p}
+            e50_map = {p["time"]: p["value"] for p in (tf_obj.get("ema50") or []) if "time" in p}
+            e200_map = {p["time"]: p["value"] for p in (tf_obj.get("ema200") or []) if "time" in p}
+            r14_map = {p["time"]: p["value"] for p in (tf_obj.get("rsi14") or []) if "time" in p}
+            bars = []
+            for c in candles:
+                t = c.get("time")
+                bars.append([
+                    t,
+                    _round_tick(c.get("open")),
+                    _round_tick(c.get("high")),
+                    _round_tick(c.get("low")),
+                    _round_tick(c.get("close")),
+                    int(c.get("volume") or 0),
+                    _safe_float(e9_map.get(t), 2),
+                    _safe_float(e21_map.get(t), 2),
+                    _safe_float(e50_map.get(t), 2),
+                    _safe_float(e200_map.get(t), 2),
+                    _safe_float(r14_map.get(t), 1),
+                ])
+            for old_k in ("candles", "ema9", "ema21", "ema50", "ema200", "rsi14"):
+                tf_obj.pop(old_k, None)
+            tf_obj["fmt"] = "c2"
+            tf_obj["bars"] = bars
+        ev = tf_obj.get("eval")
+        if isinstance(ev, dict):
+            for k in _DROP_SUMMARY_KEYS - {"rule_details"}:
+                ev.pop(k, None)
+            if ev.get("earnings_days") is None:
+                ev.pop("earnings_days", None)
+                ev.pop("earnings_date", None)
+            if isinstance(ev.get("early_entry_tfs"), list) and not ev["early_entry_tfs"]:
+                ev.pop("early_entry_tfs", None)
+        if tf_obj.get("coil_box") is None:
+            tf_obj.pop("coil_box", None)
+        if tf_obj.get("wedge") is None:
+            tf_obj.pop("wedge", None)
+    return payload
+
+
+def trim_existing_site_exports(output_dir: Path, max_bars: int = DEFAULT_CHART_BARS) -> Dict[str, Any]:
+    """Migrate existing docs/data/charts/*.json and summary.json in place to compact schema."""
+    sum_path = output_dir / "summary.json"
+    if sum_path.exists():
+        sd = json.loads(sum_path.read_text(encoding="utf-8"))
+        trim_summary_payload(sd)
+        _safe_write_text(sum_path, json.dumps(sd, separators=(",", ":")))
+    charts_dir = output_dir / "charts"
+    count = 0
+    if charts_dir.exists():
+        for cp in charts_dir.glob("*.json"):
+            cd = json.loads(cp.read_text(encoding="utf-8"))
+            trim_chart_payload(cd, max_bars=max_bars)
+            _safe_write_text(cp, json.dumps(cd, separators=(",", ":")))
+            count += 1
+    return {"trimmed_charts": count, "max_bars": max_bars}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Export static JSON data for Tight Coil GitHub Pages site")
     parser.add_argument("--output-dir", default="docs/data", help="Output folder (default: docs/data)")
@@ -1469,9 +1573,14 @@ def main() -> int:
     parser.add_argument("--bars", type=int, default=DEFAULT_CHART_BARS, help="Bars per timeframe in chart JSON")
     parser.add_argument("--include-sector", action="store_true", help="Also refresh docs/data/sector/*.json from NSE public feeds")
     parser.add_argument("--sector-only", action="store_true", help="Only refresh sector JSONs without running OHLCV scan")
+    parser.add_argument("--trim-existing", action="store_true", help="Compact existing summary.json and charts/*.json in output-dir")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    if args.trim_existing:
+        res = trim_existing_site_exports(Path(args.output_dir), max_bars=args.bars)
+        log.info("Trimmed existing exports: %s", res)
+        return 0
     if args.sector_only:
         from sector_export import refresh_sector_data
 

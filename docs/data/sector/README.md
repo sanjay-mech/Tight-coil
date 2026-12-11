@@ -13,5 +13,6 @@ Every file carries `"asof": "YYYY-MM-DD"` so the UI can show `Sector data as of 
 - **`setups-weekly.json`**: Weekly setups list (`count`, `items[]` `{ sym, sector, in_top7 }`, `weekly_only_sectors[]`, `top7_weekly_only[]`, and `by_symbol` lookup).
 - **`highs-lows.json`**: Fresh intraday highs vs fresh lows across `1M`, `6M`, and `52W` horizons (`{ period, lows, net, highs, yday_net }`).
 - **`indices.json`**: All NSE sector indices ranking (`{ rank, delta, was_rank, note, sector, score, near_52w, ret_1d_pct, ret_1w_pct, ret_1m_pct, ret_1y_pct, under_high_pct, up_down }`).
-- **`rs.json`**: Unified NSE universe lookup (`count`, `stocks`: `{ SYM: { name, close, chg_pct, rs, from_52w_pct, sector } }`) powering Stock Finder, Holdings valuation, and Chart Drawer metadata.
+- **`rs.json`**: Unified NSE universe lookup (`count`, `stocks`: `{ SYM: { name, close, chg_pct, rs, from_52w_pct, sector, parent_sector } }`) powering Stock Finder, Holdings valuation, and Chart Drawer metadata.
 - **`news.json`**: Per-symbol latest corporate headlines & announcements (`updated`, `items`: `{ SYM: [[timestamp, headline, source, url], ...] }`) for Holdings.
+- **`sector_map.json`**: Canonical mapping from NSE symbol to `{ sector, industry }` (`count`, `industries` `{ industry: parent_sector }`, `symbols` `{ SYM: { sector, industry } }`), keeping Tight-Coil's broad **Sector** filters distinct from Sector Desk's fine **Industry** rankings.

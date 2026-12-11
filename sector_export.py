@@ -231,6 +231,7 @@ def parse_nse_all_indices(payload: Dict[str, Any], existing_indices: Dict[str, A
             "was_rank": prev.get("was_rank"),
             "note": prev.get("note", ""),
             "sector": idx_name,
+            "parent_sector": prev.get("parent_sector", ""),
             "score": prev.get("score"),
             "near_52w": prev.get("near_52w", "-"),
             "ret_1d_pct": round(float(pct_1d), 2) if pct_1d is not None else prev.get("ret_1d_pct"),
@@ -250,16 +251,36 @@ def parse_nse_all_indices(payload: Dict[str, Any], existing_indices: Dict[str, A
         if filtered:
             sector_rows = filtered
 
-    sector_rows.sort(key=lambda x: (x["rank"] if x["rank"] is not None else 999, x["sector"]))
+    def _rank_key(r: Dict[str, Any]) -> Tuple[float, float, float, str]:
+        sc = float(r["score"]) if r.get("score") is not None else -1e9
+        r1m = float(r["ret_1m_pct"]) if r.get("ret_1m_pct") is not None else -1e9
+        r1w = float(r["ret_1w_pct"]) if r.get("ret_1w_pct") is not None else -1e9
+        return (-sc, -r1m, -r1w, str(r.get("sector") or "").strip().lower())
+
+    sector_rows.sort(key=_rank_key)
     for i, row in enumerate(sector_rows, start=1):
-        if row["rank"] == 999:
-            row["rank"] = i
+        row["rank"] = i
 
     return {
         "asof": asof_ymd,
         "count": len(sector_rows),
         "indices": sector_rows,
     }
+
+
+def extract_nifty_pct_from_high(payload: Dict[str, Any]) -> Optional[float]:
+    """Extract live Nifty 50 % distance below its 52-week high from NSE ``/api/allIndices``."""
+    for r in payload.get("data") or []:
+        name = str(r.get("index") or r.get("indexSymbol") or "").strip().upper()
+        if name == "NIFTY 50":
+            yh = r.get("yearHigh")
+            last = r.get("last")
+            try:
+                if yh and last and float(yh) > 0:
+                    return round(((float(last) - float(yh)) / float(yh)) * 100.0, 2)
+            except (TypeError, ValueError):
+                return None
+    return None
 
 
 def _create_nse_session(limiter: RateLimiter, timeout: int = 20) -> requests.Session:
@@ -329,19 +350,28 @@ def refresh_sector_data(
         log.warning("NSE bhavcopy fetch failed (%s); keeping seeded rs.json", exc)
         summary["kept_seeded"].append("rs.json")
 
-    # 2. NSE allIndices -> refresh indices.json
+    # 2. NSE allIndices -> refresh indices.json + Nifty vs 52W High in read.json
     idx_path = sector_dir / "indices.json"
     idx_existing = _read_existing_json(idx_path)
+    read_path = sector_dir / "read.json"
+    read_existing = _read_existing_json(read_path)
     try:
         limiter.acquire()
         idx_resp = sess.get(NSE_ALL_INDICES_URL, timeout=timeout)
         if idx_resp.ok:
-            updated_idx = parse_nse_all_indices(idx_resp.json(), idx_existing, asof_ymd)
+            idx_json = idx_resp.json()
+            updated_idx = parse_nse_all_indices(idx_json, idx_existing, asof_ymd)
             if updated_idx and updated_idx is not idx_existing:
                 _atomic_write_json(idx_path, updated_idx)
                 summary["updated"].append("indices.json")
             else:
                 summary["kept_seeded"].append("indices.json")
+            nifty_off = extract_nifty_pct_from_high(idx_json)
+            if nifty_off is not None and read_existing:
+                read_existing["nifty_pct_from_high"] = nifty_off
+                read_existing["asof"] = asof_ymd
+                _atomic_write_json(read_path, read_existing)
+                summary["updated"].append("read.json")
         else:
             summary["kept_seeded"].append("indices.json")
     except Exception as exc:

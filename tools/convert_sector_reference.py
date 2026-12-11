@@ -25,6 +25,177 @@ from typing import Any, Dict, List, Optional, Tuple
 DEFAULT_REF_DIR = Path("reference/sector-desk/docs/sector")
 DEFAULT_OUT_DIR = Path("docs/data/sector")
 
+# Canonical mapping from Sector Desk fine Industries / NSE Indices -> Tight-Coil broad Sectors.
+INDUSTRY_TO_SECTOR: Dict[str, str] = {
+    "aerospace & defense": "Industrials",
+    "agricultural inputs": "Materials",
+    "aluminum": "Materials",
+    "apparel": "Consumer",
+    "apparel retail": "Consumer",
+    "asset management": "Financials",
+    "auto": "Consumer",
+    "auto parts": "Consumer",
+    "automobile and auto components": "Consumer",
+    "bank": "Financials",
+    "banks - regional": "Financials",
+    "beverages - non-alcoholic": "FMCG",
+    "biotechnology": "Pharma & Health",
+    "building products & equipment": "Industrials",
+    "capital goods": "Industrials",
+    "capital markets": "Financials",
+    "cement": "Materials",
+    "chemicals": "Materials",
+    "communication equipment": "Telecom",
+    "confectioners": "FMCG",
+    "conglomerates": "Industrials",
+    "construction": "Industrials",
+    "construction materials": "Materials",
+    "consumer durables": "Consumer",
+    "consumer services": "Consumer",
+    "credit services": "Financials",
+    "defence & aerospace": "Industrials",
+    "diversified": "Industrials",
+    "drug manufacturers - specialty & generic": "Pharma & Health",
+    "electrical equipment & parts": "Industrials",
+    "electronics & computer distribution": "IT",
+    "energy": "Energy",
+    "engineering & construction": "Industrials",
+    "entertainment": "Consumer",
+    "farm products": "FMCG",
+    "fast moving consumer goods": "FMCG",
+    "financial services": "Financials",
+    "fmcg": "FMCG",
+    "forest materials": "Materials",
+    "gold": "Materials",
+    "healthcare": "Pharma & Health",
+    "healthcare plans": "Pharma & Health",
+    "household & personal products": "FMCG",
+    "india defence": "Industrials",
+    "india infrastructure & logistics": "Industrials",
+    "india internet": "IT",
+    "india railways psu": "Industrials",
+    "india tourism": "Consumer",
+    "industrial machinery": "Industrials",
+    "information technology": "IT",
+    "information technology services": "IT",
+    "infrastructure": "Industrials",
+    "infrastructure operations": "Industrials",
+    "integrated freight & logistics": "Industrials",
+    "it": "IT",
+    "lodging": "Consumer",
+    "luxury goods": "Consumer",
+    "media": "Consumer",
+    "media entertainment & publication": "Consumer",
+    "medical care facilities": "Pharma & Health",
+    "medical devices": "Pharma & Health",
+    "medical instruments & supplies": "Pharma & Health",
+    "metal": "Materials",
+    "metal fabrication": "Industrials",
+    "metals & mining": "Materials",
+    "midsmall financial services": "Financials",
+    "midsmall healthcare": "Pharma & Health",
+    "midsmall it & telecom": "IT",
+    "oil & gas": "Energy",
+    "oil & gas e&p": "Energy",
+    "oil & gas midstream": "Energy",
+    "oil & gas refining & marketing": "Energy",
+    "oil gas & consumable fuels": "Energy",
+    "other": "Other",
+    "packaged foods": "FMCG",
+    "packaging & containers": "Materials",
+    "paper & paper products": "Materials",
+    "pharma": "Pharma & Health",
+    "pollution & treatment controls": "Industrials",
+    "power": "Utilities",
+    "private bank": "Financials",
+    "psu bank": "Financials",
+    "real estate": "Real Estate",
+    "real estate - development": "Real Estate",
+    "realty": "Real Estate",
+    "reits & realty": "Real Estate",
+    "rental & leasing services": "Industrials",
+    "resorts & casinos": "Consumer",
+    "scientific & technical instruments": "Industrials",
+    "semiconductor equipment & materials": "Industrials",
+    "services": "Consumer",
+    "software - application": "IT",
+    "software - infrastructure": "IT",
+    "solar": "Utilities",
+    "specialty business services": "Industrials",
+    "specialty chemicals": "Materials",
+    "specialty industrial machinery": "Industrials",
+    "specialty retail": "Consumer",
+    "steel": "Materials",
+    "telecom": "Telecom",
+    "telecom services": "Telecom",
+    "telecommunication": "Telecom",
+    "textile manufacturing": "Consumer",
+    "textiles": "Consumer",
+    "thermal coal": "Energy",
+    "transportation & logistics": "Industrials",
+    "travel services": "Consumer",
+    "trucking": "Industrials",
+    "utilities": "Utilities",
+    "utilities - regulated gas": "Utilities",
+    "utilities - renewable": "Utilities",
+    "waves": "Consumer",
+}
+
+
+def map_industry_to_sector(industry: Optional[str]) -> str:
+    s = str(industry or "").strip()
+    if not s or s in {"-", "–"}:
+        return "Other"
+    low = s.lower()
+    if low in INDUSTRY_TO_SECTOR:
+        return INDUSTRY_TO_SECTOR[low]
+    if "bank" in low or "financ" in low or "capital market" in low:
+        return "Financials"
+    if "pharma" in low or "health" in low or "medical" in low or "hospital" in low:
+        return "Pharma & Health"
+    if "chem" in low or "metal" in low or "steel" in low or "cement" in low:
+        return "Materials"
+    if "software" in low or "tech" in low or "it" in low.split():
+        return "IT"
+    if "oil" in low or "gas" in low or "energy" in low or "coal" in low:
+        return "Energy"
+    if "power" in low or "utilit" in low or "solar" in low:
+        return "Utilities"
+    if "real" in low or "reit" in low:
+        return "Real Estate"
+    if "telecom" in low or "communic" in low:
+        return "Telecom"
+    if "food" in low or "fmcg" in low or "beverage" in low:
+        return "FMCG"
+    if "apparel" in low or "textile" in low or "auto" in low or "retail" in low or "media" in low or "hotel" in low:
+        return "Consumer"
+    if "machinery" in low or "defence" in low or "defense" in low or "infra" in low or "construct" in low or "capital goods" in low:
+        return "Industrials"
+    return "Other"
+
+
+def sort_ranked_rows(rows: List[Dict[str, Any]], name_key: str = "sector") -> List[Dict[str, Any]]:
+    """
+    Deterministic ranking sort with explicit tie-breaker:
+    1. Higher score
+    2. Higher 1-month return
+    3. Higher 1-week return
+    4. Alphabetical name
+    Assigns strict unique 1-based `#rank` numbers.
+    """
+    def _key(r: Dict[str, Any]) -> Tuple[float, float, float, str]:
+        sc = float(r["score"]) if r.get("score") is not None else -1e9
+        r1m = float(r["ret_1m_pct"]) if r.get("ret_1m_pct") is not None else -1e9
+        r1w = float(r["ret_1w_pct"]) if r.get("ret_1w_pct") is not None else -1e9
+        return (-sc, -r1m, -r1w, str(r.get(name_key) or "").strip().lower())
+
+    ordered = sorted(rows, key=_key)
+    for i, item in enumerate(ordered, start=1):
+        item["rank"] = i
+        if not item.get("parent_sector"):
+            item["parent_sector"] = map_industry_to_sector(item.get(name_key))
+    return ordered
+
 
 def _strip_tags(fragment: str) -> str:
     txt = re.sub(r"<[^>]+>", " ", fragment or "")
@@ -341,7 +512,10 @@ def _parse_read_block(index_html: str, mkt_data: Dict[str, Any]) -> Dict[str, An
     h2_m = re.search(r"<h2[^>]*>(.*?)</h2>", sec_r, re.S)
     verdict = _strip_tags(h2_m.group(1)) if h2_m else "Mixed"
     verdict = re.sub(r"\s*Hide$", "", verdict).strip()
-    descs = [_strip_tags(p) for p in re.findall(r'<p class="desc"[^>]*>(.*?)</p>', sec_r, re.S)]
+    descs = [
+        _strip_tags(p)
+        for p in re.findall(r'<p class="(?:lede|desc)"[^>]*>(.*?)</p>', sec_r, re.S)
+    ]
     summary_text = " ".join(d for d in descs if d)
 
     nifty_pct = None
@@ -405,15 +579,18 @@ def convert_reference_dir(ref_dir: Path, out_dir: Path) -> Dict[str, Any]:
     asof = str(look_raw.get("d") or read_doc["asof"])
     read_doc["asof"] = asof
 
-    sessions_list = [
-        {"date": h["date"], "label": h["label"], "read": h["read"], "thrust": h["thrust"], "p50": h["p50"]}
-        for h in read_doc["history"]
-        if h["read"] is not None or h["thrust"] is not None
-    ]
+    sessions_list = sorted(
+        [
+            {"date": h["date"], "label": h["label"], "read": h["read"], "thrust": h["thrust"], "p50": h["p50"]}
+            for h in read_doc["history"]
+            if h["date"] and (h["read"] is not None or h["thrust"] is not None)
+        ],
+        key=lambda s: str(s["date"]),
+    )
     sessions_doc = {"asof": asof, "sessions": sessions_list}
 
-    top_sectors = _parse_top_sectors(index_html)
-    indices_list = _parse_indices_table(index_html)
+    top_sectors = sort_ranked_rows(_parse_top_sectors(index_html), name_key="sector")
+    indices_list = sort_ranked_rows(_parse_indices_table(index_html), name_key="sector")
     highs_lows_list = _parse_highs_lows(index_html)
     daily_setups = _parse_daily_setups(index_html, swing_payload)
     weekly_setups = _parse_weekly_setups(index_html)
@@ -431,6 +608,7 @@ def convert_reference_dir(ref_dir: Path, out_dir: Path) -> Dict[str, Any]:
         for st in top_sec["stocks"]:
             lookup_by_symbol[st["sym"]] = {
                 "sector": top_sec["sector"],
+                "parent_sector": top_sec["parent_sector"],
                 "rank": top_sec["rank"],
                 "score": top_sec["score"],
                 "in_top7": True,
@@ -449,6 +627,8 @@ def convert_reference_dir(ref_dir: Path, out_dir: Path) -> Dict[str, Any]:
         )
         from_52w = float(lk[4]) if isinstance(lk, list) and len(lk) > 4 and lk[4] is not None else None
         sec_str = str(lk[5]).strip() if isinstance(lk, list) and len(lk) > 5 and lk[5] else ""
+        if sec_str in {"-", "–"}:
+            sec_str = ""
         if not sec_str and sym in daily_setups["by_symbol"]:
             sec_str = daily_setups["by_symbol"][sym].get("sector", "")
         if not sec_str and sym in weekly_setups["by_symbol"]:
@@ -463,6 +643,7 @@ def convert_reference_dir(ref_dir: Path, out_dir: Path) -> Dict[str, Any]:
             "rs": rs_val,
             "from_52w_pct": from_52w,
             "sector": sec_str,
+            "parent_sector": map_industry_to_sector(sec_str),
         }
 
         if sym not in lookup_by_symbol and sec_str:
@@ -473,10 +654,62 @@ def convert_reference_dir(ref_dir: Path, out_dir: Path) -> Dict[str, Any]:
             score_val = (t_match["score"] if t_match else None) or (i_match["score"] if i_match else None)
             lookup_by_symbol[sym] = {
                 "sector": sec_str,
+                "parent_sector": map_industry_to_sector(sec_str),
                 "rank": rank_val,
                 "score": score_val,
-                "in_top7": bool(t_match is not None or (rank_val is not None and rank_val <= 7)),
+                "in_top7": bool(t_match is not None),
             }
+
+    # Build canonical NSE symbol -> { sector (broad), industry (fine) } map
+    root_dir = Path(__file__).resolve().parent.parent
+    scanner_sector_cache: Dict[str, str] = {}
+    for cache_cand in (root_dir / "cache" / "yfinance" / "sectors_cache.json", root_dir / "docs" / "data" / "summary.json"):
+        if not cache_cand.exists():
+            continue
+        try:
+            raw_obj = json.loads(cache_cand.read_text(encoding="utf-8"))
+            if "results" in raw_obj:
+                for tf_obj in (raw_obj.get("results") or {}).values():
+                    for bucket in ("breakouts", "watchlist", "near_misses"):
+                        for row in tf_obj.get(bucket) or []:
+                            s = str(row.get("symbol") or "").upper()
+                            sc = str(row.get("sector") or "").strip()
+                            if s and sc and sc != "Other":
+                                scanner_sector_cache.setdefault(s, sc)
+            elif isinstance(raw_obj, dict):
+                for k, v in raw_obj.items():
+                    if v and str(v).strip() != "Other":
+                        scanner_sector_cache.setdefault(str(k).upper(), str(v).strip())
+        except Exception:
+            pass
+
+    sector_map_symbols: Dict[str, Dict[str, str]] = {}
+    industries_index: Dict[str, str] = {}
+    for sym in sorted(set(unified_stocks.keys()) | set(scanner_sector_cache.keys())):
+        st_obj = unified_stocks.get(sym, {})
+        ind = str(st_obj.get("sector") or "").strip()
+        broad = map_industry_to_sector(ind) if ind else "Other"
+        if broad == "Other" and sym in scanner_sector_cache:
+            broad = scanner_sector_cache[sym]
+        if not ind and sym in scanner_sector_cache:
+            ind = scanner_sector_cache[sym]
+        if ind:
+            industries_index[ind] = broad
+        sector_map_symbols[sym] = {
+            "sector": broad or "Other",
+            "industry": ind or (broad or "Other"),
+        }
+    for top_sec in top_sectors:
+        industries_index[top_sec["sector"]] = top_sec["parent_sector"]
+    for idx_row in indices_list:
+        industries_index[idx_row["sector"]] = idx_row["parent_sector"]
+
+    sector_map_doc = {
+        "asof": asof,
+        "count": len(sector_map_symbols),
+        "industries": dict(sorted(industries_index.items())),
+        "symbols": sector_map_symbols,
+    }
 
     sectors_doc = {
         "asof": asof,
@@ -521,9 +754,10 @@ def convert_reference_dir(ref_dir: Path, out_dir: Path) -> Dict[str, Any]:
         "indices.json": indices_doc,
         "rs.json": rs_doc,
         "news.json": news_doc,
+        "sector_map.json": sector_map_doc,
     }
     for fname, payload in outputs.items():
-        sep = (",", ":") if fname in ("rs.json", "news.json", "sectors.json") else None
+        sep = (",", ":") if fname in ("rs.json", "news.json", "sectors.json", "sector_map.json") else None
         text = json.dumps(payload, separators=sep, indent=None if sep else 2)
         (out_dir / fname).write_text(text, encoding="utf-8")
 

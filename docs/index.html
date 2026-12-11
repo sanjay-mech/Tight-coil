@@ -30,7 +30,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20261211b" />
+  <link rel="preload" href="style.css?v=20261211i" as="style" />
+  <link rel="preload" href="alerts.js?v=20261211i" as="script" />
+  <link rel="preload" href="app.js?v=20261211i" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261211i" />
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -341,9 +344,9 @@
 
           <!-- View Tabs (Scanner vs Signals Log vs Track Record) -->
           <div class="view-tabs" id="viewTabs" role="tablist">
-            <button type="button" class="press view-tab active" data-view="scanner" role="tab" aria-selected="true">Scanner Tables</button>
-            <button type="button" class="press view-tab" data-view="signals" role="tab" aria-selected="false">Triggered Signals Log</button>
-            <button type="button" class="press view-tab" data-view="outcomes" role="tab" aria-selected="false">Track Record</button>
+            <button type="button" class="press view-tab active" data-view="scanner" role="tab" aria-selected="true">Scanner Tables <span class="tab-count mono-num" id="tabCountScanner">0</span></button>
+            <button type="button" class="press view-tab" data-view="signals" role="tab" aria-selected="false">Triggered Signals Log <span class="tab-count mono-num" id="tabCountSignals">0</span></button>
+            <button type="button" class="press view-tab" data-view="outcomes" role="tab" aria-selected="false">Track Record <span class="tab-count mono-num" id="tabCountOutcomes">0</span></button>
           </div>
 
           <div id="scannerView" class="sections-stack">
@@ -373,7 +376,11 @@
               <div class="card-frame">
                 <div class="table-scroll">
                   <table class="data-table" id="breakoutTable">
-                    <tbody><tr><td><div class="skeleton skeleton-row"></div></td></tr></tbody>
+                    <tbody>
+                      <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                      <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                      <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                    </tbody>
                   </table>
                 </div>
                 <div class="mobile-cards" id="breakoutMobileCards"></div>
@@ -403,11 +410,18 @@
               <div class="card-frame">
                 <div class="table-scroll">
                   <table class="data-table" id="watchlistTable">
-                    <tbody><tr><td><div class="skeleton skeleton-row"></div></td></tr></tbody>
+                    <tbody>
+                      <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                      <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                      <tr><td><div class="skeleton skeleton-row"></div></td></tr>
+                    </tbody>
                   </table>
                 </div>
                 <div class="mobile-cards" id="watchlistMobileCards"></div>
               </div>
+
+              <!-- Active Per-Stock Breakout Alerts -->
+              <div id="watchlistAlertsPanel" class="sd-holdings-wrap"></div>
 
               <!-- Merged My Starred & Holdings Panel (populated cleanly by sector.js / app.js) -->
               <div id="holdingsPanel" class="sd-holdings-wrap"></div>
@@ -494,6 +508,7 @@
                 </div>
               </header>
 
+              <div id="outcomesOverallSummary" class="sd-ov-wrap hidden" aria-label="Track record summary by timeframe"></div>
               <div class="outcomes-bento-grid" id="outcomesBento"></div>
 
               <!-- 7-Day Forward Testing Trade Ledger -->
@@ -516,6 +531,8 @@
                   </div>
                 </div>
               </div>
+
+              <div id="trackRecordSectorSummary" class="sd-tr-summary hidden" aria-label="Track record sector comparison"></div>
 
               <div class="card-frame">
                 <div class="table-scroll">
@@ -566,6 +583,7 @@
                   <button type="button" class="seg-btn" data-ctf="1h">1H</button>
                   <button type="button" class="seg-btn" data-ctf="15m">15M</button>
                 </div>
+                <button type="button" class="press btn-sm alert-header-btn" id="inspectorAlertBtn" aria-pressed="false" title="Alert me when this triggers or enters the Breakouts table">&#128276; <span id="inspectorAlertLabel">Alert</span></button>
                 <button type="button" class="press btn-sm" id="shotBtn" title="Download PNG chart screenshot">Export PNG</button>
                 <button type="button" class="press btn-sm share-card-btn" id="shareCardBtn" title="Download branded @tradematricx setup card PNG">Share Card</button>
                 <button type="button" class="press btn-sm" id="copyLinkBtn" title="Copy shareable link to this stock &amp; filters">Copy Link</button>
@@ -593,6 +611,7 @@
                     <div class="skeleton skeleton-chart"></div>
                   </div>
                   <div id="chartMetrics" class="metrics-strip"></div>
+                  <div id="inspectorSectorBlock" class="sd-inspector-block hidden" aria-label="Sector Desk context"></div>
                 </div>
 
                 <aside class="checklist-panel">
@@ -684,6 +703,8 @@
       <button type="button" class="press sd-more-item" data-more-nav="rotation">Rotation (RRG)</button>
       <button type="button" class="press sd-more-item" data-more-nav="journal">Journal</button>
       <button type="button" class="press sd-more-item" data-more-nav="tools">Tools &amp; Calc</button>
+      <button type="button" class="press sd-more-item" id="mobMoreHowItWorks">How it works</button>
+      <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="press sd-more-item">Telegram (@tradematricx) &rarr;</a>
       <button type="button" class="press sd-more-item" id="mobSearchJump">Search Stocks (Ctrl+K)</button>
     </div>
   </div>
@@ -710,7 +731,8 @@
     <div id="drawerBody" class="drawer-body"></div>
   </aside>
 
-  <script src="config.js?v=20261211b"></script>
-  <script src="app.js?v=20261211b"></script>
+  <script src="config.js?v=20261211i"></script>
+  <script src="alerts.js?v=20261211i"></script>
+  <script src="app.js?v=20261211i"></script>
 </body>
 </html>
