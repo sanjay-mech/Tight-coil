@@ -150,7 +150,7 @@ CONFIG: Dict[str, Any] = {
     "default_young_ipo_file": "young_ipo_symbols.txt",
     # Adaptive 3..N bar coil lookback minimum & Young IPO bar warmup thresholds.
     "coil_min_bars": 3,
-    "min_daily_ipo_bars": 60,
+    "min_daily_ipo_bars": 20,  # Allow fresh Young IPOs with >= 20 daily sessions on 1d using adaptive lookback
     "min_weekly_bars": 40,
 }
 
@@ -428,7 +428,7 @@ def _detect_wedge_breakout(
     min_low_ratio = float(w_cfg.get("min_low_ratio", 0.995))
     max_rng_contr = float(w_cfg.get("max_range_contraction", 0.85))
 
-    if idx < n_bo + 1:
+    if idx < n_bo or idx < min_age + 2:
         return None
 
     sub_highs = df_ind["high"].iloc[idx - n_bo : idx].to_numpy(dtype=float)
@@ -530,14 +530,19 @@ def evaluate_bar_at(
     min_k = min(coil_k, max(2, int(cfg.get("coil_min_bars", 3))))
     base_bars = int(cfg["contraction_baseline_bars"])
     n_rise = int(tf_cfg["ema_rising_lookback"])
-    n_bo = int(tf_cfg["breakout_lookback"])
+    tf_n_bo = int(tf_cfg["breakout_lookback"])
     if timeframe == "1d":
-        min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 60)))
+        min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 20)))
+        n_bo = min(tf_n_bo, max(1, idx))
+        needed = max(min_bars_req, min_k + 5 + 1, n_rise + 1)
     elif timeframe == "1w":
         min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_weekly_bars", 40)))
+        n_bo = tf_n_bo
+        needed = max(min_bars_req, min_k + base_bars + 1, n_bo + 1, n_rise + 1)
     else:
         min_bars_req = int(cfg["min_bars"])
-    needed = max(min_bars_req, min_k + base_bars + 1, n_bo + 1, n_rise + 1)
+        n_bo = tf_n_bo
+        needed = max(min_bars_req, min_k + base_bars + 1, n_bo + 1, n_rise + 1)
 
     if idx < needed - 1 or idx >= len(df_ind):
         return None
@@ -639,10 +644,12 @@ def evaluate_bar_at(
     # 3b. Fresh breakout check: ensure recent prior bars hadn't already broken out
     fresh_lb = int(cfg.get("fresh_breakout_lookback", 5))
     prior_bo_bar: Optional[str] = None
-    if fresh_lb > 0 and idx - n_bo - fresh_lb >= 0:
-        for prev_i in range(idx - fresh_lb, idx):
+    if fresh_lb > 0 and idx >= fresh_lb + 5:
+        for prev_i in range(max(5, idx - fresh_lb), idx):
+            if prev_i - tf_n_bo < 0 and timeframe != "1d":
+                continue
             prev_c = float(df_ind["close"].iloc[prev_i])
-            prev_hi = float(df_ind["high"].iloc[prev_i - n_bo : prev_i].max())
+            prev_hi = float(df_ind["high"].iloc[max(0, prev_i - tf_n_bo) : prev_i].max())
             if prev_c > prev_hi:
                 prior_bo_bar = df_ind.index[prev_i].strftime("%Y-%m-%d %H:%M") if timeframe not in ("1d", "1w") else df_ind.index[prev_i].strftime("%Y-%m-%d")
                 break
@@ -669,12 +676,13 @@ def evaluate_bar_at(
     max_coil_pct = float(tf_cfg["coil_max_range_pct"])
     max_contraction = float(cfg["contraction_ratio_max"])
     metric_col = "atr14" if cfg["contraction_metric"] == "atr" else "bar_range"
-    max_valid_k = min(coil_k, idx - base_bars)
+    max_valid_k = min(coil_k, max(min_k, idx - 5) if timeframe == "1d" and idx < base_bars + min_k else (idx - base_bars))
     fallback_k = max(min_k, max_valid_k)
 
     def _eval_coil_window(k: int) -> Tuple[pd.DataFrame, pd.DataFrame, float, float, float, float, float, bool, bool]:
         c_df = df_ind.iloc[idx - k : idx]
-        b_df = df_ind.iloc[idx - k - base_bars : idx - k]
+        b_start = max(0, idx - k - base_bars)
+        b_df = df_ind.iloc[b_start : idx - k]
         c_hi = float(c_df["high"].max())
         c_lo = float(c_df["low"].min())
         c_w = (c_hi - c_lo) / close * 100.0
@@ -878,7 +886,7 @@ def evaluate_latest_bar(
     """Drop open bar if requested, compute indicators, and evaluate the latest bar."""
     work = drop_open_bar(df, timeframe, now=now, cfg=cfg) if closed_only else df
     if timeframe == "1d":
-        min_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 60)))
+        min_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 20)))
     elif timeframe == "1w":
         min_req = min(int(cfg["min_bars"]), int(cfg.get("min_weekly_bars", 40)))
     else:

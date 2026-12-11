@@ -2138,6 +2138,57 @@ def test_yfinance_premarket_skips_redundant_recent_fetch(tmp_path: Path):
     assert not dead_bf and not dead_rec
 
 
+def test_young_ipo_20_to_35_daily_bars_evaluated_for_watchlist_and_breakout():
+    import numpy as np
+    import pandas as pd
+    from providers import IST
+    from screener import CONFIG, evaluate_latest_bar
+
+    idx = pd.bdate_range("2026-10-23", periods=34, tz=IST)
+    opens = np.linspace(170.0, 200.0, 34)
+    highs = opens + 6.0
+    lows = opens - 5.0
+    closes = opens + 1.5
+    vols = np.full(34, 400000.0)
+
+    # Prior peak 8 bars before watchlist (-9) at 207.0, followed by flat-top tight coil below 207.0
+    highs[-9] = 207.0
+    closes[-9] = 202.0
+    for j in range(-8, -1):
+        opens[j] = 202.0
+        lows[j] = 200.5
+        highs[j] = 206.5 if j % 2 == 0 else 206.0
+        closes[j] = 203.5
+        vols[j] = 220000.0
+    # Watchlist bar (-2): close at 204.0 right below 207.0 (~1.47% Dist%)
+    opens[-2] = 203.0
+    lows[-2] = 202.0
+    highs[-2] = 205.5
+    closes[-2] = 204.0
+    vols[-2] = 250000.0
+
+    # Breakout bar (-1): closes decisively > 207.0 without overextending >13% above EMA21
+    opens[-1] = 204.5
+    lows[-1] = 204.0
+    highs[-1] = 211.0
+    closes[-1] = 210.2
+    vols[-1] = 900000.0
+
+    df = pd.DataFrame(
+        {"open": opens, "high": highs, "low": lows, "close": closes, "volume": vols},
+        index=idx,
+    )
+    ev_watch = evaluate_latest_bar(df.iloc[:-1], "NEWZET", "1d", CONFIG)
+    assert ev_watch is not None
+    assert ev_watch.is_coiling_watchlist is True
+    assert ev_watch.is_tight_coil is True
+
+    ev_bk = evaluate_latest_bar(df, "NEWZET", "1d", CONFIG)
+    assert ev_bk is not None
+    assert ev_bk.passed_required is True
+
+
+
 
 
 
