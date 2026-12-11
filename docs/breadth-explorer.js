@@ -3,16 +3,37 @@
 
   const GAIN_OPTIONS = [10, 15, 20, 25, 30, 40, 50, 75, 100];
   const DAY_OPTIONS = [5, 10, 20, 30, 60, 90, 125, 180, 250];
+  const PRESETS = [
+    { label: "Power Moves (+25% / 20d)", gain: 25, days: 20 },
+    { label: "90d Leaders (+40% / 90d)", gain: 40, days: 90 },
+    { label: "52W Momentum (+50% / 125d)", gain: 50, days: 125 },
+    { label: "Doublers (+100% / 250d)", gain: 100, days: 250 },
+  ];
 
   const st = {
     industry: "ALL",
     gain: 20,
     days: 60,
+    starredOnly: false,
     worker: null,
     reqId: 0,
     sortKey: "ret_pct",
     sortAsc: false,
   };
+
+  function getSavedPortfolioSet() {
+    const out = new Set();
+    try {
+      const stars = JSON.parse(root.localStorage.getItem("tightcoil-starred") || "[]");
+      if (Array.isArray(stars)) stars.forEach((s) => out.add(String(s).trim().toUpperCase()));
+      const holds = JSON.parse(root.localStorage.getItem("tightcoil-holdings") || "[]");
+      if (Array.isArray(holds)) holds.forEach((h) => {
+        const s = typeof h === "string" ? h : (h && h.symbol);
+        if (s) out.add(String(s).trim().toUpperCase());
+      });
+    } catch (e) {}
+    return out;
+  }
 
   function app() {
     return root.TightCoilApp || {};
@@ -148,7 +169,7 @@
     if (typeof Worker === "function" && syms.length > 500) {
       return new Promise((resolve) => {
         try {
-          if (!st.worker) st.worker = new Worker("breadth-worker.js?v=20261211i");
+          if (!st.worker) st.worker = new Worker("breadth-worker.js?v=20261211j");
           const reqId = ++st.reqId;
           const timer = setTimeout(() => resolve(computeSync(closesData, sectorMap, rsStocks)), 2500);
           st.worker.onmessage = (ev) => {
@@ -209,8 +230,13 @@
 
     const rsStocks = (rsData && rsData.stocks) || {};
     const res = await runScanComputation(closesData, sectorMap, rsStocks);
+    const portfolioSet = st.starredOnly ? getSavedPortfolioSet() : null;
 
-    const matches = (res.matches || []).slice().sort((a, b) => {
+    let matches = (res.matches || []).slice();
+    if (portfolioSet) {
+      matches = matches.filter((m) => portfolioSet.has(String(m.symbol || "").toUpperCase()));
+    }
+    matches.sort((a, b) => {
       if (st.sortKey === "symbol" || st.sortKey === "sector" || st.sortKey === "industry") {
         const cmp = String(a[st.sortKey] || "").localeCompare(String(b[st.sortKey] || ""));
         return st.sortAsc ? cmp : -cmp;
@@ -260,6 +286,17 @@
               ${DAY_OPTIONS.map((d) => `<option value="${d}" ${st.days === d ? "selected" : ""}>${d} trading days</option>`).join("")}
             </select>
           </label>
+
+          <button type="button" class="press pill-btn ${st.starredOnly ? "active" : ""}" id="tcBxStarredOnly">
+            &#9733; Starred &amp; Holdings
+          </button>
+        </div>
+
+        <div class="tc-controls-row" style="margin-top:0;">
+          <span class="hint">Presets:</span>
+          ${PRESETS.map((p, idx) => `
+            <button type="button" class="press btn-sm ${st.gain === p.gain && st.days === p.days ? "active" : ""}" data-bx-preset="${idx}">${esc(p.label)}</button>
+          `).join("")}
         </div>
 
         <div class="tc-bx-headline">
@@ -362,6 +399,20 @@
       st.days = Number(e.target.value) || 60;
       writeParamsToUrl();
       renderExplorerView(host);
+    });
+    host.querySelector("#tcBxStarredOnly")?.addEventListener("click", () => {
+      st.starredOnly = !st.starredOnly;
+      renderExplorerView(host);
+    });
+    host.querySelectorAll("[data-bx-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = PRESETS[Number(btn.getAttribute("data-bx-preset"))];
+        if (!p) return;
+        st.gain = p.gain;
+        st.days = p.days;
+        writeParamsToUrl();
+        renderExplorerView(host);
+      });
     });
     host.querySelectorAll("[data-bx-sort]").forEach((th) => {
       const toggle = () => {

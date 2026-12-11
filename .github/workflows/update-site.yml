@@ -2,6 +2,8 @@ name: Update Tight-Coil Screener Site
 
 on:
   schedule:
+    # Mon-Fri 08:55 IST pre-market digest (03:25 UTC)
+    - cron: "25 3 * * 1-5"
     # Mon-Fri every 15 minutes during NSE market hours + final close scan:
     # 03:45 UTC = 09:15 IST; 04:00..09:45 UTC = 09:30..15:15 IST; 10:00,10:15,10:30 UTC = 15:30..16:00 IST
     - cron: "45 3 * * 1-5"
@@ -46,7 +48,15 @@ jobs:
             tightcoil-ohlcv-v2-
             tightcoil-ohlcv-v1-
 
+      - name: Send 08:55 IST Pre-Market Telegram Digest
+        if: github.event.schedule == '25 3 * * 1-5'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python export_site.py --premarket-digest --output-dir docs/data
+
       - name: Run Tight-Coil static site exporter
+        if: github.event.schedule != '25 3 * * 1-5'
         id: run_export
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

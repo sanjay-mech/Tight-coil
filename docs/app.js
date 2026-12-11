@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261211i";
+  const SECTOR_ASSET_VER = "20261211j";
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
@@ -2083,6 +2083,33 @@
     return out;
   }
 
+  function resampleDailyToWeeklyPts(dailyPts) {
+    if (!dailyPts || dailyPts.length < 2) return [];
+    const byWeek = new Map();
+    for (const p of dailyPts) {
+      const d = new Date(`${p.time}T00:00:00Z`);
+      if (Number.isNaN(d.getTime())) continue;
+      // Compute Monday of ISO week as bucket key
+      const day = (d.getUTCDay() + 6) % 7;
+      const mon = new Date(d.getTime() - day * 86400000);
+      const key = mon.toISOString().slice(0, 10);
+      byWeek.set(key, p); // last trading day in that week wins
+    }
+    const out = [];
+    for (const p of byWeek.values()) {
+      const prevC = out.length ? out[out.length - 1].close : p.close;
+      out.push({
+        time: p.time,
+        open: prevC,
+        high: Math.max(prevC, p.close),
+        low: Math.min(prevC, p.close),
+        close: p.close,
+        volume: 0,
+      });
+    }
+    return out;
+  }
+
   async function tryBuildChartFromCloses(symbol) {
     const sym = String(symbol || "").trim().toUpperCase();
     if (!sym) return null;
@@ -2120,6 +2147,32 @@
     for (const p of pts) if (p.close > hi52) hi52 = p.close;
     const from52 = hi52 > 0 ? Math.round(((curClose - hi52) / hi52) * 1000) / 10 : null;
 
+    const wkPts = resampleDailyToWeeklyPts(pts);
+    const tfs = {
+      "1d": {
+        close_only: true,
+        candles: pts,
+        ema9: computeEmaSeries(pts, 9),
+        ema21: computeEmaSeries(pts, 21),
+        ema50: computeEmaSeries(pts, 50),
+        ema200: computeEmaSeries(pts, 200),
+        rsi14: computeRsiSeries(pts, 14),
+        eval: null,
+      },
+    };
+    if (wkPts.length >= 2) {
+      tfs["1w"] = {
+        close_only: true,
+        candles: wkPts,
+        ema9: computeEmaSeries(wkPts, 9),
+        ema21: computeEmaSeries(wkPts, 21),
+        ema50: computeEmaSeries(wkPts, 50),
+        ema200: computeEmaSeries(wkPts, 200),
+        rsi14: computeRsiSeries(wkPts, 14),
+        eval: null,
+      };
+    }
+
     const payload = {
       symbol: sym,
       universe: "NSE",
@@ -2129,18 +2182,7 @@
       _secInfo: secInfo,
       _pctChg: pctChg,
       _from52: rsRow && rsRow.from_52w_pct != null ? rsRow.from_52w_pct : from52,
-      timeframes: {
-        "1d": {
-          close_only: true,
-          candles: pts,
-          ema9: computeEmaSeries(pts, 9),
-          ema21: computeEmaSeries(pts, 21),
-          ema50: computeEmaSeries(pts, 50),
-          ema200: computeEmaSeries(pts, 200),
-          rsi14: computeRsiSeries(pts, 14),
-          eval: null,
-        },
-      },
+      timeframes: tfs,
     };
     state.chartDataCache.set(sym, payload);
     return payload;

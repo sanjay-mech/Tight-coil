@@ -2241,8 +2241,8 @@ def test_sector_desk_six_bug_invariants():
     assert "Streak <strong>" not in sector_js
     assert ">d " not in sector_js
 
-    # 3. Sector Desk read.json tracks its own count (1,724) separately from Scanner's summary.json
-    assert read_doc["total_stocks"] == 1724
+    # 3. Sector Desk read.json tracks its own breadth universe separately from Scanner's summary.json
+    assert read_doc["total_stocks"] >= 1000
 
     # 4. Canonical sector_map.json maps symbols -> { sector (broad), industry (fine) }
     smap = json.loads((sec_dir / "sector_map.json").read_text(encoding="utf-8"))
@@ -2330,13 +2330,17 @@ def test_sector_join_filter_and_track_record_stats():
     vm.runInNewContext(fs.readFileSync({json.dumps(str(sector_js_path))}, 'utf8'), sandbox);
     const S = sandbox.window.TightCoilSector;
 
-    // Join logic: known Top-7 symbol
-    const chem = S.resolveSymbolSector('CHEMPLASTS', meta);
-    if (!chem || chem.industry !== 'Chemicals' || chem.sector !== 'Materials' || chem.rank !== 1 || !chem.in_top7) {{
-      throw new Error('Bad CHEMPLASTS join: ' + JSON.stringify(chem));
+    // Join logic: dynamically pick live #1 Top-7 industry & stock
+    const top1 = meta.sectors.top_sectors[0];
+    const topSym = top1.stocks[0].sym;
+    const topInd = top1.sector;
+    const secAsof = meta.sectors.asof;
+    const topInfo = S.resolveSymbolSector(topSym, meta);
+    if (!topInfo || topInfo.industry !== topInd || topInfo.rank !== 1 || !topInfo.in_top7) {{
+      throw new Error('Bad Top-1 join: ' + JSON.stringify(topInfo));
     }}
-    const badge = S.renderIndustryBadge('CHEMPLASTS', meta);
-    if (!badge.includes('Chemicals #1') || !badge.includes('data-sector-jump="Chemicals"')) {{
+    const badge = S.renderIndustryBadge(topSym, meta);
+    if (!badge.includes(`${{topInd}} #1`) || !badge.includes(`data-sector-jump="${{topInd}}"`)) {{
       throw new Error('Bad badge HTML: ' + badge);
     }}
 
@@ -2345,17 +2349,24 @@ def test_sector_join_filter_and_track_record_stats():
     if (missing !== null) throw new Error('Expected null for missing symbol');
     if (S.renderIndustryBadge('TOTALLYMISSINGXYZ', meta) !== '') throw new Error('Expected empty badge for missing symbol');
 
-    // Rank at signal predates cutoff (2026-12-03 < 2026-12-10) -> predates=true, rank=null
-    const oldRk = S.getRankAtSignal({{ symbol: 'CHEMPLASTS', date: '2026-12-03' }}, meta);
+    // Rank at signal predates cutoff -> predates=true, rank=null; on/after asof -> rank=1, inTop7=true
+    const oldRk = S.getRankAtSignal({{ symbol: topSym, date: '2026-01-01' }}, meta);
     if (!oldRk.predates || oldRk.rank !== null) throw new Error('Old date should predate: ' + JSON.stringify(oldRk));
-    const curRk = S.getRankAtSignal({{ symbol: 'CHEMPLASTS', date: '2026-12-10' }}, meta);
+    const curRk = S.getRankAtSignal({{ symbol: topSym, date: secAsof }}, meta);
     if (curRk.predates || curRk.rank !== 1 || !curRk.inTop7) throw new Error('Current date failed: ' + JSON.stringify(curRk));
+
+    // Find a symbol outside Top 7 for Other-sector stats
+    const top7Set = new Set(meta.sectors.top_sectors.map((x) => x.sector));
+    const otherSym = Object.keys(meta.sectorMap.symbols).find((s) => {{
+      const lkp = meta.sectors.lookup_by_symbol[s];
+      return !lkp || !lkp.in_top7;
+    }}) || 'TCS';
 
     // Track Record win rate & average R summary calculation (point-in-time >= asof)
     const sampleTrades = [
-      {{ symbol: 'CHEMPLASTS', date: '2026-12-10', price: 100, sl: 95, target: 110, risk_pct: 5, outcome: 'TARGET HIT' }},
-      {{ symbol: 'CHEMPLASTS', date: '2026-12-10', price: 100, sl: 95, target: 110, risk_pct: 5, outcome: 'SL HIT' }},
-      {{ symbol: 'TCS', date: '2026-12-10', price: 100, sl: 95, target: 110, risk_pct: 5, gain_7d_pct: 5.0, outcome: 'CLOSED 7D' }},
+      {{ symbol: topSym, date: secAsof, price: 100, sl: 95, target: 110, risk_pct: 5, outcome: 'TARGET HIT' }},
+      {{ symbol: topSym, date: secAsof, price: 100, sl: 95, target: 110, risk_pct: 5, outcome: 'SL HIT' }},
+      {{ symbol: otherSym, date: secAsof, price: 100, sl: 95, target: 110, risk_pct: 5, gain_7d_pct: 5.0, outcome: 'CLOSED 7D' }},
     ];
     const stats = S.computeTrackRecordSectorStats(sampleTrades, meta);
     if (!stats.usingPointInTime || stats.top7.n !== 2 || Math.abs(stats.top7.winRatePct - 50.0) > 1e-6 || Math.abs(stats.top7.avgR - 0.5) > 1e-6) {{
@@ -2837,6 +2848,57 @@ def test_export_site_includes_swing_setup_candlestick_charts(
     payload = json.loads(sw_chart.read_text(encoding="utf-8"))
     assert payload["timeframes"]["1d"]["fmt"] == "c2"
     assert len(payload["timeframes"]["1d"]["bars"]) == 60
+
+
+def test_live_sector_rs_read_setups_and_premarket_digest(tmp_path: Path) -> None:
+    import json
+    import sector_export
+    import export_site
+
+    dates = pd.bdate_range("2026-01-01", periods=130).strftime("%Y-%m-%d").tolist()
+    cols = {}
+    sym_meta = {}
+    for idx in range(12):
+        ind = "IndAlpha" if idx < 6 else "IndBeta"
+        sec = "Industrials" if idx < 6 else "Materials"
+        sym = f"STK{idx}"
+        # First 6 trend strongly up and consolidate tightly last 10 days; last 6 trend down
+        if idx < 6:
+            series = list(np.linspace(100.0, 150.0, 120)) + [150.0 + (k % 2) * 0.5 for k in range(10)]
+        else:
+            series = list(np.linspace(150.0, 100.0, 130))
+        cols[sym] = series
+        sym_meta[sym] = {"sector": sec, "industry": ind}
+
+    close_df = pd.DataFrame(cols, index=dates)
+    smap = {"industries": {"IndAlpha": "Industrials", "IndBeta": "Materials"}, "symbols": sym_meta}
+    rs_out = sector_export.compute_live_rs_payload(close_df, smap, {}, dates[-1])
+    assert rs_out["stocks"]["STK0"]["rs"] > rs_out["stocks"]["STK11"]["rs"]
+
+    read_out, sess_out, hl_out = sector_export.compute_live_read_sessions_highs(
+        close_df, {"history": []}, {"sessions": []}, -2.1, dates[-1]
+    )
+    assert read_out["total_stocks"] == 12
+    assert read_out["today"]["p50"] == pytest.approx(50.0)
+    assert sess_out["sessions"][-1]["date"] == dates[-1]
+    assert len(hl_out["horizons"]) == 2
+
+    secs_out, daily_out, weekly_out = sector_export.compute_live_sectors_and_setups(
+        close_df, smap, rs_out["stocks"], {}, dates[-1]
+    )
+    assert secs_out["top_sectors"][0]["sector"] == "IndAlpha"
+    assert daily_out["count"] >= 4
+    assert weekly_out["count"] >= 1
+
+    # Verify premarket digest formats cleanly without throwing
+    out_dir = tmp_path / "site"
+    (out_dir / "sector").mkdir(parents=True, exist_ok=True)
+    (out_dir / "sector" / "clusters.json").write_text(json.dumps({"top5_industries": ["IndAlpha"]}), encoding="utf-8")
+    (out_dir / "sector" / "leaders.json").write_text(json.dumps({"groups": {"industries": [{"name": "IndAlpha", "all_green": True, "count": 6}]}}), encoding="utf-8")
+    (out_dir / "summary.json").write_text(json.dumps({"results": {"1d": {"watchlist": [{"symbol": "STK0", "is_tight_coil": True, "dist_to_breakout_pct": 1.2}]}}}), encoding="utf-8")
+    digest = export_site.build_premarket_digest(out_dir)
+    assert "Top 5 High Clusters: IndAlpha" in digest
+    assert "STK0 (1.2%)" in digest
 
 
 

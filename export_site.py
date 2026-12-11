@@ -1582,6 +1582,52 @@ def trim_existing_site_exports(output_dir: Path, max_bars: int = DEFAULT_CHART_B
     return {"trimmed_charts": count, "max_bars": max_bars}
 
 
+def build_premarket_digest(output_dir: Path) -> str:
+    """Build 08:55 IST pre-market Telegram watchlist digest from clusters, leaders & 1D coils."""
+    sec_dir = Path(output_dir) / "sector"
+    clusters = {}
+    leaders = {}
+    summary = {}
+    try:
+        if (sec_dir / "clusters.json").exists():
+            clusters = json.loads((sec_dir / "clusters.json").read_text(encoding="utf-8"))
+        if (sec_dir / "leaders.json").exists():
+            leaders = json.loads((sec_dir / "leaders.json").read_text(encoding="utf-8"))
+        if (Path(output_dir) / "summary.json").exists():
+            summary = json.loads((Path(output_dir) / "summary.json").read_text(encoding="utf-8"))
+    except Exception:
+        pass
+
+    today_iso = now_ist().strftime("%Y-%m-%d")
+    lines = [f"🌅 Tight-Coil Pre-Market Digest ({today_iso}) · @tradematricx"]
+
+    top5_hc = clusters.get("top5_industries") or []
+    if top5_hc:
+        lines.append("🏔️ Top 5 High Clusters: " + ", ".join(top5_hc[:5]))
+
+    green4 = [
+        r.get("name")
+        for r in ((leaders.get("groups") or {}).get("industries") or [])
+        if r.get("all_green") and r.get("count", 0) >= 3
+    ][:5]
+    if green4:
+        lines.append("🟢 All-4-Green Leaders: " + ", ".join(green4))
+
+    w1d = ((summary.get("results") or {}).get("1d") or {}).get("watchlist") or []
+    near_coils = [
+        r
+        for r in w1d
+        if r.get("is_tight_coil") and r.get("dist_to_breakout_pct") is not None and float(r["dist_to_breakout_pct"]) <= 2.5
+    ][:6]
+    if near_coils:
+        lines.append(
+            "🎯 1D Tight Coils near Trigger: "
+            + ", ".join(f"{r['symbol']} ({float(r['dist_to_breakout_pct']):.1f}%)" for r in near_coils)
+        )
+    lines.append("Live Screener: https://sanjay-mech.github.io/Tight-coil/")
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Export static JSON data for Tight Coil GitHub Pages site")
     parser.add_argument("--output-dir", default="docs/data", help="Output folder (default: docs/data)")
@@ -1595,9 +1641,15 @@ def main() -> int:
     parser.add_argument("--include-sector", action="store_true", help="Also refresh docs/data/sector/*.json from NSE public feeds")
     parser.add_argument("--sector-only", action="store_true", help="Only refresh sector JSONs without running OHLCV scan")
     parser.add_argument("--trim-existing", action="store_true", help="Compact existing summary.json and charts/*.json in output-dir")
+    parser.add_argument("--premarket-digest", action="store_true", help="Send 08:55 IST pre-market Telegram digest and exit")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    if args.premarket_digest:
+        msg = build_premarket_digest(Path(args.output_dir))
+        sent = send_telegram_alert(msg)
+        log.info("Pre-market digest prepared (telegram_sent=%s):\n%s", sent, msg)
+        return 0
     if args.trim_existing:
         res = trim_existing_site_exports(Path(args.output_dir), max_bars=args.bars)
         log.info("Trimmed existing exports: %s", res)
