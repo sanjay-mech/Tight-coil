@@ -1368,6 +1368,20 @@ def run_export(
         if f_sym:
             chart_targets.add(f_sym)
 
+    swing_only_targets: Set[str] = set()
+    for setup_fn in ("setups-daily.json", "setups-weekly.json"):
+        sp = output_dir / "sector" / setup_fn
+        if sp.exists():
+            try:
+                sd = json.loads(sp.read_text(encoding="utf-8"))
+                for sym_k in (sd.get("by_symbol") or {}).keys():
+                    sk = str(sym_k).strip().upper()
+                    if sk and sk not in chart_targets:
+                        swing_only_targets.add(sk)
+            except Exception:
+                pass
+    chart_targets.update(swing_only_targets)
+
     # Prune old chart JSONs so repo stays small over repeated daily CI commits
     wanted_files = {f"{_safe_filename(sym)}.json" for sym in chart_targets}
     for existing in charts_dir.glob("*.json"):
@@ -1380,7 +1394,10 @@ def run_export(
     exported_charts = 0
     for sym in sorted(chart_targets):
         bars_for_sym: Dict[str, pd.DataFrame] = {}
-        for tf in tf_list:
+        sym_tfs = [tf for tf in tf_list if tf in ("1d", "1w")] if sym in swing_only_targets else tf_list
+        if not sym_tfs:
+            sym_tfs = tf_list
+        for tf in sym_tfs:
             try:
                 df_fb = provider.fetch_ohlcv(
                     sym, tf, lookback_days=int(lookback_map.get(tf, 180)), refresh_cache=False

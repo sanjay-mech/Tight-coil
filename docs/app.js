@@ -2036,6 +2036,116 @@
     return unpacked;
   }
 
+  function computeEmaSeries(pts, period) {
+    if (!pts.length) return [];
+    const k = 2 / (period + 1);
+    let ema = null;
+    const out = [];
+    for (let i = 0; i < pts.length; i += 1) {
+      const c = pts[i].close;
+      if (ema === null) {
+        if (i + 1 < period) continue;
+        let sum = 0;
+        for (let j = i - period + 1; j <= i; j += 1) sum += pts[j].close;
+        ema = sum / period;
+      } else {
+        ema = c * k + ema * (1 - k);
+      }
+      out.push({ time: pts[i].time, value: Math.round(ema * 100) / 100 });
+    }
+    return out;
+  }
+
+  function computeRsiSeries(pts, period) {
+    if (pts.length <= period) return [];
+    let avgGain = 0;
+    let avgLoss = 0;
+    for (let i = 1; i <= period; i += 1) {
+      const diff = pts[i].close - pts[i - 1].close;
+      if (diff >= 0) avgGain += diff;
+      else avgLoss -= diff;
+    }
+    avgGain /= period;
+    avgLoss /= period;
+    const out = [];
+    for (let i = period; i < pts.length; i += 1) {
+      if (i > period) {
+        const diff = pts[i].close - pts[i - 1].close;
+        const g = diff > 0 ? diff : 0;
+        const l = diff < 0 ? -diff : 0;
+        avgGain = (avgGain * (period - 1) + g) / period;
+        avgLoss = (avgLoss * (period - 1) + l) / period;
+      }
+      const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+      const rsi = avgLoss === 0 ? 100 : 100 - 100 / (1 + rs);
+      out.push({ time: pts[i].time, value: Math.round(rsi * 10) / 10 });
+    }
+    return out;
+  }
+
+  async function tryBuildChartFromCloses(symbol) {
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym) return null;
+    const closesData = await fetchSectorJson("closes").catch(() => null);
+    if (!closesData || !Array.isArray(closesData.symbols) || !Array.isArray(closesData.dates)) return null;
+    const idx = closesData.symbols.indexOf(sym);
+    if (idx < 0 || !Array.isArray(closesData.closes && closesData.closes[idx])) return null;
+    const scale = Number(closesData.scale) || 100;
+    const raw = closesData.closes[idx];
+    const dates = closesData.dates;
+    const pts = [];
+    for (let i = 0; i < dates.length && i < raw.length; i += 1) {
+      const v = raw[i];
+      if (v === null || v === undefined || Number(v) <= 0) continue;
+      const c = Math.round((Number(v) / scale) * 100) / 100;
+      const prevC = pts.length ? pts[pts.length - 1].close : c;
+      pts.push({
+        time: dates[i],
+        open: prevC,
+        high: Math.max(prevC, c),
+        low: Math.min(prevC, c),
+        close: c,
+        volume: 0,
+      });
+    }
+    if (pts.length < 2) return null;
+
+    const rsData = await fetchSectorJson("rs").catch(() => null);
+    const rsRow = (rsData && rsData.stocks && rsData.stocks[sym]) || null;
+    const secInfo = getSectorInfoForSymbol(sym);
+    const curClose = pts[pts.length - 1].close;
+    const prevClose = pts[pts.length - 2].close;
+    const pctChg = prevClose > 0 ? Math.round(((curClose - prevClose) / prevClose) * 10000) / 100 : null;
+    let hi52 = curClose;
+    for (const p of pts) if (p.close > hi52) hi52 = p.close;
+    const from52 = hi52 > 0 ? Math.round(((curClose - hi52) / hi52) * 1000) / 10 : null;
+
+    const payload = {
+      symbol: sym,
+      universe: "NSE",
+      generated_at_ist: closesData.asof || "-",
+      close_only: true,
+      _rsRow: rsRow,
+      _secInfo: secInfo,
+      _pctChg: pctChg,
+      _from52: rsRow && rsRow.from_52w_pct != null ? rsRow.from_52w_pct : from52,
+      timeframes: {
+        "1d": {
+          close_only: true,
+          candles: pts,
+          ema9: computeEmaSeries(pts, 9),
+          ema21: computeEmaSeries(pts, 21),
+          ema50: computeEmaSeries(pts, 50),
+          ema200: computeEmaSeries(pts, 200),
+          rsi14: computeRsiSeries(pts, 14),
+          eval: null,
+        },
+      },
+    };
+    state.chartDataCache.set(sym, payload);
+    return payload;
+  }
+
   async function selectSymbol(symbol, preferredTf, userInitiated, forceReload) {
     state.selectedSymbol = symbol;
     if (preferredTf) state.chartTf = preferredTf;
@@ -2055,14 +2165,17 @@
       try {
         payload = await fetchChartJson(symbol, forceReload);
       } catch (err) {
-        renderSectorChartFallback(
-          symbol,
-          chartBox,
-          document.getElementById("chartTitle"),
-          document.getElementById("chartSubtitle"),
-          err.message
-        );
-        return;
+        payload = await tryBuildChartFromCloses(symbol).catch(() => null);
+        if (!payload) {
+          renderSectorChartFallback(
+            symbol,
+            chartBox,
+            document.getElementById("chartTitle"),
+            document.getElementById("chartSubtitle"),
+            err.message
+          );
+          return;
+        }
       }
     }
 
@@ -2116,6 +2229,8 @@
     document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())} ${univBadge(payload.universe)}`;
     document.getElementById("chartSubtitle").textContent = ev
       ? `${ev.passed_required ? "BREAKOUT" : ev.is_coiling_watchlist ? "WATCHLIST" : "NEAR MISS"} | ${ev.status_label || ev.status} | Ready ${ev.readiness_score}/4 | Coil ${ev.coil_tag || (ev.is_tight_coil ? "TIGHT" : "WIDE")}`
+      : payload.close_only
+      ? `Daily Close Chart (${tfData.candles.length}d) · EMAs & RSI(14) · As of ${payload.generated_at_ist}`
       : `Updated ${payload.generated_at_ist}`;
 
     container.innerHTML = "";
@@ -2154,22 +2269,33 @@
       shotBtn.disabled = typeof chart.takeScreenshot !== "function";
     }
 
-    const candleSeries = chart.addCandlestickSeries({
-      upColor: pal.up,
-      downColor: pal.down,
-      borderVisible: false,
-      wickUpColor: pal.up,
-      wickDownColor: pal.down,
-    });
-    candleSeries.setData(
-      tfData.candles.map((c) => ({
-        time: c.time,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-      }))
-    );
+    let candleSeries;
+    if (tfData.close_only) {
+      candleSeries = chart.addAreaSeries({
+        lineColor: pal.up,
+        topColor: "rgba(16, 185, 129, 0.25)",
+        bottomColor: "rgba(16, 185, 129, 0.02)",
+        lineWidth: 2,
+      });
+      candleSeries.setData(tfData.candles.map((c) => ({ time: c.time, value: c.close })));
+    } else {
+      candleSeries = chart.addCandlestickSeries({
+        upColor: pal.up,
+        downColor: pal.down,
+        borderVisible: false,
+        wickUpColor: pal.up,
+        wickDownColor: pal.down,
+      });
+      candleSeries.setData(
+        tfData.candles.map((c) => ({
+          time: c.time,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+        }))
+      );
+    }
 
     const showRsi = Boolean(document.getElementById("showRsi")?.checked && tfData.rsi14 && tfData.rsi14.length);
 
@@ -2324,7 +2450,20 @@
     }
 
     chart.timeScale().fitContent();
-    renderMetricsAndChecklist(ev, tfData.candles[tfData.candles.length - 1]);
+    if (payload.close_only) {
+      const rsRow = payload._rsRow;
+      const secInfo = payload._secInfo;
+      const lastBar = tfData.candles[tfData.candles.length - 1];
+      renderMetricsAndChecklist({
+        close: lastBar.close,
+        sector: (secInfo && secInfo.sector) || (rsRow && rsRow.sector) || "-",
+        pct_from_52w_high: payload._from52,
+        rs_nifty_pct: null,
+        _sd_rs: rsRow ? rsRow.rs : null,
+      }, lastBar, true);
+    } else {
+      renderMetricsAndChecklist(ev, tfData.candles[tfData.candles.length - 1]);
+    }
   }
 
   function enlargeChartHeaderWithSector(fallbackSector, secInfo) {

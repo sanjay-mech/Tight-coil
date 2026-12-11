@@ -2796,4 +2796,47 @@ def test_sector_leaders_clusters_and_closes_calculations() -> None:
     assert len(rrg_p["weekly"]["sectors"]) == 9
 
 
+def test_export_site_includes_swing_setup_candlestick_charts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import export_site
+
+    idx = pd.bdate_range("2025-10-01", periods=100, tz=IST)
+    closes = np.linspace(100.0, 140.0, 100)
+    df_sw = pd.DataFrame(
+        {"open": closes - 0.5, "high": closes + 1.0, "low": closes - 1.0, "close": closes, "volume": np.full(100, 50000.0)},
+        index=idx,
+    )
+
+    out_dir = tmp_path / "site_data"
+    sec_dir = out_dir / "sector"
+    sec_dir.mkdir(parents=True, exist_ok=True)
+    (sec_dir / "setups-daily.json").write_text(json.dumps({"by_symbol": {"SWINGONLY": [{"sector": "Consumer"}]}}), encoding="utf-8")
+
+    class _SwingStub:
+        def reset_scan_stats(self): pass
+        def get_scan_stats(self): return {"rest_calls": 0, "throttle_events": 0}
+        def prepare(self, symbols, refresh_cache=False): return list(symbols), []
+        def fetch_ohlcv(self, symbol, timeframe, lookback_days=300, refresh_cache=False, asof=None):
+            if symbol == "SWINGONLY" and timeframe == "1d":
+                return df_sw.copy()
+            return pd.DataFrame()
+
+    monkeypatch.setattr(export_site, "now_ist", lambda: idx[-1].to_pydatetime().replace(hour=16, minute=0))
+    export_site.run_export(
+        output_dir=out_dir,
+        base_dir=tmp_path,
+        timeframes=("1d",),
+        explicit_symbols=("OTHER",),
+        provider=_SwingStub(),
+        bars_to_show=60,
+    )
+    sw_chart = out_dir / "charts" / "SWINGONLY.json"
+    assert sw_chart.exists(), "Swing Setup symbol should get daily candlestick chart JSON"
+    payload = json.loads(sw_chart.read_text(encoding="utf-8"))
+    assert payload["timeframes"]["1d"]["fmt"] == "c2"
+    assert len(payload["timeframes"]["1d"]["bars"]) == 60
+
+
 
