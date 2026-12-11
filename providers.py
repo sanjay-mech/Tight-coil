@@ -31,7 +31,7 @@ SCRIP_MASTER_URL = (
 NSE_FNO_CSV_URL = "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv"
 NSE_EQUITY_CSV_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
 TV_INDIA_SCANNER_URL = "https://scanner.tradingview.com/india/scan"
-LIQUID_MIN_MCAP_CR = 1000.0
+LIQUID_MIN_MCAP_CR = 300.0
 LIQUID_MIN_TURNOVER_CR = 1.0
 
 # Verified against Angel One SmartAPI historical candle documentation.
@@ -512,6 +512,26 @@ class RateLimiter:
             waited += sleep_for
 
 
+def _write_symbols_if_changed(output_path: Optional[Path], header_prefix: str, unique_syms: List[str]) -> None:
+    """Write symbol list file only if symbols actually changed, avoiding timestamp-only git diffs."""
+    if output_path is None:
+        return
+    if output_path.exists():
+        try:
+            existing = [
+                ln.strip().upper()
+                for ln in output_path.read_text(encoding="utf-8").splitlines()
+                if ln.strip() and not ln.strip().startswith("#")
+            ]
+            if existing == unique_syms:
+                return
+        except OSError:
+            pass
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    header = f"# {header_prefix} at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
+    output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
+
+
 def fetch_nse_fno_symbols(
     output_path: Optional[Path] = None,
     timeout: int = 20,
@@ -554,13 +574,11 @@ def fetch_nse_fno_symbols(
     if not unique_syms:
         raise RuntimeError("Parsed zero equity symbols from NSE F&O CSV")
 
-    if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        header = (
-            f"# NSE F&O equity symbols refreshed from {NSE_FNO_CSV_URL} "
-            f"at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
-        )
-        output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
+    _write_symbols_if_changed(
+        output_path,
+        f"NSE F&O equity symbols refreshed from {NSE_FNO_CSV_URL}",
+        unique_syms,
+    )
 
     return unique_syms
 
@@ -598,13 +616,11 @@ def fetch_nse_all_equity_symbols(
     unique_syms = sorted(set(symbols))
     if not unique_syms:
         raise RuntimeError("Parsed zero EQ/BE symbols from NSE EQUITY_L.csv")
-    if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        header = (
-            f"# All NSE EQ/BE equity symbols refreshed from {NSE_EQUITY_CSV_URL} "
-            f"at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
-        )
-        output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
+    _write_symbols_if_changed(
+        output_path,
+        f"All NSE EQ/BE equity symbols refreshed from {NSE_EQUITY_CSV_URL}",
+        unique_syms,
+    )
     return unique_syms
 
 
@@ -674,14 +690,11 @@ def fetch_nse_liquid_mcap_symbols(
     if not unique_syms:
         raise RuntimeError("Parsed zero liquid NSE equities for MCap filter")
 
-    if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        header = (
-            f"# Liquid NSE EQ/BE symbols (MCap > Rs {min_mcap_cr:.0f} Cr, "
-            f"30d avg turnover >= Rs {min_turnover_cr:.1f} Cr) "
-            f"refreshed at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
-        )
-        output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
+    _write_symbols_if_changed(
+        output_path,
+        f"Liquid NSE EQ/BE symbols (MCap > Rs {min_mcap_cr:.0f} Cr, 30d avg turnover >= Rs {min_turnover_cr:.1f} Cr) refreshed",
+        unique_syms,
+    )
     return unique_syms
 
 
@@ -712,13 +725,11 @@ def fetch_nse_young_ipo_symbols(
     unique_syms = sorted(set(young))
     if not unique_syms:
         raise RuntimeError("Parsed zero Young IPO symbols from NSE EQUITY_L.csv")
-    if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        header = (
-            f"# Young IPO NSE EQ symbols (listed last {max_age_days}d) refreshed from {NSE_EQUITY_CSV_URL} "
-            f"at {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
-        )
-        output_path.write_text(header + "\n".join(unique_syms) + "\n", encoding="utf-8")
+    _write_symbols_if_changed(
+        output_path,
+        f"Young IPO NSE EQ symbols (listed last {max_age_days}d) refreshed from {NSE_EQUITY_CSV_URL}",
+        unique_syms,
+    )
     return unique_syms
 
 

@@ -64,7 +64,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/summary.json docs/data/charts signals_log.csv
+          git add docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt
           if git diff --cached --quiet; then
             echo "No changes in scanner data or signals_log.csv to commit."
           else

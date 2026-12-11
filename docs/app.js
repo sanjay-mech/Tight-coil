@@ -1406,7 +1406,7 @@
 
     const emptyWlHint = !clk.marketOpen
       ? `Market closed, showing last session. Try switching timeframe or clearing filters.`
-      : `Try viewing Liquid >1000Cr or switching timeframe.`;
+      : `Try viewing Liquid >300Cr or switching timeframe.`;
     renderTable(
       "watchlistTable",
       "watchlist",

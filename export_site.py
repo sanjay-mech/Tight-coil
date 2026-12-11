@@ -117,11 +117,11 @@ def resolve_export_universe(
     if include_all_nse:
         try:
             all_nse_syms = fetch_nse_liquid_mcap_symbols(
-                output_path=base_dir / "liquid_mcap_1000_symbols.txt", timeout=25
+                output_path=base_dir / "liquid_mcap_300_symbols.txt", timeout=25
             )
         except Exception as exc:
-            log.warning("Live NSE Liquid MCap>1000 list unavailable (%s); trying cached files", exc)
-            all_nse_syms = _read_symbol_file(base_dir / "liquid_mcap_1000_symbols.txt")
+            log.warning("Live NSE Liquid MCap>300 list unavailable (%s); trying cached files", exc)
+            all_nse_syms = _read_symbol_file(base_dir / "liquid_mcap_300_symbols.txt")
             if not all_nse_syms:
                 all_nse_syms = _read_symbol_file(base_dir / "all_nse_symbols.txt")
 
@@ -153,7 +153,7 @@ def resolve_export_universe(
     counts = {
         "F&O": len(fno_set),
         "YoungIPO": len(ipo_set),
-        "LiquidMCap1000": len(all_nse_syms),
+        "LiquidMCap300": len(all_nse_syms),
         "AllNSE": len(all_nse_syms),
         "TotalUnique": len(combined),
     }
@@ -1569,7 +1569,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Export static JSON data for Tight Coil GitHub Pages site")
     parser.add_argument("--output-dir", default="docs/data", help="Output folder (default: docs/data)")
     parser.add_argument("--timeframes", nargs="+", default=list(DEFAULT_TIMEFRAMES), help="Timeframes to scan")
-    parser.add_argument("--include-all-nse", action="store_true", default=True, help="Include Liquid NSE equities (MCap > Rs 1000 Cr, 30d turnover >= Rs 1 Cr; default: enabled)")
+    parser.add_argument("--include-all-nse", action="store_true", default=True, help="Include Liquid NSE equities (MCap > Rs 300 Cr, 30d turnover >= Rs 1 Cr; default: enabled)")
     parser.add_argument("--fno-ipo-only", action="store_true", help="Scan only NSE F&O + Young IPOs (~600 symbols) without full NSE EQ list")
     parser.add_argument("--symbols", default="", help="Comma-separated custom symbols to export")
     parser.add_argument("--closed-only", action="store_true", help="Evaluate only closed bars")

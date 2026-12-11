@@ -106,7 +106,7 @@ Each code-review fix is mapped to the modified files/functions and covering unit
     - Fix: Lazy-loaded `sector.js`, `sector-rrg.js`, and sector JSONs only when needed with in-memory caching and deduplicated chart fetches (`state.chartFetchPromises`) + preloads for first screen; trimmed `summary.json` (`941.1 KB -> 295.3 KB`) and compact `c2` columnar chart JSONs with precomputed EMA200 & `0.05` tick rounding (`37.75 MB -> 9.61 MB`); centralized `TightCoilAlerts.EXPORT_DISCLAIMER` across share cards, copy-link, CSVs, and Holdings/Journal exports (toast-only on TradingView copy-symbols); removed unused `.tag-dry`/`.pos-tag`/`.sd-holdings-panel` CSS; added pytest CI gate to both workflows.
     - Tests: `test_chart_trimming_round_trip_preserves_ema200_levels_and_rsi`, `test_export_disclaimer_leading_filter_and_ci_workflows`
 
-19. **Liquid MCap > Rs 1,000 Cr Universe Filter (`providers.py`, `export_site.py`, `docs/`)**
-    - Changed: `providers.py`, `export_site.py`, `liquid_mcap_1000_symbols.txt`, `docs/index.html`, `docs/app.js`, `test_screener.py`.
-    - Fix: Replaced the 2,613-stock raw NSE EQ/BE universe with active NSE `EQ/BE` equities having Market Cap `> Rs 1,000 Cr` and 30d avg daily turnover `>= Rs 1 Cr` (`1,417` liquid equities + F&O `218` + Young IPOs `395` = `1,676` unique symbols) to speed up 15-minute scans; labeled sidebar toggle `Liquid >1000Cr`.
+19. **Liquid MCap > Rs 300 Cr Universe Filter (`providers.py`, `export_site.py`, `docs/`)**
+    - Changed: `providers.py`, `export_site.py`, `liquid_mcap_300_symbols.txt`, `docs/index.html`, `docs/app.js`, `test_screener.py`.
+    - Fix: Replaced the 2,613-stock raw NSE EQ/BE universe with active NSE `EQ/BE` equities having Market Cap `> Rs 300 Cr` and 30d avg daily turnover `>= Rs 1 Cr` (plus F&O and Young IPOs) to keep liquid small/mid/large caps while trimming microcap noise; labeled sidebar toggle `Liquid >300Cr`.
     - Tests: `test_fetch_nse_liquid_mcap_symbols_and_resolve_export_universe`
