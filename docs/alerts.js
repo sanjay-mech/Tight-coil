@@ -128,7 +128,7 @@
   // ---- Shareable Deep-Link Parser & Builder (#16) ----
   const VALID_TFS = new Set(["1w", "1d", "1h", "15m"]);
   const VALID_UNIVS = new Set(["ALL", "F&O", "YoungIPO"]);
-  const DEFAULT_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "watchlist", "nearmisses"]);
+  const DEFAULT_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer", "watchlist", "nearmisses"]);
 
   function sanitizeTextParam(v, maxLen) {
     const s = String(v ?? "").trim();
@@ -180,6 +180,13 @@
     if (p.get("best") === "1") out.best = true;
     else if (p.get("best") === "0") out.best = false;
 
+    const bxInd = sanitizeTextParam(p.get("bx_ind"), 80);
+    if (bxInd) out.bx_ind = bxInd;
+    const bxGain = Number(p.get("bx_gain"));
+    if (Number.isFinite(bxGain) && bxGain > 0 && bxGain <= 500) out.bx_gain = bxGain;
+    const bxDays = Number(p.get("bx_days"));
+    if (Number.isFinite(bxDays) && bxDays > 0 && bxDays <= 500) out.bx_days = bxDays;
+
     return out;
   }
 
@@ -198,6 +205,14 @@
     if (st.bestSetups) p.set("best", "1");
     if (st.selectedSymbol) p.set("sym", st.selectedSymbol);
     if (st.chartTf && st.chartTf !== st.tf) p.set("ctf", st.chartTf);
+    if (st.activeView === "explorer") {
+      try {
+        const cur = new URLSearchParams((root.location && root.location.search) || "");
+        for (const k of ["bx_ind", "bx_gain", "bx_days"]) {
+          if (cur.has(k) && cur.get(k)) p.set(k, cur.get(k));
+        }
+      } catch (e) {}
+    }
     return p.toString();
   }
 

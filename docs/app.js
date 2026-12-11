@@ -15,9 +15,10 @@
   const VISITOR_ID_KEY = "tightcoil-vid";
   const SECTOR_ASSET_VER = "20261211i";
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
-  const MORE_SHEET_NAVS = new Set(["nearmisses", "signals", "outcomes", "rotation", "journal", "tools"]);
+  const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
+  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "rotation", "journal", "tools"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -442,6 +443,44 @@
       });
     }
     return state.sectorRrgPromise;
+  }
+
+  function ensureExportsScript() {
+    if (window.TightCoilExports) return Promise.resolve();
+    if (!state.exportsScriptPromise) {
+      state.exportsScriptPromise = loadScriptOnce(`exports.js?v=${SECTOR_ASSET_VER}`).catch((err) => {
+        state.exportsScriptPromise = null;
+        throw err;
+      });
+    }
+    return state.exportsScriptPromise;
+  }
+
+  function ensureToolModule(viewName) {
+    const fileMap = {
+      leaders: { src: `sector-leaders.js?v=${SECTOR_ASSET_VER}`, global: "TightCoilLeaders", fn: "renderLeadersView", host: "leadersView" },
+      clusters: { src: `sector-clusters.js?v=${SECTOR_ASSET_VER}`, global: "TightCoilClusters", fn: "renderClustersView", host: "clustersView" },
+      explorer: { src: `breadth-explorer.js?v=${SECTOR_ASSET_VER}`, global: "TightCoilExplorer", fn: "renderExplorerView", host: "explorerView" },
+    };
+    const cfg = fileMap[viewName];
+    if (!cfg) return Promise.resolve();
+    const host = document.getElementById(cfg.host);
+    return Promise.all([
+      ensureExportsScript(),
+      window[cfg.global] ? Promise.resolve() : loadScriptOnce(cfg.src),
+    ]).then(() => {
+      if (viewName === "clusters") {
+        fetchSectorJson("clusters").then((cd) => {
+          if (cd && Array.isArray(cd.top5_industries)) {
+            state.sectorMeta.top5Clusters = new Set(cd.top5_industries.map((x) => String(x).toLowerCase()));
+          }
+        }).catch(() => {});
+      }
+      const mod = window[cfg.global];
+      if (mod && typeof mod[cfg.fn] === "function" && host) {
+        return mod[cfg.fn](host);
+      }
+    });
   }
 
   function ensureSectorModules(includeRrg) {
@@ -1337,7 +1376,15 @@
     const indBadgeCol = {
       label: "Industry",
       cls: "col-ind-badge",
-      render: (r) => rowIndustryBadgeHtml(r) || '<span class="muted-dash">&mdash;</span>',
+      render: (r) => {
+        const base = rowIndustryBadgeHtml(r) || '<span class="muted-dash">&mdash;</span>';
+        const top5 = state.sectorMeta && state.sectorMeta.top5Clusters;
+        if (!top5 || !top5.size) return base;
+        const info = getIndustryInfoForSymbol(r.symbol, r.sector);
+        const ind = info && info.industry ? String(info.industry).toLowerCase() : "";
+        if (!ind || !top5.has(ind)) return base;
+        return `${base} <span class="tag tag-tight tc-cl-top5" title="Industry is in today's Top 5 High Clusters">Top 5 HC</span>`;
+      },
       sort: (r) => {
         const info = getIndustryInfoForSymbol(r.symbol, r.sector);
         return (info && info.industry) || "";
@@ -1738,73 +1785,70 @@
     renderMobileCards("signalsMobileCards", "signals", rows, "", "");
   }
 
-  // ---- CSV & Copy Export ----
-  function exportTableCsv(key) {
+  // ---- CSV & Copy Export (delegates lazily to docs/exports.js) ----
+  function getExportColsForKey(key, rows) {
+    const sigKeys = new Set();
+    if (key === "signals") rows.forEach((r) => Object.keys(r || {}).forEach((k) => sigKeys.add(k)));
+    return key === "signals"
+      ? Array.from(sigKeys)
+      : key === "forward"
+      ? ["symbol", "timeframe", "date", "price", "gain_7d_pct", "peak_7d_pct", "dd_7d_pct", "sl", "target", "risk_pct", "days_tracked", "hit_day", "outcome"]
+      : ["symbol", "universe", "sector", "timeframe", "status_label", "close", "pct_change", "breakout_level", "stop", "target_2r", "target_3r", "risk_pct", "rsi14", "rs_nifty_pct", "dist_to_breakout_pct", "coil_width_pct", "coil_dry_vol", "rvol_ratio", "readiness_score", "confluence", "setup"];
+  }
+
+  async function exportTableCsv(key) {
     const rows = state.renderedRows[key] || [];
     if (!rows.length) {
       announce(`No ${key} rows to export`);
       return;
     }
-    const sigKeys = new Set();
-    if (key === "signals") rows.forEach((r) => Object.keys(r || {}).forEach((k) => sigKeys.add(k)));
-    const cols = key === "signals"
-      ? Array.from(sigKeys)
-      : key === "forward"
-      ? ["symbol", "timeframe", "date", "price", "gain_7d_pct", "peak_7d_pct", "dd_7d_pct", "sl", "target", "risk_pct", "days_tracked", "hit_day", "outcome"]
-      : ["symbol", "universe", "sector", "timeframe", "status_label", "close", "pct_change", "breakout_level", "stop", "target_2r", "target_3r", "risk_pct", "rsi14", "rs_nifty_pct", "dist_to_breakout_pct", "coil_width_pct", "coil_dry_vol", "rvol_ratio", "readiness_score", "confluence", "setup"];
-    const escapeCsv = (v) => {
-      const s = String(Array.isArray(v) ? v.join(";") : (v ?? ""));
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
-    const lines = [cols.join(","), ...rows.map((r) => cols.map((c) => escapeCsv(r[c])).join(",")), `# ${disclaimer}`];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `tightcoil_${key}_${state.tf}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await ensureExportsScript();
+    const cols = getExportColsForKey(key, rows);
+    window.TightCoilExports?.downloadCsv(cols, rows, `tightcoil-${key}-${state.tf}`);
     announce(`Downloaded ${rows.length} ${key} rows as CSV`);
   }
 
   async function copyTableSymbols(key, btnEl) {
     const rows = state.renderedRows[key] || [];
-    const seen = new Set();
-    const list = [];
-    for (const r of rows) {
-      const sym = String(r.symbol || "").trim().toUpperCase();
-      if (!sym || seen.has(sym)) continue;
-      seen.add(sym);
-      list.push(sym.includes(":") || sym.endsWith(".BO") ? sym : `NSE:${sym}`);
-    }
-    if (!list.length) {
+    const syms = rows.map((r) => r.symbol).filter(Boolean);
+    if (!syms.length) {
       announce("No symbols to copy");
       return;
     }
-    const text = list.join(",");
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        ta.remove();
-      }
-      if (btnEl) {
-        const orig = btnEl.textContent;
-        btnEl.textContent = `Copied ${list.length}`;
-        setTimeout(() => { btnEl.textContent = orig; }, 1600);
-      }
-      const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
-      window.TightCoilAlerts?.showToast?.(`Copied ${list.length} TradingView symbols`, disclaimer);
-      announce(`Copied ${list.length} TradingView symbols`);
-    } catch (e) {
-      announce("Could not access clipboard");
+    await ensureExportsScript();
+    const ok = await window.TightCoilExports?.copySymbols(syms, btnEl);
+    announce(ok ? `Copied ${syms.length} symbols` : "Could not access clipboard");
+  }
+
+  async function copyTableTradingView(key, btnEl) {
+    const rows = state.renderedRows[key] || [];
+    const syms = rows.map((r) => r.symbol).filter(Boolean);
+    if (!syms.length) {
+      announce("No symbols to copy");
+      return;
     }
+    await ensureExportsScript();
+    const ok = await window.TightCoilExports?.copyForTradingView(syms, btnEl);
+    announce(ok ? `Copied ${syms.length} TradingView symbols` : "Could not access clipboard");
+  }
+
+  async function downloadTableTvTxt(key) {
+    const rows = state.renderedRows[key] || [];
+    if (!rows.length) {
+      announce(`No ${key} rows to export`);
+      return;
+    }
+    await ensureExportsScript();
+    const grpMap = new Map();
+    rows.forEach((r) => {
+      const info = getIndustryInfoForSymbol(r.symbol, r.sector);
+      const ind = (info && info.industry) || getBroadSectorForRow(r) || "Other";
+      if (!grpMap.has(ind)) grpMap.set(ind, []);
+      grpMap.get(ind).push(r.symbol);
+    });
+    const groups = Array.from(grpMap.entries()).map(([industry, symbols]) => ({ industry, symbols }));
+    window.TightCoilExports?.downloadTradingViewTxt(groups, `tightcoil-${key}-${state.tf}`);
+    announce(`Downloaded TradingView .txt for ${key}`);
   }
 
   // ---- Chart & Mobile Full-Screen Panel ----
@@ -2602,6 +2646,9 @@
       signals: "signalsView",
       outcomes: "outcomesView",
       sectors: "sectorsView",
+      leaders: "leadersView",
+      clusters: "clustersView",
+      explorer: "explorerView",
       rotation: "rotationView",
       swing: "swingView",
       journal: "journalView",
@@ -2620,6 +2667,9 @@
         watchlist: "Watchlist",
         nearmisses: "Near Misses",
         sectors: "Sectors",
+        leaders: "Sector Leaders",
+        clusters: "High Clusters",
+        explorer: "Breadth Explorer",
         rotation: "Rotation (RRG)",
         swing: "Swing Setups",
         journal: "Trade Journal",
@@ -2630,6 +2680,19 @@
 
     if (view === "outcomes" && !window.TightCoilSector) {
       ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
+    }
+
+    if (ANALYTICS_TOOL_VIEWS.has(view)) {
+      const targetEl = document.getElementById(viewIds[view]);
+      if (targetEl && !targetEl.children.length) {
+        targetEl.innerHTML = '<div class="sec-block"><div class="skel-row"></div><div class="skel-row"></div></div>';
+      }
+      ensureToolModule(view).catch((err) => {
+        if (targetEl) {
+          targetEl.innerHTML = `<div class="inline-error-card"><span>Couldn't load ${esc(view)} &mdash; ${esc(err.message)}</span><button type="button" class="press btn-sm" id="retryToolModBtn">Retry</button></div>`;
+          targetEl.querySelector("#retryToolModBtn")?.addEventListener("click", () => switchView(view, scrollTargetId, opts));
+        }
+      });
     }
 
     if (SECTOR_VIEWS.has(view)) {
@@ -2697,7 +2760,7 @@
     const navOpts = { pushHistory: true, ...(opts || {}) };
     if (nav === "signals") switchView("signals", "signals", navOpts);
     else if (nav === "outcomes") switchView("outcomes", null, navOpts);
-    else if (SECTOR_VIEWS.has(nav)) switchView(nav, null, navOpts);
+    else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
     else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }
 
@@ -2888,6 +2951,12 @@
     });
     document.querySelectorAll("[data-copy]").forEach((btn) => {
       btn.addEventListener("click", () => copyTableSymbols(btn.getAttribute("data-copy"), btn));
+    });
+    document.querySelectorAll("[data-copy-tv]").forEach((btn) => {
+      btn.addEventListener("click", () => copyTableTradingView(btn.getAttribute("data-copy-tv"), btn));
+    });
+    document.querySelectorAll("[data-dl-tv]").forEach((btn) => {
+      btn.addEventListener("click", () => downloadTableTvTxt(btn.getAttribute("data-dl-tv")));
     });
 
     document.querySelectorAll("#chartTfTabs .seg-btn").forEach((btn) => {
@@ -3497,6 +3566,7 @@
     closeChartDrawer,
     openSectorFocus,
     filterScannerByIndustry,
+    jumpToScannerIndustry: filterScannerByIndustry,
     goTo,
     isStarred: (sym) => state.starred.has(String(sym || "").toUpperCase()),
     getStarredList: () => Array.from(state.starred),

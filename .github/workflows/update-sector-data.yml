@@ -34,8 +34,23 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
 
+      - name: Restore sector 1D close cache
+        uses: actions/cache/restore@v4
+        with:
+          path: cache/sector
+          key: tightcoil-sector-1d-v1-${{ github.run_id }}
+          restore-keys: |
+            tightcoil-sector-1d-v1-
+
       - name: Run evening Sector Desk exporter
         run: python sector_export.py
+
+      - name: Save sector 1D close cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache/sector
+          key: tightcoil-sector-1d-v1-${{ github.run_id }}
 
       - name: Commit updated sector data
         run: |

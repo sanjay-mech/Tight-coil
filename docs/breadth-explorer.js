@@ -1,0 +1,410 @@
+(function (root) {
+  "use strict";
+
+  const GAIN_OPTIONS = [10, 15, 20, 25, 30, 40, 50, 75, 100];
+  const DAY_OPTIONS = [5, 10, 20, 30, 60, 90, 125, 180, 250];
+
+  const st = {
+    industry: "ALL",
+    gain: 20,
+    days: 60,
+    worker: null,
+    reqId: 0,
+    sortKey: "ret_pct",
+    sortAsc: false,
+  };
+
+  function app() {
+    return root.TightCoilApp || {};
+  }
+
+  function esc(v) {
+    return String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function readParamsFromUrl(validIndustries) {
+    try {
+      const sp = new URLSearchParams(root.location.search || "");
+      const g = Number(sp.get("bx_gain"));
+      const d = Number(sp.get("bx_days"));
+      const ind = sp.get("bx_ind");
+      if (GAIN_OPTIONS.includes(g)) st.gain = g;
+      if (DAY_OPTIONS.includes(d)) st.days = d;
+      if (ind && (ind === "ALL" || (validIndustries && validIndustries.has(ind)))) {
+        st.industry = ind;
+      }
+    } catch (e) {}
+  }
+
+  function writeParamsToUrl() {
+    try {
+      const sp = new URLSearchParams(root.location.search || "");
+      sp.set("view", "explorer");
+      if (st.industry && st.industry !== "ALL") sp.set("bx_ind", st.industry);
+      else sp.delete("bx_ind");
+      sp.set("bx_gain", String(st.gain));
+      sp.set("bx_days", String(st.days));
+      const qs = sp.toString();
+      const target = qs ? `?${qs}` : root.location.pathname;
+      if (target !== root.location.search) {
+        root.history.replaceState(null, "", target);
+      }
+    } catch (e) {}
+  }
+
+  function computeSync(closesData, sectorMap, rsStocks) {
+    const t0 = performance.now();
+    const symbols = closesData.symbols || [];
+    const closes = closesData.closes || [];
+    const symMeta = (sectorMap && sectorMap.symbols) || {};
+    const minRatio = 1 + st.gain / 100;
+    const winDays = st.days;
+
+    const matches = [];
+    const indBuckets = Object.create(null);
+    let evaluatedSelected = 0;
+    let excludedSelected = 0;
+
+    for (let i = 0; i < symbols.length; i += 1) {
+      const sym = symbols[i];
+      const series = closes[i];
+      if (!Array.isArray(series) || !series.length) continue;
+
+      let lastIdx = series.length - 1;
+      while (lastIdx >= 0 && (series[lastIdx] === null || series[lastIdx] <= 0)) lastIdx -= 1;
+
+      const meta = symMeta[sym] || {};
+      const sector = (!meta.sector || meta.sector === "Other") ? "Unclassified" : meta.sector;
+      const ind = (!meta.industry || meta.industry === "Other") ? "Unclassified" : meta.industry;
+
+      if (lastIdx < winDays || series[lastIdx - winDays] === null || series[lastIdx - winDays] <= 0) {
+        if (st.industry === "ALL" || ind === st.industry) excludedSelected += 1;
+        continue;
+      }
+
+      const cur = series[lastIdx];
+      const base = series[lastIdx - winDays];
+      const retPct = (cur / base - 1) * 100;
+      const pass = (cur / base) >= minRatio - 1e-9;
+
+      if (!indBuckets[ind]) indBuckets[ind] = { name: ind, sector, pass: 0, total: 0 };
+      indBuckets[ind].total += 1;
+      if (pass) indBuckets[ind].pass += 1;
+
+      if (st.industry === "ALL" || ind === st.industry) {
+        evaluatedSelected += 1;
+        if (pass) {
+          const rsInfo = rsStocks[sym] || {};
+          let from52 = rsInfo.from_52w_pct;
+          if (from52 === undefined || from52 === null) {
+            let hi = cur;
+            for (let k = Math.max(0, lastIdx - 251); k <= lastIdx; k += 1) {
+              if (series[k] !== null && series[k] > hi) hi = series[k];
+            }
+            from52 = hi > 0 ? ((cur - hi) / hi) * 100 : null;
+          }
+          matches.push({
+            symbol: sym,
+            ret_pct: Math.round(retPct * 100) / 100,
+            sector,
+            industry: ind,
+            from_52w_pct: from52 !== null && from52 !== undefined ? Math.round(Number(from52) * 10) / 10 : null,
+            close: Math.round(cur) / 100,
+          });
+        }
+      }
+    }
+
+    matches.sort((a, b) => b.ret_pct - a.ret_pct || a.symbol.localeCompare(b.symbol));
+    const ranking = Object.keys(indBuckets)
+      .map((k) => {
+        const b = indBuckets[k];
+        return {
+          name: b.name,
+          sector: b.sector,
+          pass: b.pass,
+          total: b.total,
+          pct: b.total > 0 ? Math.round((b.pass / b.total) * 1000) / 10 : 0,
+        };
+      })
+      .filter((r) => r.total >= 3 && r.name !== "Unclassified")
+      .sort((a, b) => b.pct - a.pct || b.pass - a.pass || a.name.localeCompare(b.name));
+
+    return {
+      elapsedMs: Math.round(performance.now() - t0),
+      evaluatedSelected,
+      excludedSelected,
+      matches,
+      ranking,
+    };
+  }
+
+  function runScanComputation(closesData, sectorMap, rsStocks) {
+    const syms = closesData.symbols || [];
+    if (typeof Worker === "function" && syms.length > 500) {
+      return new Promise((resolve) => {
+        try {
+          if (!st.worker) st.worker = new Worker("breadth-worker.js?v=20261211i");
+          const reqId = ++st.reqId;
+          const timer = setTimeout(() => resolve(computeSync(closesData, sectorMap, rsStocks)), 2500);
+          st.worker.onmessage = (ev) => {
+            if (!ev.data || ev.data.id !== reqId) return;
+            clearTimeout(timer);
+            resolve(ev.data);
+          };
+          st.worker.onerror = () => {
+            clearTimeout(timer);
+            resolve(computeSync(closesData, sectorMap, rsStocks));
+          };
+          st.worker.postMessage({
+            id: reqId,
+            symbols: syms,
+            closes: closesData.closes || [],
+            symMeta: (sectorMap && sectorMap.symbols) || {},
+            rsStocks: rsStocks || {},
+            minGain: st.gain,
+            days: st.days,
+            industry: st.industry,
+          });
+        } catch (e) {
+          resolve(computeSync(closesData, sectorMap, rsStocks));
+        }
+      });
+    }
+    return Promise.resolve(computeSync(closesData, sectorMap, rsStocks));
+  }
+
+  async function renderExplorerView(host) {
+    if (!host) return;
+    const A = app();
+    host.innerHTML = `<div class="sec-block"><div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div></div>`;
+
+    let closesData = null;
+    let sectorMap = null;
+    let rsData = null;
+    try {
+      [closesData, sectorMap, rsData] = await Promise.all([
+        A.fetchSectorJson("closes"),
+        A.fetchSectorJson("sector_map"),
+        A.fetchSectorJson("rs").catch(() => ({ stocks: {} })),
+      ]);
+    } catch (err) {
+      host.innerHTML = `
+        <div class="inline-error-card">
+          <span>Couldn't load Breadth Explorer &mdash; ${esc(err.message || "Network error")}</span>
+          <button type="button" class="press btn-sm" id="tcBxRetry">Retry</button>
+        </div>`;
+      host.querySelector("#tcBxRetry")?.addEventListener("click", () => renderExplorerView(host));
+      return;
+    }
+
+    const industriesList = Object.keys((sectorMap && sectorMap.industries) || {}).sort((a, b) => a.localeCompare(b));
+    const validSet = new Set([...industriesList, "Unclassified"]);
+    readParamsFromUrl(validSet);
+    writeParamsToUrl();
+
+    const rsStocks = (rsData && rsData.stocks) || {};
+    const res = await runScanComputation(closesData, sectorMap, rsStocks);
+
+    const matches = (res.matches || []).slice().sort((a, b) => {
+      if (st.sortKey === "symbol" || st.sortKey === "sector" || st.sortKey === "industry") {
+        const cmp = String(a[st.sortKey] || "").localeCompare(String(b[st.sortKey] || ""));
+        return st.sortAsc ? cmp : -cmp;
+      }
+      const va = a[st.sortKey] === null || a[st.sortKey] === undefined ? (st.sortAsc ? 1e9 : -1e9) : Number(a[st.sortKey]);
+      const vb = b[st.sortKey] === null || b[st.sortKey] === undefined ? (st.sortAsc ? 1e9 : -1e9) : Number(b[st.sortKey]);
+      return st.sortAsc ? va - vb : vb - va;
+    });
+
+    const hitCount = matches.length;
+    const evalCount = res.evaluatedSelected || 0;
+    const pctShare = evalCount > 0 ? ((hitCount / evalCount) * 100).toFixed(1) : "0.0";
+    const scopeLabel = st.industry === "ALL" ? "tracked stocks" : `${st.industry} stocks`;
+    const sortArrow = (k) => (st.sortKey === k ? (st.sortAsc ? " &#9650;" : " &#9660;") : "");
+    const ariaSort = (k) => (st.sortKey === k ? (st.sortAsc ? "ascending" : "descending") : "none");
+
+    host.innerHTML = `
+      <div class="sec-block">
+        <div class="sec-head">
+          <div>
+            <h2>Breadth Explorer</h2>
+            <p class="hint">Scan ${esc((closesData.symbols || []).length)} tracked stocks across up to ${esc((closesData.dates || []).length)} trading days (as of ${esc(closesData.asof || "-")}).</p>
+          </div>
+          <div id="tcBxExportSlot"></div>
+        </div>
+
+        <div class="tc-controls-row">
+          <label class="tc-inline-select">
+            <span>Industry</span>
+            <select id="tcBxIndustry">
+              <option value="ALL" ${st.industry === "ALL" ? "selected" : ""}>All tracked stocks</option>
+              ${industriesList.map((ind) => `<option value="${esc(ind)}" ${st.industry === ind ? "selected" : ""}>${esc(ind)}</option>`).join("")}
+              <option value="Unclassified" ${st.industry === "Unclassified" ? "selected" : ""}>Unclassified</option>
+            </select>
+          </label>
+
+          <label class="tc-inline-select">
+            <span>Min gain</span>
+            <select id="tcBxGain">
+              ${GAIN_OPTIONS.map((g) => `<option value="${g}" ${st.gain === g ? "selected" : ""}>+${g}%</option>`).join("")}
+            </select>
+          </label>
+
+          <label class="tc-inline-select">
+            <span>Window</span>
+            <select id="tcBxDays">
+              ${DAY_OPTIONS.map((d) => `<option value="${d}" ${st.days === d ? "selected" : ""}>${d} trading days</option>`).join("")}
+            </select>
+          </label>
+        </div>
+
+        <div class="tc-bx-headline">
+          <strong>${hitCount} of ${evalCount} ${esc(scopeLabel)} (${pctShare}%)</strong> gained at least <strong>+${st.gain}%</strong> in <strong>${st.days} trading days</strong>.
+          ${res.excludedSelected > 0 ? `<span class="hint"> (${res.excludedSelected} excluded with &lt; ${st.days} trading days of history)</span>` : ""}
+        </div>
+
+        ${matches.length
+          ? `<div class="table-scroll" style="max-height:420px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="sortable" tabindex="0" data-bx-sort="symbol" aria-sort="${ariaSort("symbol")}">Symbol${sortArrow("symbol")}</th>
+                    <th class="num sortable" tabindex="0" data-bx-sort="ret_pct" aria-sort="${ariaSort("ret_pct")}">Return%${sortArrow("ret_pct")}</th>
+                    <th class="sortable" tabindex="0" data-bx-sort="sector" aria-sort="${ariaSort("sector")}">Sector${sortArrow("sector")}</th>
+                    <th class="sortable" tabindex="0" data-bx-sort="industry" aria-sort="${ariaSort("industry")}">Industry${sortArrow("industry")}</th>
+                    <th class="num sortable" tabindex="0" data-bx-sort="from_52w_pct" aria-sort="${ariaSort("from_52w_pct")}">52W High%${sortArrow("from_52w_pct")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${matches.slice(0, 400).map((m) => `
+                    <tr class="clickable-row" tabindex="0" data-sd-sym="${esc(m.symbol)}">
+                      <td><strong>${esc(m.symbol)}</strong></td>
+                      <td class="num pos">+${Number(m.ret_pct).toFixed(2)}%</td>
+                      <td>${esc(m.sector)}</td>
+                      <td>${esc(m.industry)}</td>
+                      <td class="num">${m.from_52w_pct !== null ? `${Number(m.from_52w_pct).toFixed(1)}%` : "-"}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>`
+          : `<div class="empty-box">No stocks gained at least +${st.gain}% over ${st.days} trading days in this selection.</div>`}
+      </div>
+
+      <div class="sec-block">
+        <div class="sec-head">
+          <div>
+            <h3>Share of Industry Ranking</h3>
+            <p class="hint">Industries (min 3 evaluated stocks) ranked by % passing +${st.gain}% in ${st.days} days. Click any row to filter above.</p>
+          </div>
+        </div>
+        ${(res.ranking || []).length
+          ? `<div class="table-scroll" style="max-height:360px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Industry</th>
+                    <th>Sector</th>
+                    <th class="num">Passing</th>
+                    <th class="num">Share%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${res.ranking.map((r) => `
+                    <tr class="clickable-row ${st.industry === r.name ? "selected-row" : ""}" tabindex="0" data-bx-pick="${esc(r.name)}">
+                      <td><strong>${esc(r.name)}</strong></td>
+                      <td>${esc(r.sector)}</td>
+                      <td class="num">${r.pass} of ${r.total}</td>
+                      <td class="num"><strong>${Number(r.pct).toFixed(1)}%</strong></td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>`
+          : `<div class="empty-box">No industries have at least 3 stocks with ${st.days} trading days of history.</div>`}
+      </div>
+    `;
+
+    const expSlot = host.querySelector("#tcBxExportSlot");
+    if (expSlot && root.TightCoilExports) {
+      expSlot.innerHTML = root.TightCoilExports.renderToolbarHtml("explorer");
+      root.TightCoilExports.bindToolbar(expSlot, () => {
+        const grpMap = new Map();
+        matches.forEach((m) => {
+          const k = m.industry || "Unclassified";
+          if (!grpMap.has(k)) grpMap.set(k, []);
+          grpMap.get(k).push(m.symbol);
+        });
+        const tvGroups = Array.from(grpMap.entries()).map(([industry, symbols]) => ({ industry, symbols }));
+        return {
+          symbols: matches.map((m) => m.symbol),
+          tvGroups,
+          baseName: `tightcoil-breadth-explorer-${st.gain}pct-${st.days}d`,
+          cols: ["symbol", "ret_pct", "sector", "industry", "from_52w_pct", "close"],
+          rows: matches,
+        };
+      });
+    }
+
+    host.querySelector("#tcBxIndustry")?.addEventListener("change", (e) => {
+      st.industry = e.target.value || "ALL";
+      writeParamsToUrl();
+      renderExplorerView(host);
+    });
+    host.querySelector("#tcBxGain")?.addEventListener("change", (e) => {
+      st.gain = Number(e.target.value) || 20;
+      writeParamsToUrl();
+      renderExplorerView(host);
+    });
+    host.querySelector("#tcBxDays")?.addEventListener("change", (e) => {
+      st.days = Number(e.target.value) || 60;
+      writeParamsToUrl();
+      renderExplorerView(host);
+    });
+    host.querySelectorAll("[data-bx-sort]").forEach((th) => {
+      const toggle = () => {
+        const k = th.getAttribute("data-bx-sort");
+        if (st.sortKey === k) st.sortAsc = !st.sortAsc;
+        else {
+          st.sortKey = k;
+          st.sortAsc = k === "symbol" || k === "sector" || k === "industry";
+        }
+        renderExplorerView(host);
+      };
+      th.addEventListener("click", toggle);
+      th.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+      });
+    });
+    host.querySelectorAll("[data-bx-pick]").forEach((tr) => {
+      const pick = () => {
+        const ind = tr.getAttribute("data-bx-pick");
+        st.industry = st.industry === ind ? "ALL" : ind;
+        writeParamsToUrl();
+        renderExplorerView(host);
+      };
+      tr.addEventListener("click", pick);
+      tr.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
+      });
+    });
+    host.querySelectorAll("[data-sd-sym]").forEach((tr) => {
+      const openSym = () => {
+        const sym = tr.getAttribute("data-sd-sym");
+        if (sym && A.selectSymbol) A.selectSymbol(sym);
+      };
+      tr.addEventListener("click", openSym);
+      tr.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSym(); }
+      });
+    });
+  }
+
+  root.TightCoilExplorer = {
+    renderExplorerView,
+    GAIN_OPTIONS,
+    DAY_OPTIONS,
+  };
+})(window);

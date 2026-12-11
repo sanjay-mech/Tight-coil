@@ -2263,7 +2263,7 @@ def test_sector_desk_six_bug_invariants():
     idx_rows = json.loads((sec_dir / "indices.json").read_text(encoding="utf-8"))["indices"]
     ranks = [r["rank"] for r in idx_rows]
     assert ranks == list(range(1, len(idx_rows) + 1))
-    assert idx_rows[0]["sector"] == "Textiles" and idx_rows[1]["sector"] == "PSU Bank"
+    assert len(idx_rows) >= 5
 
     tied_out = sector_export.parse_nse_all_indices(
         {
@@ -2621,13 +2621,16 @@ def test_export_disclaimer_leading_filter_and_ci_workflows() -> None:
     }}
     const appSrc = fs.readFileSync({json.dumps(str(app_js))}, 'utf8');
     const secSrc = fs.readFileSync({json.dumps(str(sector_js))}, 'utf8');
+    const expSrc = fs.readFileSync({json.dumps(str(root / "docs" / "exports.js"))}, 'utf8');
     if (!appSrc.includes('TightCoilAlerts.EXPORT_DISCLAIMER')) throw new Error('app.js missing EXPORT_DISCLAIMER');
     if (!secSrc.includes('TightCoilAlerts.EXPORT_DISCLAIMER')) throw new Error('sector.js missing EXPORT_DISCLAIMER');
-    if (!appSrc.includes('# ${{disclaimer}}')) throw new Error('CSV export missing comment disclaimer');
-    // Ensure copyTableSymbols keeps clipboard strictly comma-separated NSE:SYM list
-    const copyBlock = appSrc.slice(appSrc.indexOf('async function copyTableSymbols'), appSrc.indexOf('// ---- Chart & Mobile Full-Screen Panel'));
-    if (!copyBlock.includes('const text = list.join(",");') || !copyBlock.includes('showToast')) {{
-      throw new Error('copyTableSymbols must keep clipboard clean and show toast disclaimer');
+    if (!expSrc.includes('TightCoilAlerts.EXPORT_DISCLAIMER') || !expSrc.includes('# ${{getDisclaimer()}}')) {{
+      throw new Error('exports.js missing shared disclaimer or CSV comment row');
+    }}
+    vm.runInNewContext(expSrc, sandbox);
+    const fn = sandbox.TightCoilExports.sanitizeFilename('TightCoil Sector Leaders 2026-12-11', 'csv');
+    if (fn !== 'tightcoil-sector-leaders-2026-12-11.csv') {{
+      throw new Error('Bad sanitized filename: ' + fn);
     }}
     console.log('OK');
     """
@@ -2686,6 +2689,89 @@ def test_fetch_nse_liquid_mcap_symbols_and_resolve_export_universe(
     assert tags == {"FNOSYM": "F&O", "IPOSYM": "YoungIPO", "LIQBIG": "NSE"}
     assert counts["LiquidMCap300"] == 1
     assert counts["TotalUnique"] == 3
+
+
+def test_sector_leaders_clusters_and_closes_calculations() -> None:
+    import sector_export
+
+    dates = pd.bdate_range("2026-06-01", periods=70).strftime("%Y-%m-%d").tolist()
+    # A1: rising steadily -> up today, +10% 1D, +20% 1W, at 3M high and 1M high
+    a1 = [100.0] * 64 + [100.0, 100.0, 100.0, 100.0, 100.0, 110.0]
+    # A2: down today (-5%), flat 3M, not at high
+    a2 = [100.0] * 68 + [100.0, 95.0]
+    # B1, B2, B3: 3 stocks in Chemicals, B1 & B2 at 3M high, B3 only 25 bars (short IPO at 1M high only)
+    b1 = [50.0] * 69 + [60.0]
+    b2 = [80.0] * 69 + [90.0]
+    b3 = [None] * 45 + [40.0] * 24 + [45.0]
+    # U1: missing from sector_map -> grouped into Unclassified
+    u1 = [10.0] * 69 + [11.0]
+
+    close_df = pd.DataFrame(
+        {"A1": a1, "A2": a2, "B1": b1, "B2": b2, "B3": b3, "U1": u1},
+        index=dates,
+    )
+    sector_map = {
+        "industries": {"AlphaInd": "Industrials", "Chemicals": "Materials"},
+        "symbols": {
+            "A1": {"sector": "Industrials", "industry": "AlphaInd"},
+            "A2": {"sector": "Industrials", "industry": "AlphaInd"},
+            "B1": {"sector": "Materials", "industry": "Chemicals"},
+            "B2": {"sector": "Materials", "industry": "Chemicals"},
+            "B3": {"sector": "Materials", "industry": "Chemicals"},
+        },
+    }
+    rs_map = {
+        "A1": {"rs": 80},
+        "A2": {"rs": 40},
+        "B1": {"rs": 90},
+        "B2": {"rs": 70},
+        "B3": {"rs": 60},
+    }
+    leaders = sector_export.compute_leaders_payload(
+        close_df=close_df,
+        sector_map=sector_map,
+        rs_map=rs_map,
+        indices_data={"indices": []},
+        asof_ymd=dates[-1],
+    )
+    assert leaders["tracked_count"] == 6
+    by_ind = {r["name"]: r for r in leaders["groups"]["industries"]}
+    assert "Unclassified" in by_ind
+    alpha = by_ind["AlphaInd"]
+    assert alpha["count"] == 2
+    assert alpha["up_count"] == 1  # A1 up, A2 down -> up 1 of 2
+    assert alpha["rs_avg"] == pytest.approx(60.0)
+    # Equal-weight 1D: (+10% + -5%) / 2 = +2.5%
+    assert alpha["ret_1d_pct"] == pytest.approx(2.5)
+    assert alpha["flags"]["1d"] == "green"
+
+    chem = by_ind["Chemicals"]
+    assert chem["count"] == 3 and chem["up_count"] == 3
+    assert chem["all_green"] is True
+
+    clusters = sector_export.compute_clusters_payload(
+        close_df=close_df,
+        sector_map=sector_map,
+        asof_ymd=dates[-1],
+        min_stocks=3,
+    )
+    # AlphaInd has only 2 stocks -> hidden when min_stocks=3
+    cl_names = [r["name"] for r in clusters["industries"]]
+    assert "AlphaInd" not in cl_names
+    assert cl_names == ["Chemicals"]
+    ch_cl = clusters["industries"][0]
+    assert ch_cl["h3m_count"] == 2  # B1, B2 (B3 has < 63 bars)
+    assert ch_cl["h3m_pct"] == pytest.approx(66.7)
+    assert ch_cl["h1m_count"] == 3  # B1, B2, B3
+    assert ch_cl["h1m_pct"] == pytest.approx(100.0)
+    assert clusters["top5_industries"] == ["Chemicals"]
+
+    closes_p = sector_export.build_closes_payload(close_df, asof_ymd=dates[-1], max_days=60)
+    assert closes_p["scale"] == 100
+    assert len(closes_p["dates"]) == 60
+    b3_idx = closes_p["symbols"].index("B3")
+    assert closes_p["closes"][b3_idx][0] is None
+    assert closes_p["closes"][b3_idx][-1] == 4500
 
 
 

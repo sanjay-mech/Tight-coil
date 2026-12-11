@@ -101,6 +101,18 @@
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
             <span>Sectors</span>
           </button>
+          <button type="button" class="nav-item" data-nav="leaders">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+            <span>Sector Leaders</span>
+          </button>
+          <button type="button" class="nav-item" data-nav="clusters">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+            <span>High Clusters</span>
+          </button>
+          <button type="button" class="nav-item" data-nav="explorer">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>Breadth Explorer</span>
+          </button>
           <button type="button" class="nav-item" data-nav="rotation">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><path d="m15 9 3-3m0 0h-3m3 0v3"/></svg>
             <span>Rotation</span>
@@ -367,8 +379,10 @@
                     <span class="label-mono">setups</span>
                   </div>
                   <div class="card-actions">
-                    <button type="button" class="press btn-sm" data-export="breakouts">CSV</button>
                     <button type="button" class="press btn-sm" data-copy="breakouts">Copy symbols</button>
+                    <button type="button" class="press btn-sm" data-copy-tv="breakouts">Copy for TradingView</button>
+                    <button type="button" class="press btn-sm" data-dl-tv="breakouts">Download .txt for TradingView</button>
+                    <button type="button" class="press btn-sm" data-export="breakouts">Download CSV</button>
                   </div>
                 </div>
               </header>
@@ -401,8 +415,10 @@
                     <span class="label-mono">coiling</span>
                   </div>
                   <div class="card-actions">
-                    <button type="button" class="press btn-sm" data-export="watchlist">CSV</button>
                     <button type="button" class="press btn-sm" data-copy="watchlist">Copy symbols</button>
+                    <button type="button" class="press btn-sm" data-copy-tv="watchlist">Copy for TradingView</button>
+                    <button type="button" class="press btn-sm" data-dl-tv="watchlist">Download .txt for TradingView</button>
+                    <button type="button" class="press btn-sm" data-export="watchlist">Download CSV</button>
                   </div>
                 </div>
               </header>
@@ -441,8 +457,10 @@
                     <span class="label-mono">listed</span>
                   </div>
                   <div class="card-actions">
-                    <button type="button" class="press btn-sm" data-export="near_misses">CSV</button>
                     <button type="button" class="press btn-sm" data-copy="near_misses">Copy symbols</button>
+                    <button type="button" class="press btn-sm" data-copy-tv="near_misses">Copy for TradingView</button>
+                    <button type="button" class="press btn-sm" data-dl-tv="near_misses">Download .txt for TradingView</button>
+                    <button type="button" class="press btn-sm" data-export="near_misses">Download CSV</button>
                   </div>
                 </div>
               </header>
@@ -473,8 +491,10 @@
                     <span class="label-mono">logged</span>
                   </div>
                   <div class="card-actions">
-                    <button type="button" class="press btn-sm" data-export="signals">CSV</button>
                     <button type="button" class="press btn-sm" data-copy="signals">Copy symbols</button>
+                    <button type="button" class="press btn-sm" data-copy-tv="signals">Copy for TradingView</button>
+                    <button type="button" class="press btn-sm" data-dl-tv="signals">Download .txt for TradingView</button>
+                    <button type="button" class="press btn-sm" data-export="signals">Download CSV</button>
                   </div>
                 </div>
               </header>
@@ -526,8 +546,10 @@
                     <button type="button" class="seg-btn" data-ftf="15m">15M</button>
                   </div>
                   <div class="card-actions">
-                    <button type="button" class="press btn-sm" data-export="forward">CSV</button>
                     <button type="button" class="press btn-sm" data-copy="forward">Copy symbols</button>
+                    <button type="button" class="press btn-sm" data-copy-tv="forward">Copy for TradingView</button>
+                    <button type="button" class="press btn-sm" data-dl-tv="forward">Download .txt for TradingView</button>
+                    <button type="button" class="press btn-sm" data-export="forward">Download CSV</button>
                   </div>
                 </div>
               </div>
@@ -558,6 +580,9 @@
 
           <!-- SECTOR VIEWS (Lazy-loaded by docs/sector.js & docs/sector-rrg.js) -->
           <div id="sectorsView" class="sections-stack hidden"></div>
+          <div id="leadersView" class="sections-stack hidden"></div>
+          <div id="clustersView" class="sections-stack hidden"></div>
+          <div id="explorerView" class="sections-stack hidden"></div>
           <div id="rotationView" class="sections-stack hidden"></div>
           <div id="swingView" class="sections-stack hidden"></div>
           <div id="journalView" class="sections-stack hidden"></div>
@@ -697,6 +722,9 @@
       <button type="button" class="press btn-sm" id="mobileMoreCloseBtn" aria-label="Close menu">Close &times;</button>
     </div>
     <div class="sd-more-grid">
+      <button type="button" class="press sd-more-item" data-more-nav="leaders">Sector Leaders</button>
+      <button type="button" class="press sd-more-item" data-more-nav="clusters">High Clusters</button>
+      <button type="button" class="press sd-more-item" data-more-nav="explorer">Breadth Explorer</button>
       <button type="button" class="press sd-more-item" data-more-nav="nearmisses">Near Misses</button>
       <button type="button" class="press sd-more-item" data-more-nav="signals">Signals Log</button>
       <button type="button" class="press sd-more-item" data-more-nav="outcomes">Track Record</button>

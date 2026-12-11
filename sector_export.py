@@ -48,10 +48,11 @@ NSE_BHAV_URL_TMPL = "https://archives.nseindia.com/products/content/sec_bhavdata
 NSE_52W_URL_TMPL = "https://archives.nseindia.com/content/CM_52_wk_High_low_{ddmmyyyy}.csv"
 
 
-def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
+def _atomic_write_json(path: Path, payload: Dict[str, Any], compact: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    txt = json.dumps(payload, separators=(",", ":")) if compact else json.dumps(payload, indent=2)
+    tmp.write_text(txt, encoding="utf-8")
     tmp.replace(path)
 
 
@@ -316,7 +317,7 @@ def refresh_sector_data(
     if cache_dir is not None:
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
 
-    limiter = RateLimiter(min_interval=0.45, max_per_second=2, max_per_minute=40)
+    limiter = RateLimiter(min_interval_sec=0.45, max_per_second=2, max_per_minute=40)
     sess = _create_nse_session(limiter, timeout=timeout)
     summary: Dict[str, Any] = {"asof": asof_ymd, "updated": [], "kept_seeded": []}
 
@@ -369,7 +370,6 @@ def refresh_sector_data(
             nifty_off = extract_nifty_pct_from_high(idx_json)
             if nifty_off is not None and read_existing:
                 read_existing["nifty_pct_from_high"] = nifty_off
-                read_existing["asof"] = asof_ymd
                 _atomic_write_json(read_path, read_existing)
                 summary["updated"].append("read.json")
         else:
@@ -398,7 +398,52 @@ def refresh_sector_data(
         log.warning("NSE announcements fetch failed (%s); keeping seeded news.json", exc)
         summary["kept_seeded"].append("news.json")
 
-    # 4. TODO(sector_export): Proprietary multi-month Sector Desk engines kept seeded unless reproduced locally:
+    # 4. Compute leaders.json, clusters.json, and closes.json from 250-day daily close history
+    try:
+        sector_map = _read_existing_json(sector_dir / "sector_map.json")
+        rs_data = _read_existing_json(sector_dir / "rs.json")
+        idx_latest = _read_existing_json(idx_path)
+        tracked_syms = _load_tracked_sector_symbols(sector_dir, sector_dir.parent.parent.parent, sector_map)
+        close_df = fetch_sector_daily_closes(
+            tracked_syms,
+            cache_dir=(Path(cache_dir) if cache_dir is not None else Path("cache/sector")),
+        )
+        if not close_df.empty:
+            data_asof = str(close_df.index[-1])[:10]
+            leaders_payload = compute_leaders_payload(
+                close_df=close_df,
+                sector_map=sector_map,
+                rs_map=rs_data.get("stocks") or {},
+                indices_data=idx_latest,
+                asof_ymd=data_asof,
+            )
+            clusters_payload = compute_clusters_payload(
+                close_df=close_df,
+                sector_map=sector_map,
+                asof_ymd=data_asof,
+                min_stocks=3,
+            )
+            closes_payload = build_closes_payload(
+                close_df=close_df,
+                asof_ymd=data_asof,
+                max_days=250,
+            )
+            _atomic_write_json(sector_dir / "leaders.json", leaders_payload, compact=True)
+            _atomic_write_json(sector_dir / "clusters.json", clusters_payload, compact=True)
+            _atomic_write_json(sector_dir / "closes.json", closes_payload, compact=True)
+            summary["updated"].extend(["leaders.json", "clusters.json", "closes.json"])
+        else:
+            log.warning("Sector close matrix empty; keeping existing leaders/clusters/closes if present")
+            for fn in ("leaders.json", "clusters.json", "closes.json"):
+                if (sector_dir / fn).exists():
+                    summary["kept_seeded"].append(fn)
+    except Exception as exc:
+        log.warning("Failed building leaders/clusters/closes (%s); keeping existing files", exc)
+        for fn in ("leaders.json", "clusters.json", "closes.json"):
+            if (sector_dir / fn).exists():
+                summary["kept_seeded"].append(fn)
+
+    # 5. TODO(sector_export): Proprietary multi-month Sector Desk engines kept seeded unless reproduced locally:
     # - rrg.json: JdK RS-Ratio / RS-Momentum trails vs Nifty MidSmallcap 400
     # - setups-daily.json & setups-weekly.json: Sector Desk swing pattern detector across 1,700+ symbols
     # - read.json / sessions.json / highs-lows.json / sectors.json: Market breadth >50DMA & composite ranking
@@ -407,6 +452,409 @@ def refresh_sector_data(
             summary["kept_seeded"].append(seeded_name)
 
     return summary
+
+
+def _read_sym_txt(path: Path) -> List[str]:
+    if not path.exists():
+        return []
+    return [
+        ln.strip().upper()
+        for ln in path.read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+
+
+def _load_tracked_sector_symbols(
+    sector_dir: Path,
+    base_dir: Path,
+    sector_map: Dict[str, Any],
+) -> List[str]:
+    """Build deduplicated list of tracked NSE symbols for Sector Leaders, High Clusters, and Breadth Explorer."""
+    syms = set()
+    for fname in ("liquid_mcap_300_symbols.txt", "fno_symbols.txt", "young_ipo_symbols.txt"):
+        syms.update(_read_sym_txt(base_dir / fname))
+    for sym, meta in (sector_map.get("symbols") or {}).items():
+        ind = str((meta or {}).get("industry") or "").strip()
+        if ind and ind.lower() != "other":
+            syms.add(str(sym).strip().upper())
+    if not syms:
+        syms.update((sector_map.get("symbols") or {}).keys())
+    return sorted(s for s in syms if s)
+
+
+def fetch_sector_daily_closes(
+    symbols: List[str],
+    cache_dir: Path,
+    chunk_size: int = 100,
+) -> "pd.DataFrame":
+    """
+    Fetch/update a 270-session daily close matrix (DatetimeIndex/YYYY-MM-DD index x NSE symbols)
+    using a single compact parquet cache (``sector_1d_closes.parquet``) and chunked yfinance downloads.
+    """
+    import pandas as pd
+    import yfinance as yf
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    parquet_path = cache_dir / "sector_1d_closes.parquet"
+    existing = pd.DataFrame()
+    if parquet_path.exists():
+        try:
+            existing = pd.read_parquet(parquet_path)
+            existing.index = pd.to_datetime(existing.index).strftime("%Y-%m-%d")
+        except Exception as exc:
+            log.warning("Could not read sector close cache (%s); rebuilding", exc)
+            existing = pd.DataFrame()
+
+    today_ymd = now_ist().date().strftime("%Y-%m-%d")
+    missing_syms = [s for s in symbols if s not in existing.columns]
+    need_full = existing.empty or len(existing) < 245
+
+    if not need_full and not missing_syms and len(existing.index) > 0 and str(existing.index[-1]) >= today_ymd:
+        return existing[[s for s in symbols if s in existing.columns]].tail(270)
+
+    def _download_chunks(sym_list: List[str], period: str) -> pd.DataFrame:
+        parts: List[pd.DataFrame] = []
+        for i in range(0, len(sym_list), chunk_size):
+            batch = sym_list[i : i + chunk_size]
+            tickers = [s if (s.startswith("^") or "." in s) else f"{s}.NS" for s in batch]
+            try:
+                raw = yf.download(
+                    tickers=tickers,
+                    period=period,
+                    interval="1d",
+                    group_by="ticker",
+                    auto_adjust=False,
+                    threads=True,
+                    progress=False,
+                )
+            except Exception as exc:
+                log.warning("yfinance sector chunk failed (%s)", exc)
+                continue
+            if raw is None or raw.empty:
+                continue
+            closes_dict: Dict[str, pd.Series] = {}
+            if isinstance(raw.columns, pd.MultiIndex):
+                lvl0 = set(raw.columns.get_level_values(0))
+                lvl1 = set(raw.columns.get_level_values(1))
+                for s, tk in zip(batch, tickers):
+                    ser = None
+                    if tk in lvl0 and "Close" in raw[tk]:
+                        ser = raw[tk]["Close"]
+                    elif "Close" in lvl0 and tk in lvl1:
+                        ser = raw["Close"][tk]
+                    if ser is not None and not ser.dropna().empty:
+                        closes_dict[s] = ser.dropna()
+            elif "Close" in raw.columns and len(batch) == 1:
+                ser = raw["Close"].dropna()
+                if not ser.empty:
+                    closes_dict[batch[0]] = ser
+            if closes_dict:
+                chunk_df = pd.DataFrame(closes_dict)
+                chunk_df.index = pd.to_datetime(chunk_df.index).strftime("%Y-%m-%d")
+                chunk_df = chunk_df[~chunk_df.index.duplicated(keep="last")]
+                parts.append(chunk_df)
+        if not parts:
+            return pd.DataFrame()
+        merged = pd.concat(parts, axis=1)
+        merged = merged.loc[:, ~merged.columns.duplicated(keep="last")].sort_index()
+        return merged
+
+    if need_full:
+        fresh = _download_chunks(symbols, period="1y")
+        combined = fresh if existing.empty else existing.combine_first(fresh)
+    else:
+        recent = _download_chunks(symbols, period="10d")
+        combined = existing.copy() if recent.empty else recent.combine_first(existing)
+        if missing_syms:
+            extra = _download_chunks(missing_syms, period="1y")
+            if not extra.empty:
+                combined = extra.combine_first(combined)
+
+    if combined.empty:
+        return combined
+
+    combined = combined.sort_index().tail(270)
+    try:
+        combined.to_parquet(parquet_path)
+    except Exception as exc:
+        log.warning("Could not write sector close cache (%s)", exc)
+
+    keep_cols = [s for s in symbols if s in combined.columns]
+    return combined[keep_cols]
+
+
+def _ret_pct(vals: List[float], offset: int) -> Optional[float]:
+    if len(vals) <= offset:
+        return None
+    prev = vals[-(offset + 1)]
+    cur = vals[-1]
+    if prev is None or prev <= 0 or cur is None or cur <= 0:
+        return None
+    return (cur / prev - 1.0) * 100.0
+
+
+def _sign_flag(val: Optional[float]) -> str:
+    if val is None or abs(val) < 1e-9:
+        return "flat"
+    return "green" if val > 0 else "red"
+
+
+def compute_leaders_payload(
+    close_df: "pd.DataFrame",
+    sector_map: Dict[str, Any],
+    rs_map: Dict[str, Any],
+    indices_data: Dict[str, Any],
+    asof_ymd: str,
+) -> Dict[str, Any]:
+    """
+    Build ``leaders.json`` with equal-weighted 1D/1W/1M/3M returns, up N of M, average RS,
+    and period flags for industries, sub-industries (when present), and NSE sector indices.
+    """
+    sym_meta = sector_map.get("symbols") or {}
+    ind_buckets: Dict[str, List[Dict[str, Any]]] = {}
+    sub_buckets: Dict[str, List[Dict[str, Any]]] = {}
+    ind_parents: Dict[str, str] = dict(sector_map.get("industries") or {})
+
+    tracked = 0
+    for sym in close_df.columns:
+        ser = close_df[sym].dropna()
+        vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
+        if len(vals) < 2:
+            continue
+        tracked += 1
+        meta = sym_meta.get(sym) or {}
+        raw_ind = str(meta.get("industry") or "").strip()
+        ind = "Unclassified" if (not raw_ind or raw_ind.lower() == "other") else raw_ind
+        raw_sec = str(meta.get("sector") or "").strip()
+        parent_sec = "Unclassified" if (not raw_sec or raw_sec.lower() == "other") else raw_sec
+        if ind not in ind_parents:
+            ind_parents[ind] = parent_sec
+
+        rs_entry = rs_map.get(sym) or {}
+        rs_val = rs_entry.get("rs")
+        try:
+            rs_num = float(rs_val) if rs_val is not None else None
+        except (TypeError, ValueError):
+            rs_num = None
+
+        r1d = _ret_pct(vals, 1)
+        r1w = _ret_pct(vals, 5)
+        r1m = _ret_pct(vals, 21)
+        r3m = _ret_pct(vals, 63)
+        rec = {
+            "sym": sym,
+            "rs": rs_num,
+            "up": bool(r1d is not None and r1d > 0),
+            "r1d": r1d,
+            "r1w": r1w,
+            "r1m": r1m,
+            "r3m": r3m,
+        }
+        ind_buckets.setdefault(ind, []).append(rec)
+
+        sub_ind = str(meta.get("sub_industry") or "").strip()
+        if sub_ind and sub_ind.lower() != "other":
+            sub_buckets.setdefault(sub_ind, []).append(rec)
+
+    def _agg_rows(buckets: Dict[str, List[Dict[str, Any]]], include_parent: bool) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for name, items in buckets.items():
+            total = len(items)
+            up_cnt = sum(1 for x in items if x["up"])
+            rs_vals = [x["rs"] for x in items if x["rs"] is not None]
+            r1d_vals = [x["r1d"] for x in items if x["r1d"] is not None]
+            r1w_vals = [x["r1w"] for x in items if x["r1w"] is not None]
+            r1m_vals = [x["r1m"] for x in items if x["r1m"] is not None]
+            r3m_vals = [x["r3m"] for x in items if x["r3m"] is not None]
+
+            ret_1d = round(sum(r1d_vals) / len(r1d_vals), 2) if r1d_vals else None
+            ret_1w = round(sum(r1w_vals) / len(r1w_vals), 2) if r1w_vals else None
+            ret_1m = round(sum(r1m_vals) / len(r1m_vals), 2) if r1m_vals else None
+            ret_3m = round(sum(r3m_vals) / len(r3m_vals), 2) if r3m_vals else None
+            flags = {
+                "1d": _sign_flag(ret_1d),
+                "1w": _sign_flag(ret_1w),
+                "1m": _sign_flag(ret_1m),
+                "3m": _sign_flag(ret_3m),
+            }
+            row: Dict[str, Any] = {
+                "name": name,
+                "count": total,
+                "up_count": up_cnt,
+                "rs_avg": round(sum(rs_vals) / len(rs_vals), 1) if rs_vals else None,
+                "ret_1d_pct": ret_1d,
+                "ret_1w_pct": ret_1w,
+                "ret_1m_pct": ret_1m,
+                "ret_3m_pct": ret_3m,
+                "flags": flags,
+                "all_green": all(flags[p] == "green" for p in ("1d", "1w", "1m", "3m")),
+                "all_red": all(flags[p] == "red" for p in ("1d", "1w", "1m", "3m")),
+                "stocks": sorted(x["sym"] for x in items),
+            }
+            if include_parent:
+                row["parent_sector"] = ind_parents.get(name, "Unclassified")
+            out.append(row)
+        out.sort(key=lambda r: (-(r["ret_1d_pct"] if r["ret_1d_pct"] is not None else -1e9), r["name"].lower()))
+        return out
+
+    industries_list = _agg_rows(ind_buckets, include_parent=True)
+    sub_industries_list = _agg_rows(sub_buckets, include_parent=False)
+
+    # Sector indices from indices.json (honest flags; 3M left None if not available)
+    by_ind_lookup = {r["name"].lower(): r for r in industries_list}
+    indices_list: List[Dict[str, Any]] = []
+    for idx_row in indices_data.get("indices") or []:
+        name = str(idx_row.get("sector") or "").strip()
+        if not name:
+            continue
+        matched = by_ind_lookup.get(name.lower())
+        r1d = idx_row.get("ret_1d_pct")
+        r1w = idx_row.get("ret_1w_pct")
+        r1m = idx_row.get("ret_1m_pct")
+        r3m = matched["ret_3m_pct"] if matched else None
+        up_down = str(idx_row.get("up_down") or "")
+        up_cnt = 0
+        total = matched["count"] if matched else 0
+        if "/" in up_down:
+            parts = up_down.split("/", 1)
+            try:
+                adv = int(parts[0])
+                dec = int(parts[1])
+                up_cnt = adv
+                if total == 0:
+                    total = adv + dec
+            except ValueError:
+                pass
+        elif matched:
+            up_cnt = matched["up_count"]
+        flags = {
+            "1d": _sign_flag(r1d),
+            "1w": _sign_flag(r1w),
+            "1m": _sign_flag(r1m),
+            "3m": _sign_flag(r3m),
+        }
+        indices_list.append({
+            "name": name,
+            "parent_sector": str(idx_row.get("parent_sector") or (matched["parent_sector"] if matched else "")),
+            "count": total,
+            "up_count": up_cnt,
+            "rs_avg": idx_row.get("score") if idx_row.get("score") is not None else (matched["rs_avg"] if matched else None),
+            "ret_1d_pct": r1d,
+            "ret_1w_pct": r1w,
+            "ret_1m_pct": r1m,
+            "ret_3m_pct": r3m,
+            "flags": flags,
+            "all_green": all(flags[p] == "green" for p in ("1d", "1w", "1m", "3m")),
+            "all_red": all(flags[p] == "red" for p in ("1d", "1w", "1m", "3m")),
+            "stocks": matched["stocks"] if matched else [],
+        })
+    indices_list.sort(key=lambda r: (-(r["ret_1d_pct"] if r["ret_1d_pct"] is not None else -1e9), r["name"].lower()))
+
+    return {
+        "asof": asof_ymd,
+        "tracked_count": tracked,
+        "groups": {
+            "industries": industries_list,
+            "sub_industries": sub_industries_list,
+            "indices": indices_list,
+        },
+    }
+
+
+def compute_clusters_payload(
+    close_df: "pd.DataFrame",
+    sector_map: Dict[str, Any],
+    asof_ymd: str,
+    min_stocks: int = 3,
+) -> Dict[str, Any]:
+    """
+    Build ``clusters.json``: for each industry with >= ``min_stocks``, count & share of stocks
+    closing at a 3-month (63-bar) high today and 1-month (21-bar) high today.
+    """
+    sym_meta = sector_map.get("symbols") or {}
+    ind_parents: Dict[str, str] = dict(sector_map.get("industries") or {})
+    buckets: Dict[str, Dict[str, Any]] = {}
+
+    for sym in close_df.columns:
+        ser = close_df[sym].dropna()
+        vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
+        if len(vals) < 2:
+            continue
+        meta = sym_meta.get(sym) or {}
+        raw_ind = str(meta.get("industry") or "").strip()
+        ind = "Unclassified" if (not raw_ind or raw_ind.lower() == "other") else raw_ind
+        raw_sec = str(meta.get("sector") or "").strip()
+        parent_sec = "Unclassified" if (not raw_sec or raw_sec.lower() == "other") else raw_sec
+        if ind not in ind_parents:
+            ind_parents[ind] = parent_sec
+
+        b = buckets.setdefault(ind, {"total": 0, "h3m": [], "h1m": []})
+        b["total"] += 1
+        cur = vals[-1]
+        if len(vals) >= 63 and cur >= max(vals[-63:]) - 1e-9:
+            b["h3m"].append(sym)
+        if len(vals) >= 21 and cur >= max(vals[-21:]) - 1e-9:
+            b["h1m"].append(sym)
+
+    rows: List[Dict[str, Any]] = []
+    for ind, b in buckets.items():
+        tot = b["total"]
+        if tot < min_stocks:
+            continue
+        h3m_syms = sorted(b["h3m"])
+        h1m_syms = sorted(b["h1m"])
+        rows.append({
+            "name": ind,
+            "parent_sector": ind_parents.get(ind, "Unclassified"),
+            "total": tot,
+            "h3m_count": len(h3m_syms),
+            "h3m_pct": round(len(h3m_syms) / tot * 100.0, 1),
+            "h3m_symbols": h3m_syms,
+            "h1m_count": len(h1m_syms),
+            "h1m_pct": round(len(h1m_syms) / tot * 100.0, 1),
+            "h1m_symbols": h1m_syms,
+        })
+
+    rows.sort(key=lambda r: (-r["h3m_pct"], -r["h3m_count"], -r["h1m_pct"], r["name"].lower()))
+    top5 = [r["name"] for r in rows if r["name"] != "Unclassified" and r["h3m_count"] > 0][:5]
+    return {
+        "asof": asof_ymd,
+        "min_stocks": min_stocks,
+        "industries": rows,
+        "top5_industries": top5,
+    }
+
+
+def build_closes_payload(
+    close_df: "pd.DataFrame",
+    asof_ymd: str,
+    max_days: int = 250,
+) -> Dict[str, Any]:
+    """
+    Encode up to ``max_days`` daily closes as a column-oriented integer array (price * 100)
+    with ``dates`` and ``symbols`` indices for compact browser-side Breadth Explorer queries.
+    """
+    view = close_df.sort_index().tail(max_days)
+    dates = [str(d)[:10] for d in view.index.tolist()]
+    symbols = sorted(str(c) for c in view.columns)
+    closes_matrix: List[List[Optional[int]]] = []
+    for sym in symbols:
+        col_vals = view[sym].tolist()
+        encoded: List[Optional[int]] = []
+        for v in col_vals:
+            try:
+                fv = float(v)
+                encoded.append(int(round(fv * 100)) if fv > 0 and fv == fv else None)
+            except (TypeError, ValueError):
+                encoded.append(None)
+        closes_matrix.append(encoded)
+    return {
+        "asof": asof_ymd,
+        "scale": 100,
+        "dates": dates,
+        "symbols": symbols,
+        "closes": closes_matrix,
+    }
 
 
 if __name__ == "__main__":
