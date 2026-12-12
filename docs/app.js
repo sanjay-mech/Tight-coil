@@ -2571,7 +2571,7 @@
       const sym = String(state.selectedSymbol || "").toUpperCase();
       const boxes = [
         ["Close", fmtNum(ev.close)],
-        ["SD RS Rating", ev._sd_rs != null ? String(ev._sd_rs) : "-"],
+        ["SD RS Rating", ev._sd_rs != null ? String(ev._sd_rs) : "—"],
         ["52W High%", ev.pct_from_52w_high != null ? `${fmtNum(ev.pct_from_52w_high, 1)}%` : "-"],
         ["Sector", ev.sector || "-"],
       ];

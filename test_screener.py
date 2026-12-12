@@ -2919,4 +2919,28 @@ def test_live_sector_rs_read_setups_and_premarket_digest(tmp_path: Path) -> None
     assert "STK0 (1.2%)" in digest
 
 
+def test_a2_rs_recomputation_percentiles_and_60_bar_cutoff() -> None:
+    import sector_export
+
+    dates = pd.bdate_range("2026-01-01", periods=80).strftime("%Y-%m-%d").tolist()
+    cols = {
+        "TOP": np.linspace(100.0, 200.0, 80),
+        "MID": np.linspace(100.0, 120.0, 80),
+        "LOW": np.linspace(120.0, 80.0, 80),
+        "SHORT": [np.nan] * 30 + list(np.linspace(100.0, 180.0, 50)),  # 50 bars < 60
+    }
+    close_df = pd.DataFrame(cols, index=dates)
+    smap = {"symbols": {k: {"sector": "Industrials", "industry": "IndA"} for k in cols}}
+    existing = {"stocks": {"SHORT": {"rs": 88}, "STALE": {"rs": 77}}}
+
+    out = sector_export.compute_live_rs_payload(close_df, smap, existing, dates[-1])
+    assert out["asof"] == dates[-1]
+    assert out["stocks"]["TOP"]["rs"] == 99
+    assert out["stocks"]["MID"]["rs"] == 50
+    assert out["stocks"]["LOW"]["rs"] == 1
+    assert out["stocks"]["SHORT"]["rs"] is None
+    assert out["stocks"]["STALE"]["rs"] is None
+
+
+
 

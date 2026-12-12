@@ -1708,6 +1708,8 @@
     const rsRating = rsRow && rsRow.rs != null
       ? `SD RS ${rsRow.rs}`
       : (ev && ev.rs_nifty_pct != null ? `Nifty ${ev.rs_nifty_pct > 0 ? "+" : ""}${fmtNum(ev.rs_nifty_pct)}%` : "—");
+    const rsAsof = rsData && rsData.asof ? String(rsData.asof) : "—";
+    const rsTooltip = `RS as of ${rsAsof}`;
     const dist52wRaw = (rsRow && rsRow.from_52w_pct != null)
       ? Number(rsRow.from_52w_pct)
       : (ev && ev.pct_from_52w_high != null ? Number(ev.pct_from_52w_high) : null);
@@ -1740,9 +1742,9 @@
           <span>Rank &amp; Score</span>
           <strong>${esc(rankStr)} &middot; ${esc(scoreStr)}</strong>
         </div>
-        <div class="sd-insp-item">
-          <span>RS Rating</span>
-          <strong>${esc(rsRating)}</strong>
+        <div class="sd-insp-item" title="${esc(rsTooltip)}">
+          <span>RS Rating <span class="th-help" tabindex="0" aria-label="${esc(rsTooltip)}" data-tip="${esc(rsTooltip)}">?</span></span>
+          <strong title="${esc(rsTooltip)}">${esc(rsRating)}</strong>
         </div>
         <div class="sd-insp-item">
           <span>52W High Dist</span>

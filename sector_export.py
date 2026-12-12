@@ -1221,13 +1221,19 @@ def compute_live_rs_payload(
             row["parent_sector"] = meta["sector"]
         stocks[sym] = row
 
-        # IBD-style weighted relative strength across 3M/6M/9M/12M
-        if len(vals) >= 22:
+        # IBD-style weighted relative strength across 3M/6M/9M/12M (requires >= 60 bars)
+        if len(vals) >= 60:
             r3 = _ret_pct(vals, min(63, len(vals) - 1)) or 0.0
             r6 = _ret_pct(vals, min(126, len(vals) - 1)) or r3
             r9 = _ret_pct(vals, min(189, len(vals) - 1)) or r6
             r12 = _ret_pct(vals, min(250, len(vals) - 1)) or r9
             raw_scores[sym] = 0.4 * r3 + 0.2 * r6 + 0.2 * r9 + 0.2 * r12
+        else:
+            row["rs"] = None
+
+    for sym, row in stocks.items():
+        if sym not in raw_scores:
+            row["rs"] = None
 
     if raw_scores:
         ordered = sorted(raw_scores.items(), key=lambda x: x[1])
