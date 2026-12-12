@@ -562,7 +562,6 @@ def refresh_sector_data(
                         stocks[sym] = row
                 rs_existing["asof"] = asof_ymd
                 rs_existing["stocks"] = stocks
-                # TODO(sector_export): recompute proprietary RS 1-99 percentile from full 1Y daily history cache
                 _atomic_write_json(rs_path, rs_existing)
                 summary["updated"].append("rs.json")
             else:
@@ -738,7 +737,8 @@ def _load_tracked_sector_symbols(
     """Build deduplicated list of tracked NSE symbols for Sector Leaders, High Clusters, and Breadth Explorer."""
     syms = set()
     for fname in ("liquid_mcap_300_symbols.txt", "fno_symbols.txt", "young_ipo_symbols.txt"):
-        syms.update(_read_sym_txt(base_dir / fname))
+        p_lists = base_dir / "docs" / "data" / "lists" / fname
+        syms.update(_read_sym_txt(p_lists if p_lists.exists() else (base_dir / fname)))
     for sym, meta in (sector_map.get("symbols") or {}).items():
         ind = str((meta or {}).get("industry") or "").strip()
         if ind and ind.lower() != "other":
@@ -1160,6 +1160,14 @@ def _jdk_rrg_trail(
     return [[round(float(x), 2), round(float(y), 2)] for x, y in zip(rr_tail.tolist(), rm_tail.tolist())]
 
 
+def _resample_weekly_friday_last(obj: Any) -> Any:
+    """Group daily Series/DataFrame by Friday-ended week without pandas resample timedelta deprecation."""
+    periods = obj.index.to_period("W-FRI")
+    out = obj.groupby(periods).last()
+    out.index = out.index.to_timestamp(how="end").normalize()
+    return out
+
+
 def compute_rrg_payload(
     close_df: "pd.DataFrame",
     sector_map: Dict[str, Any],
@@ -1177,8 +1185,9 @@ def compute_rrg_payload(
         return {"asof": asof_ymd, "benchmark": "Tracked Market (Eq-Wt)", "weekly": {"dates": [], "sectors": {}}, "daily": {"dates": [], "sectors": {}}}
 
     df = close_df.sort_index().copy()
-    df.index = pd.to_datetime(df.index)
-    rets = df.pct_change().replace([float("inf"), float("-inf")], float("nan"))
+    dt_idx = pd.to_datetime(df.index)
+    df.index = dt_idx.as_unit("ns") if hasattr(dt_idx, "as_unit") else dt_idx
+    rets = df.pct_change(fill_method=None).replace([float("inf"), float("-inf")], float("nan"))
     mkt_ret = rets.mean(axis=1, skipna=True).fillna(0.0)
     bench_daily = (1.0 + mkt_ret).cumprod() * 100.0
 
@@ -1196,7 +1205,7 @@ def compute_rrg_payload(
 
     def _build_group_block(groups: Dict[str, List[str]], is_weekly: bool) -> Dict[str, Any]:
         if is_weekly:
-            bench_ser = bench_daily.resample("W-FRI").last().dropna()
+            bench_ser = _resample_weekly_friday_last(bench_daily).dropna()
             win = 10
         else:
             bench_ser = bench_daily
@@ -1209,7 +1218,7 @@ def compute_rrg_payload(
                 continue
             grp_ret = rets[cols].mean(axis=1, skipna=True).fillna(0.0)
             grp_daily = (1.0 + grp_ret).cumprod() * 100.0
-            grp_ser = grp_daily.resample("W-FRI").last().dropna() if is_weekly else grp_daily
+            grp_ser = _resample_weekly_friday_last(grp_daily).dropna() if is_weekly else grp_daily
             trail = _jdk_rrg_trail(grp_ser, bench_ser, window=win, tail_len=tail_len)
             if trail:
                 out_secs[name] = trail
@@ -1408,8 +1417,9 @@ def compute_live_sectors_and_setups(
     ind_members: Dict[str, List[Dict[str, Any]]] = {}
 
     df_dt = close_df.sort_index().copy()
-    df_dt.index = pd.to_datetime(df_dt.index)
-    df_wk = df_dt.resample("W-FRI").last()
+    dt_idx = pd.to_datetime(df_dt.index)
+    df_dt.index = dt_idx.as_unit("ns") if hasattr(dt_idx, "as_unit") else dt_idx
+    df_wk = _resample_weekly_friday_last(df_dt)
 
     daily_hits: List[Tuple[str, str, int, str]] = []  # (sym, industry, rs, setup_desc)
     weekly_hits: List[Tuple[str, str, int]] = []

@@ -104,7 +104,7 @@ jobs:
         if: steps.check_active.outputs.skip != 'true'
         run: |
           t_start=$(date +%s)
-          for f in docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt; do
+          for f in docs/data/summary.json docs/data/charts signals_log.csv docs/data/lists/young_ipo_symbols.txt docs/data/lists/fno_symbols.txt docs/data/lists/liquid_mcap_300_symbols.txt; do
             if [ ! -e "$f" ]; then
               echo "::error::Missing expected scanner output: $f"
               exit 1
@@ -112,7 +112,7 @@ jobs:
           done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt
+          git add docs/data/summary.json docs/data/charts signals_log.csv docs/data/lists/young_ipo_symbols.txt docs/data/lists/fno_symbols.txt docs/data/lists/liquid_mcap_300_symbols.txt
           if git diff --cached --quiet; then
             echo "No changes in scanner data or signals_log.csv to commit."
           else

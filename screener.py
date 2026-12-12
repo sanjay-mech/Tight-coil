@@ -144,10 +144,10 @@ CONFIG: Dict[str, Any] = {
     "cache_dir": "cache",
     "cache_format": "parquet",
     "signals_log_csv": "signals_log.csv",
-    "default_fno_file": "fno_symbols.txt",
+    "default_fno_file": "docs/data/lists/fno_symbols.txt",
     # Separate universes (kept completely distinct from F&O):
     "default_all_nse_file": "all_nse_symbols.txt",
-    "default_young_ipo_file": "young_ipo_symbols.txt",
+    "default_young_ipo_file": "docs/data/lists/young_ipo_symbols.txt",
     # Adaptive 3..N bar coil lookback minimum & Young IPO bar warmup thresholds.
     "coil_min_bars": 3,
     "min_daily_ipo_bars": 20,  # Allow fresh Young IPOs with >= 20 daily sessions on 1d using adaptive lookback

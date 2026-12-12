@@ -93,15 +93,25 @@ def resolve_export_universe(
                 tags[sym] = "Custom"
         return cleaned, tags, {"Custom": len(cleaned)}
 
+    lists_dir = base_dir / "docs" / "data" / "lists"
+    lists_dir.mkdir(parents=True, exist_ok=True)
+
+    def _list_path(fname: str) -> Path:
+        p = lists_dir / fname
+        if p.exists():
+            return p
+        legacy = base_dir / fname
+        return legacy if legacy.exists() else p
+
     fno_syms: List[str] = []
     ipo_syms: List[str] = []
     all_nse_syms: List[str] = []
 
     try:
-        fno_syms = fetch_nse_fno_symbols(output_path=base_dir / "fno_symbols.txt", timeout=20)
+        fno_syms = fetch_nse_fno_symbols(output_path=lists_dir / "fno_symbols.txt", timeout=20)
     except Exception as exc:
         log.warning("Live NSE F&O list unavailable (%s); trying cached fno_symbols.txt", exc)
-        fno_syms = _read_symbol_file(base_dir / "fno_symbols.txt")
+        fno_syms = _read_symbol_file(_list_path("fno_symbols.txt"))
 
     if not fno_syms:
         log.warning("Using DEFAULT_SYMBOLS fallback for F&O list (%d symbols).", len(DEFAULT_SYMBOLS))
@@ -109,20 +119,20 @@ def resolve_export_universe(
 
     try:
         ipo_syms = fetch_nse_young_ipo_symbols(
-            output_path=base_dir / "young_ipo_symbols.txt", max_age_days=365, timeout=25
+            output_path=lists_dir / "young_ipo_symbols.txt", max_age_days=365, timeout=25
         )
     except Exception as exc:
         log.warning("Live NSE Young IPO list unavailable (%s); trying cached young_ipo_symbols.txt", exc)
-        ipo_syms = _read_symbol_file(base_dir / "young_ipo_symbols.txt")
+        ipo_syms = _read_symbol_file(_list_path("young_ipo_symbols.txt"))
 
     if include_all_nse:
         try:
             all_nse_syms = fetch_nse_liquid_mcap_symbols(
-                output_path=base_dir / "liquid_mcap_300_symbols.txt", timeout=25
+                output_path=lists_dir / "liquid_mcap_300_symbols.txt", timeout=25
             )
         except Exception as exc:
             log.warning("Live NSE Liquid MCap>300 list unavailable (%s); trying cached files", exc)
-            all_nse_syms = _read_symbol_file(base_dir / "liquid_mcap_300_symbols.txt")
+            all_nse_syms = _read_symbol_file(_list_path("liquid_mcap_300_symbols.txt"))
             if not all_nse_syms:
                 all_nse_syms = _read_symbol_file(base_dir / "all_nse_symbols.txt")
 
