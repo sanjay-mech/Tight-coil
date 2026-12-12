@@ -95,7 +95,7 @@
         <div>
           <div class="eyebrow">SECTOR ROTATION</div>
           <h2 class="sec-title">Relative Rotation Graph (RRG)</h2>
-          <p class="hint">All sectors vs <strong>${esc(data.benchmark || "Tracked Market (Eq-Wt)")}</strong> &middot; Trailing tails show path over recent periods. Click any sector to inspect swing setups.</p>
+          <p class="hint" id="sdRrgScopeHint">Using <strong>All Broad Sectors</strong> (from <code>sector_map.json</code>) vs <strong>${esc(data.benchmark || "Tracked Market (Eq-Wt)")}</strong> &middot; Switch to All Industries for fine groups. Click any item to inspect swing setups.</p>
         </div>
         <div class="sd-rrg-ctrls">
           ${hasIndustries ? `

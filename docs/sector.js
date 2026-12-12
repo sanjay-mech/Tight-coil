@@ -346,9 +346,9 @@
       <section class="sec-block">
         <div class="sec-head">
           <div>
-            <div class="eyebrow">INDUSTRY LEADERS</div>
-            <h2 class="sec-title">Top 7 Industries &amp; Strongest Stocks</h2>
-            <p class="hint">Each card ranks a fine Industry and shows its broad parent Sector. Click an Industry name to filter the Tight-Coil Scanner, or click any stock to inspect its chart.</p>
+            <div class="eyebrow">INDUSTRY LEADERS &middot; TOP 7</div>
+            <h2 class="sec-title">Industries &mdash; ranked by Tight-Coil sector score <span class="th-help" tabindex="0" aria-label="Tight-Coil sector score method" data-tip="Ranks fine industries (sectors.json) 0-100 using equal-weight 1W/1M/3M returns, % of stocks above 50-DMA, and average RS rating.">?</span></h2>
+            <p class="hint">Showing the current Top 7 industries and their strongest stocks. Click an Industry name to filter the Tight-Coil Scanner, or click any stock to inspect its chart.</p>
           </div>
         </div>
         ${displayTop.length ? `<div class="sd-sectors-grid">${topCardsHtml}</div>` : `<div class="empty-state-box"><strong>${esc(focus)} is outside the current Top 7</strong><div>See full NSE sector &amp; industry ranking in the table below.</div></div>`}
@@ -358,7 +358,7 @@
         <div class="sec-head">
           <div>
             <div class="eyebrow">FULL NSE INDUSTRY &amp; INDEX UNIVERSE</div>
-            <h2 class="sec-title">All NSE Sector Indices &amp; Industries (${esc(normIndices.length)})</h2>
+            <h2 class="sec-title">NSE sector indices &mdash; ranked by index score (${esc(normIndices.length)}) <span class="th-help" tabindex="0" aria-label="NSE index score method" data-tip="Ranks NSE sector indices and tracked groups 0-100 using percentile-weighted 1W (15%), 1M (30%), 3M (25%), and 1Y (15%) returns plus 52W-high proximity (15%).">?</span></h2>
             <p class="hint">Ranked uniquely by Score, then 1M return, 1W return, and name. Click any Industry name to filter the Scanner, or click a row for Swing Setups.</p>
           </div>
         </div>
