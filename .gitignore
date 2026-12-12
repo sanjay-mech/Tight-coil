@@ -1,9 +1,9 @@
 # Caches and logs
 cache/
 logs/
-fno_symbols.txt
+
 all_nse_symbols.txt
-young_ipo_symbols.txt
+
 
 # Secrets and environment files
 .env
