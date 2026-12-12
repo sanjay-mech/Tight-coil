@@ -2260,26 +2260,44 @@ def test_sector_desk_six_bug_invariants():
     assert len(dates) >= 250
 
     # 6. Unique deterministic ranks (-score, -1M, -1W, name) in Top 7 & NSE Indices + parse_nse_all_indices
-    idx_rows = json.loads((sec_dir / "indices.json").read_text(encoding="utf-8"))["indices"]
+    idx_doc = json.loads((sec_dir / "indices.json").read_text(encoding="utf-8"))
+    idx_rows = idx_doc["indices"]
     ranks = [r["rank"] for r in idx_rows]
     assert ranks == list(range(1, len(idx_rows) + 1))
     assert len(idx_rows) >= 5
+    assert all(r.get("score") is not None for r in idx_rows), "indices.json must not have null scores"
+    assert all(r.get("parent_sector") for r in idx_rows), "indices.json rows must have parent_sector"
 
     tied_out = sector_export.parse_nse_all_indices(
         {
             "data": [
-                {"key": "SECTOR", "index": "PSU Bank", "percentChange": 0.5, "perChange30d": 9.9, "perChange365d": 12.0},
-                {"key": "SECTOR", "index": "Textiles", "percentChange": 0.3, "perChange30d": 13.2, "perChange365d": 18.0},
+                {"key": "SECTOR", "index": "NIFTY PSU BANK", "percentChange": 0.5, "perChange30d": 9.9, "perChange365d": 12.0, "yearHigh": 100.0, "last": 98.0, "advances": 6, "declines": 6},
+                {"key": "SECTOR", "index": "NIFTY TEXTILES", "percentChange": 0.3, "perChange30d": 13.2, "perChange365d": 18.0, "yearHigh": 100.0, "last": 99.5, "advances": 9, "declines": 3},
             ]
         },
-        {"indices": [
-            {"sector": "PSU Bank", "rank": 1, "score": 87, "ret_1w_pct": 4.0},
-            {"sector": "Textiles", "rank": 2, "score": 87, "ret_1w_pct": 2.2, "note": "own group"},
-        ]},
+        {
+            "asof": "2026-12-09",
+            "indices": [
+                {"sector": "NIFTY PSU BANK", "rank": 1},
+                {"sector": "NIFTY TEXTILES", "rank": 2},
+            ],
+        },
         "2026-12-10",
     )
-    assert [x["sector"] for x in tied_out["indices"]] == ["Textiles", "PSU Bank"]
+    assert [x["sector"] for x in tied_out["indices"]] == ["NIFTY TEXTILES", "NIFTY PSU BANK"]
     assert [x["rank"] for x in tied_out["indices"]] == [1, 2]
+    assert all(x["score"] is not None and 0.0 <= x["score"] <= 100.0 for x in tied_out["indices"])
+    assert tied_out["indices"][0]["parent_sector"] in ("Other", "Consumer")
+    assert tied_out["indices"][1]["parent_sector"] == "Financials"
+    assert tied_out["indices"][0]["near_52w"] == "At High"
+    assert tied_out["indices"][0]["was_rank"] == 2 and tied_out["indices"][0]["delta"] == 1
+    # Same-day re-run must NOT carry stale delta/was_rank
+    same_day = sector_export.parse_nse_all_indices(
+        {"data": [{"key": "SECTOR", "index": "NIFTY PSU BANK", "percentChange": 0.5, "perChange30d": 9.9, "perChange365d": 12.0, "yearHigh": 100.0, "last": 98.0, "advances": 6, "declines": 6}]},
+        {"asof": "2026-12-10", "indices": [{"sector": "NIFTY PSU BANK", "rank": 1}]},
+        "2026-12-10",
+    )
+    assert same_day["indices"][0]["was_rank"] is None and same_day["indices"][0]["delta"] is None
 
 
 def test_sector_join_filter_and_track_record_stats():

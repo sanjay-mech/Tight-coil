@@ -191,18 +191,146 @@ def merge_corporate_announcements(
     }
 
 
-def parse_nse_all_indices(payload: Dict[str, Any], existing_indices: Dict[str, Any], asof_ymd: str) -> Dict[str, Any]:
+NSE_INDEX_TO_PARENT_SECTOR: Dict[str, str] = {
+    "NIFTY BANK": "Financials",
+    "NIFTY PSU BANK": "Financials",
+    "NIFTY PRIVATE BANK": "Financials",
+    "NIFTY FINANCIAL SERVICES": "Financials",
+    "NIFTY FINANCIAL SERVICES 25/50": "Financials",
+    "NIFTY FINANCIAL SERVICES EX-BANK": "Financials",
+    "NIFTY MIDSMALL FINANCIAL SERVICES": "Financials",
+    "NIFTY CAPITAL MARKETS": "Financials",
+    "NIFTY IT": "IT",
+    "NIFTY MIDSMALL IT & TELECOM": "IT",
+    "NIFTY PHARMA": "Pharma & Health",
+    "NIFTY HEALTHCARE INDEX": "Pharma & Health",
+    "NIFTY MIDSMALL HEALTHCARE": "Pharma & Health",
+    "NIFTY AUTO": "Consumer",
+    "NIFTY CONSUMER DURABLES": "Consumer",
+    "NIFTY INDIA CONSUMPTION": "Consumer",
+    "NIFTY NON-CYCLICAL CONSUMER": "Consumer",
+    "NIFTY INDIA TOURISM": "Consumer",
+    "NIFTY INDIA INTERNET": "Consumer",
+    "NIFTY INDIA NEW AGE CONSUMPTION": "Consumer",
+    "NIFTY FMCG": "FMCG",
+    "NIFTY METAL": "Materials",
+    "NIFTY CHEMICALS": "Materials",
+    "NIFTY COMMODITIES": "Materials",
+    "NIFTY ENERGY": "Energy",
+    "NIFTY OIL & GAS": "Energy",
+    "NIFTY REALTY": "Real Estate",
+    "NIFTY INFRASTRUCTURE": "Industrials",
+    "NIFTY INDIA DEFENCE": "Industrials",
+    "NIFTY INDIA MANUFACTURING": "Industrials",
+    "NIFTY INDIA RAILWAYS PSU": "Industrials",
+    "NIFTY TRANSPORTATION & LOGISTICS": "Industrials",
+    "NIFTY CAPITAL GOODS": "Industrials",
+    "NIFTY PSE": "Utilities",
+    "NIFTY CPSE": "Utilities",
+    "NIFTY MEDIA": "Telecom",
+}
+
+
+def map_nse_index_to_parent_sector(index_name: str, sector_map: Optional[Dict[str, Any]] = None) -> str:
+    """Map an NSE sector/thematic index name to Tight-Coil's canonical broad sector (fallback 'Other')."""
+    up = str(index_name or "").strip().upper()
+    if up in NSE_INDEX_TO_PARENT_SECTOR:
+        return NSE_INDEX_TO_PARENT_SECTOR[up]
+    if sector_map:
+        inds = sector_map.get("industries") or {}
+        for ind_name, p_sec in inds.items():
+            if ind_name.strip().lower() == up.lower() and p_sec:
+                return str(p_sec)
+    kw_rules = (
+        ("BANK", "Financials"), ("FINANC", "Financials"), ("CAPITAL MARKET", "Financials"),
+        ("PHARMA", "Pharma & Health"), ("HEALTH", "Pharma & Health"),
+        ("TECH", "IT"), ("IT", "IT"), ("DIGITAL", "IT"),
+        ("FMCG", "FMCG"),
+        ("OIL", "Energy"), ("ENERGY", "Energy"), ("POWER", "Utilities"), ("UTILITIES", "Utilities"),
+        ("REALTY", "Real Estate"),
+        ("METAL", "Materials"), ("CHEM", "Materials"), ("COMMODIT", "Materials"),
+        ("TELECOM", "Telecom"), ("MEDIA", "Telecom"),
+        ("AUTO", "Consumer"), ("CONSUM", "Consumer"), ("RETAIL", "Consumer"), ("TOURISM", "Consumer"),
+        ("DEFENCE", "Industrials"), ("INFRA", "Industrials"), ("MANUFACTUR", "Industrials"), ("RAILWAY", "Industrials"), ("LOGISTIC", "Industrials"),
+    )
+    for kw, sec in kw_rules:
+        if kw in up:
+            return sec
+    return "Other"
+
+
+def _compute_group_1w_returns(
+    close_df: Optional["pd.DataFrame"],
+    sector_map: Optional[Dict[str, Any]],
+) -> Dict[str, float]:
+    """Compute equal-weighted 5-session (1W) returns by broad sector and fine industry."""
+    if close_df is None or close_df.empty or not sector_map:
+        return {}
+    sym_meta = sector_map.get("symbols") or {}
+    buckets: Dict[str, List[float]] = {}
+    for sym in close_df.columns:
+        ser = close_df[sym].dropna()
+        vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
+        r1w = _ret_pct(vals, 5)
+        if r1w is None:
+            continue
+        meta = sym_meta.get(sym) or {}
+        for key_name in (meta.get("industry"), meta.get("sector")):
+            k = str(key_name or "").strip().lower()
+            if k and k != "other":
+                buckets.setdefault(k, []).append(r1w)
+    return {k: round(sum(v) / len(v), 2) for k, v in buckets.items() if v}
+
+
+def _pct_ranks(values: List[Optional[float]]) -> List[Optional[float]]:
+    """Return 0..100 percentile ranks for non-null entries, preserving None."""
+    valid = [(i, float(v)) for i, v in enumerate(values) if v is not None]
+    out: List[Optional[float]] = [None] * len(values)
+    if not valid:
+        return out
+    if len(valid) == 1:
+        out[valid[0][0]] = 50.0
+        return out
+    ordered = sorted(valid, key=lambda x: x[1])
+    n = len(ordered)
+    # Assign average rank for ties
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and ordered[j + 1][1] == ordered[i][1]:
+            j += 1
+        avg_rank = (i + j) / 2.0
+        pct = (avg_rank / (n - 1)) * 100.0
+        for k in range(i, j + 1):
+            out[ordered[k][0]] = pct
+        i = j + 1
+    return out
+
+
+def parse_nse_all_indices(
+    payload: Dict[str, Any],
+    existing_indices: Dict[str, Any],
+    asof_ymd: str,
+    close_df: Optional["pd.DataFrame"] = None,
+    sector_map: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
-    Convert NSE ``/api/allIndices`` sector/thematic entries into tight-coil ``indices.json``.
-    Preserves existing Sector Desk composite score/near_52w/note when already ranked unless
-    recomputed cleanly.
+    Convert NSE ``/api/allIndices`` sector/thematic entries into tight-coil ``indices.json``
+    with deterministic 0-100 composite scoring, parent_sector mapping, 52W proximity, and
+    trading-day-aware rank deltas.
     """
     data_rows = payload.get("data") or []
+    prev_asof = str(existing_indices.get("asof") or "").strip()
+    can_compare_prev = bool(prev_asof and prev_asof < asof_ymd)
     prev_by_name = {
         str(x.get("sector") or "").strip().lower(): x
         for x in (existing_indices.get("indices") or [])
     }
+    w1_lookup = _compute_group_1w_returns(close_df, sector_map)
+
     sector_rows: List[Dict[str, Any]] = []
+    adv_ratios: List[Optional[float]] = []
+
     for r in data_rows:
         cat = str(r.get("key") or "").upper()
         idx_name = str(r.get("index") or r.get("indexSymbol") or "").strip()
@@ -210,57 +338,114 @@ def parse_nse_all_indices(payload: Dict[str, Any], existing_indices: Dict[str, A
             continue
         if idx_name.upper() in {"NIFTY 50", "NIFTY NEXT 50", "NIFTY 100", "NIFTY 200", "NIFTY 500", "INDIA VIX"}:
             continue
-        prev = prev_by_name.get(idx_name.lower(), {})
+
         pct_1d = r.get("percentChange")
-        pct_1w = r.get("perChange30d")  # note: NSE allIndices exposes 30d & 365d directly
+        pct_1m = r.get("perChange30d")
         pct_1y = r.get("perChange365d")
         adv = r.get("advances")
         dec = r.get("declines")
-        up_down = f"{adv}/{dec}" if adv is not None and dec is not None else prev.get("up_down", "-")
+        up_down = "—"
+        adv_ratio: Optional[float] = None
+        try:
+            if adv is not None and dec is not None:
+                a_i, d_i = int(adv), int(dec)
+                up_down = f"{a_i}/{d_i}"
+                if a_i + d_i > 0:
+                    adv_ratio = a_i / (a_i + d_i)
+        except (TypeError, ValueError):
+            pass
+
         yh = r.get("yearHigh")
         last = r.get("last")
-        under_high = None
+        under_high: Optional[float] = None
         try:
-            if yh and last and float(yh) > 0:
+            if yh is not None and last is not None and float(yh) > 0:
                 under_high = round(((float(last) - float(yh)) / float(yh)) * 100.0, 2)
         except (TypeError, ValueError):
-            under_high = prev.get("under_high_pct")
+            under_high = None
+
+        if under_high is None:
+            near_52w = "—"
+        elif under_high >= -1.0:
+            near_52w = "At High"
+        elif under_high >= -5.0:
+            near_52w = "Near (<=5%)"
+        elif under_high >= -15.0:
+            near_52w = "Mid (<=15%)"
+        else:
+            near_52w = "Below >15%"
+
+        parent_sec = map_nse_index_to_parent_sector(idx_name, sector_map=sector_map)
+        clean_key = idx_name.lower().replace("nifty ", "").replace(" index", "").strip()
+        ret_1w = w1_lookup.get(idx_name.lower()) or w1_lookup.get(clean_key) or w1_lookup.get(parent_sec.lower())
+
+        def _f(v: Any) -> Optional[float]:
+            try:
+                return round(float(v), 2) if v is not None else None
+            except (TypeError, ValueError):
+                return None
 
         sector_rows.append({
-            "rank": prev.get("rank", 999),
-            "delta": prev.get("delta", 0),
-            "was_rank": prev.get("was_rank"),
-            "note": prev.get("note", ""),
+            "rank": 999,
+            "delta": None,
+            "was_rank": None,
+            "note": "",
             "sector": idx_name,
-            "parent_sector": prev.get("parent_sector", ""),
-            "score": prev.get("score"),
-            "near_52w": prev.get("near_52w", "-"),
-            "ret_1d_pct": round(float(pct_1d), 2) if pct_1d is not None else prev.get("ret_1d_pct"),
-            "ret_1w_pct": prev.get("ret_1w_pct"),  # TODO(sector_export): compute 5-session return from NSE index historical archive
-            "ret_1m_pct": round(float(pct_1w), 2) if pct_1w is not None else prev.get("ret_1m_pct"),
-            "ret_1y_pct": round(float(pct_1y), 2) if pct_1y is not None else prev.get("ret_1y_pct"),
-            "under_high_pct": under_high if under_high is not None else prev.get("under_high_pct"),
+            "parent_sector": parent_sec,
+            "score": 0.0,
+            "near_52w": near_52w,
+            "ret_1d_pct": _f(pct_1d),
+            "ret_1w_pct": _f(ret_1w),
+            "ret_1m_pct": _f(pct_1m),
+            "ret_1y_pct": _f(pct_1y),
+            "under_high_pct": under_high,
             "up_down": up_down,
         })
+        adv_ratios.append(adv_ratio)
 
     if not sector_rows:
         return existing_indices
 
-    # Keep only indices matching tracked Sector Desk list if already seeded, else take top NSE sector rows
+    # Keep tracked list if matching seeded indices, else keep all parsed NSE sector/thematic indices
     if prev_by_name:
-        filtered = [row for row in sector_rows if row["sector"].lower() in prev_by_name]
-        if filtered:
-            sector_rows = filtered
+        paired = [(row, ar) for row, ar in zip(sector_rows, adv_ratios) if row["sector"].lower() in prev_by_name]
+        if paired:
+            sector_rows = [p[0] for p in paired]
+            adv_ratios = [p[1] for p in paired]
+
+    # Deterministic 0-100 composite score from weighted percentiles across available metrics
+    r1w_p = _pct_ranks([r["ret_1w_pct"] for r in sector_rows])
+    r1m_p = _pct_ranks([r["ret_1m_pct"] for r in sector_rows])
+    r1y_p = _pct_ranks([r["ret_1y_pct"] for r in sector_rows])
+    hi_p = _pct_ranks([r["under_high_pct"] for r in sector_rows])
+    adv_p = _pct_ranks(adv_ratios)
+    weights = (0.15, 0.30, 0.25, 0.15, 0.15)
+
+    for i, row in enumerate(sector_rows):
+        parts = [r1w_p[i], r1m_p[i], r1y_p[i], hi_p[i], adv_p[i]]
+        num = 0.0
+        den = 0.0
+        for val, w in zip(parts, weights):
+            if val is not None:
+                num += val * w
+                den += w
+        row["score"] = round(num / den, 2) if den > 0 else 50.0
 
     def _rank_key(r: Dict[str, Any]) -> Tuple[float, float, float, str]:
-        sc = float(r["score"]) if r.get("score") is not None else -1e9
-        r1m = float(r["ret_1m_pct"]) if r.get("ret_1m_pct") is not None else -1e9
-        r1w = float(r["ret_1w_pct"]) if r.get("ret_1w_pct") is not None else -1e9
+        sc = float(r["score"])
+        r1m = float(r["ret_1m_pct"]) if r["ret_1m_pct"] is not None else -1e9
+        r1w = float(r["ret_1w_pct"]) if r["ret_1w_pct"] is not None else -1e9
         return (-sc, -r1m, -r1w, str(r.get("sector") or "").strip().lower())
 
     sector_rows.sort(key=_rank_key)
     for i, row in enumerate(sector_rows, start=1):
         row["rank"] = i
+        if can_compare_prev:
+            prev_row = prev_by_name.get(row["sector"].lower())
+            if prev_row and prev_row.get("rank") is not None:
+                was_rk = int(prev_row["rank"])
+                row["was_rank"] = was_rk
+                row["delta"] = was_rk - i
 
     return {
         "asof": asof_ymd,
@@ -356,12 +541,20 @@ def refresh_sector_data(
     idx_existing = _read_existing_json(idx_path)
     read_path = sector_dir / "read.json"
     read_existing = _read_existing_json(read_path)
+    sector_map = _read_existing_json(sector_dir / "sector_map.json")
+    tracked_syms = _load_tracked_sector_symbols(sector_dir, sector_dir.parent.parent.parent, sector_map)
+    close_df = fetch_sector_daily_closes(
+        tracked_syms,
+        cache_dir=(Path(cache_dir) if cache_dir is not None else Path("cache/sector")),
+    )
     try:
         limiter.acquire()
         idx_resp = sess.get(NSE_ALL_INDICES_URL, timeout=timeout)
         if idx_resp.ok:
             idx_json = idx_resp.json()
-            updated_idx = parse_nse_all_indices(idx_json, idx_existing, asof_ymd)
+            updated_idx = parse_nse_all_indices(
+                idx_json, idx_existing, asof_ymd, close_df=close_df, sector_map=sector_map
+            )
             if updated_idx and updated_idx is not idx_existing:
                 _atomic_write_json(idx_path, updated_idx)
                 summary["updated"].append("indices.json")
@@ -400,17 +593,11 @@ def refresh_sector_data(
 
     # 4. Compute leaders.json, clusters.json, closes.json, rrg.json, AND live rs/read/sessions/highs-lows/sectors/setups from 250d close matrix
     try:
-        sector_map = _read_existing_json(sector_dir / "sector_map.json")
         rs_existing = _read_existing_json(rs_path)
         sectors_existing = _read_existing_json(sector_dir / "sectors.json")
         sessions_existing = _read_existing_json(sector_dir / "sessions.json")
         read_latest = _read_existing_json(read_path)
         idx_latest = _read_existing_json(idx_path)
-        tracked_syms = _load_tracked_sector_symbols(sector_dir, sector_dir.parent.parent.parent, sector_map)
-        close_df = fetch_sector_daily_closes(
-            tracked_syms,
-            cache_dir=(Path(cache_dir) if cache_dir is not None else Path("cache/sector")),
-        )
         if not close_df.empty:
             data_asof = str(close_df.index[-1])[:10]
             # 4a. Live weighted RS 1-99 percentile + 52W High%
