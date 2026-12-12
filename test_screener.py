@@ -2318,7 +2318,7 @@ def test_sector_join_filter_and_track_record_stats():
     assert "col-ind-badge" in app_js and ".col-ind-badge" in style_css
     assert "tabCountScanner" in index_html and "tabCountSignals" in index_html and "tabCountOutcomes" in index_html
     assert "inspectorSectorBlock" in index_html and "trackRecordSectorSummary" in index_html
-    assert 'host.setAttribute("role", "button")' in app_js  # #marketReadStrip clickable
+    assert "heroSectorsDeskBtn" in app_js  # #marketReadStrip Sectors Desk button
 
     node_script = rf"""
     const fs = require('fs');
