@@ -183,17 +183,18 @@
       <header class="mobile-header">
         <div class="mobile-header-left">
           <button type="button" class="press icon-sq" id="sidebarMenuBtn" aria-label="Open navigation menu" aria-expanded="false">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
-          </button>
-          <button type="button" class="press icon-sq" id="mobileHeaderSearchBtn" aria-label="Search symbols">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
           </button>
           <a href="#top" class="brand-link" aria-label="Tight-Coil home">
             <span class="brand-title">TIGHT-COIL</span>
           </a>
         </div>
         <div class="mobile-header-actions">
+          <span id="mobileMarketChip" class="local-pill press-sm"><span class="dot"></span>NSE</span>
           <span class="hero-nse-pill mobile-nse-pill">NSE Screener</span>
+          <button type="button" class="press icon-sq" id="mobileHeaderSearchBtn" aria-label="Search symbols">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          </button>
           <button type="button" class="press icon-sq" id="themeToggleMob" aria-label="Switch theme">&#9788;</button>
         </div>
       </header>
@@ -248,7 +249,9 @@
                   <span class="hero-brand-name">Tight-Coil.</span>
                   <span class="hero-nse-pill">NSE Screener</span>
                 </div>
-                <h1 class="hero-display-title">Momentum<br />setups.</h1>
+                <h1 class="hero-display-title">Momentum <br />setups.</h1>
+                <p class="hero-mob-sub">Tightly coiled NSE breakouts across 1W, 1D, 1H and 15M charts.</p>
+                <p class="hero-mob-counts" id="heroMobCountsLine"></p>
                 <p class="hero-coil-line">Tightly coiled for <span class="hero-highlight">breakouts.</span></p>
                 <p class="hero-desc">Volatility contraction &amp; EMA-stacked breakouts across <strong>NSE F&amp;O</strong> and <strong>Young IPOs (&lt; 1Y)</strong> on 1W, 1D, 1H &amp; 15M charts.</p>
                 <div id="marketReadStrip" class="hero-market-read" aria-label="Market read summary">

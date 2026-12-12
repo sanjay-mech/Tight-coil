@@ -576,11 +576,36 @@
         <button type="button" class="press hero-sectors-btn" id="heroSectorsDeskBtn">Sectors Desk &rarr;</button>
       </div>
       <div class="hero-mread-mobile">
-        <span class="idx-chip ${vCls}">${esc(v)}</span>
-        <span class="hero-mread-mono">&gt;50DMA ${esc(p50)} &middot; Nifty ${esc(nOff)} &middot; H/L <strong class="pos">${esc(h52)}</strong>/<strong class="neg">${esc(l52)}</strong></span>
+        <div class="hero-mread-mob-row1">
+          <div class="hero-mread-mob-left">
+            <span class="hero-mread-mob-lbl">MARKET READ</span>
+            <span class="idx-chip ${vCls}">${esc(v)}</span>
+            <a href="?view=sectors" class="hero-mread-mob-link" id="mobOpenSectorsLink">Open sectors</a>
+          </div>
+          ${rd.asof ? `<span class="hero-mread-mob-asof">as of ${esc(rd.asof)}</span>` : ""}
+        </div>
+        <div class="hero-mread-mob-cols">
+          <div class="hero-mread-mob-col">
+            <span class="hero-mread-mob-clbl">Above 50-DMA</span>
+            <strong class="hero-mread-mob-cval">${esc(p50)}</strong>
+          </div>
+          <div class="hero-mread-mob-col">
+            <span class="hero-mread-mob-clbl">Nifty vs 52W high</span>
+            <strong class="hero-mread-mob-cval">${esc(nOff)}</strong>
+          </div>
+          <div class="hero-mread-mob-col">
+            <span class="hero-mread-mob-clbl">52W highs / lows</span>
+            <strong class="hero-mread-mob-cval"><span class="pos">${esc(h52)}</span> / <span class="neg">${esc(l52)}</span></strong>
+          </div>
+        </div>
       </div>
     `;
     host.querySelector("#heroSectorsDeskBtn")?.addEventListener("click", () => goTo("sectors"));
+    host.querySelector("#mobOpenSectorsLink")?.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      goTo("sectors");
+    });
   }
 
   function renderLeadingIndustries() {
@@ -935,9 +960,10 @@
     const skipN = Number(s.skipped_count ?? 0);
 
     const countsLineEl = document.getElementById("heroCountsLine");
-    if (countsLineEl) {
-      countsLineEl.textContent = `${totalN.toLocaleString("en-IN")} stocks \u00b7 ${evalN.toLocaleString("en-IN")} scanned \u00b7 ${skipN.toLocaleString("en-IN")} skipped`;
-    }
+    const countsText = `${totalN.toLocaleString("en-IN")} stocks \u00b7 ${evalN.toLocaleString("en-IN")} scanned \u00b7 ${skipN.toLocaleString("en-IN")} skipped`;
+    if (countsLineEl) countsLineEl.textContent = countsText;
+    const mobCountsEl = document.getElementById("heroMobCountsLine");
+    if (mobCountsEl) mobCountsEl.textContent = countsText;
 
     const mc = document.getElementById("mobileMarketChip");
     if (mc) {
@@ -1319,6 +1345,10 @@
               <div><strong>${sym}</strong> ${lowQual && !r.is_tight_coil ? '<span class="low-quality-note">Wide coil, lower quality</span>' : ""}</div>
             </div>
             ${statusBadge(r)}
+          </div>
+          <div class="m-card-compact-sub">
+            <div class="m-card-compact-ind">${indTag || univBadge(r.universe)}</div>
+            <div class="m-card-compact-levels">${fmtNum(r.breakout_level)} / ${fmtNum(r.stop)} / ${fmtNum(r.target_2r)}</div>
           </div>
           <div class="m-card-grid">
             <div class="m-kv"><span>Close</span>${fmtNum(r.close)}</div>
@@ -3784,6 +3814,7 @@
                 <div class="tg-strip-copy">
                   <div class="tg-strip-title-row">
                     <strong class="tg-strip-title">${esc(titleTxt)}</strong>
+                    <strong class="tg-mob-title">Free alerts on Telegram</strong>
                     ${lastAlertTime ? `<span class="tg-last-pill"><span class="tg-last-dot" aria-hidden="true"></span>Last alert ${esc(lastAlertTime)} IST</span>` : ""}
                   </div>
                   <p class="tg-strip-sub">${esc(subTxt)}</p>
@@ -3793,7 +3824,8 @@
                 <button type="button" class="press tg-sample-btn" id="tgPreviewBtn" aria-expanded="${wasExpanded ? "true" : "false"}" aria-controls="tgPreviewPanel">See a sample alert</button>
                 <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="press tg-join-btn" data-track-promo="${esc(id)}">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-                  <span>Join the channel</span>
+                  <span class="tg-join-full">Join the channel</span>
+                  <span class="tg-join-short">Join</span>
                 </a>
                 <button type="button" class="press tg-dismiss-btn" id="dismissPromoBannerBtn" aria-label="Dismiss announcement">&times;</button>
               </div>
