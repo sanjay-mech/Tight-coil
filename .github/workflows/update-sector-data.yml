@@ -78,22 +78,53 @@ jobs:
           path: cache/sector
           key: tightcoil-sector-1d-v1-${{ github.run_id }}
 
-      - name: Commit updated sector data
+      - name: Commit updated sector data to data branch
         if: steps.holiday_check.outputs.skip != 'true'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/sector
-          if git diff --cached --quiet; then
-            echo "No changes in docs/data/sector to commit."
-          else
-            git commit -m "chore: update sector desk data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
-            for attempt in 1 2 3; do
-              git pull --rebase --autostash origin main
-              if git push; then
-                exit 0
+          TARGET_BRANCH="data"
+          if ! git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            TARGET_BRANCH="main"
+          fi
+          if [ "$TARGET_BRANCH" = "data" ]; then
+            git fetch origin data
+            git worktree add ../wt_sector origin/data
+            mkdir -p ../wt_sector/docs/data/sector
+            cp -a docs/data/sector/. ../wt_sector/docs/data/sector/
+            (
+              cd ../wt_sector
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add docs/data/sector
+              if git diff --cached --quiet; then
+                echo "No changes in docs/data/sector to commit on data branch."
+              else
+                git commit -m "chore: update sector desk data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+                for attempt in 1 2 3; do
+                  git pull --rebase --autostash origin data
+                  if git push origin HEAD:data; then
+                    exit 0
+                  fi
+                  sleep 3
+                done
+                exit 1
               fi
-              sleep 3
-            done
-            exit 1
+            )
+            git worktree remove --force ../wt_sector || true
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/data/sector
+            if git diff --cached --quiet; then
+              echo "No changes in docs/data/sector to commit."
+            else
+              git commit -m "chore: update sector desk data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+              for attempt in 1 2 3; do
+                git pull --rebase --autostash origin main
+                if git push; then
+                  exit 0
+                fi
+                sleep 3
+              done
+              exit 1
+            fi
           fi

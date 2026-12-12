@@ -41,6 +41,16 @@ jobs:
       - name: Checkout repository
         if: steps.check_active.outputs.skip != 'true'
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Hydrate previous data state from data branch (if present)
+        if: steps.check_active.outputs.skip != 'true'
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch origin data
+            git checkout origin/data -- docs/data signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt || true
+          fi
 
       - name: Set up Python
         if: steps.check_active.outputs.skip != 'true'
@@ -100,7 +110,7 @@ jobs:
           path: cache
           key: tightcoil-ohlcv-v2-${{ github.run_id }}
 
-      - name: Commit updated scanner data
+      - name: Commit updated scanner data to data branch
         if: steps.check_active.outputs.skip != 'true'
         run: |
           t_start=$(date +%s)
@@ -110,28 +120,61 @@ jobs:
               exit 1
             fi
           done
+          TARGET_BRANCH="data"
+          if ! git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            TARGET_BRANCH="main"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt
-          if git diff --cached --quiet; then
-            echo "No changes in scanner data or signals_log.csv to commit."
-          else
-            git commit -m "chore: update screener site data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
-            pushed=0
-            for attempt in 1 2 3; do
-              git pull --rebase --autostash origin main
-              if git push; then
-                pushed=1
-                break
+          if [ "$TARGET_BRANCH" = "data" ]; then
+            git worktree add ../wt_data origin/data
+            mkdir -p ../wt_data/docs/data/charts
+            rm -rf ../wt_data/docs/data/charts/*
+            cp -a docs/data/summary.json ../wt_data/docs/data/summary.json
+            cp -a docs/data/charts/. ../wt_data/docs/data/charts/
+            cp -a signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt ../wt_data/
+            (
+              cd ../wt_data
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt
+              if git diff --cached --quiet; then
+                echo "No changes in scanner data to commit on data branch."
+              else
+                git commit -m "chore: update screener site data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+                pushed=0
+                for attempt in 1 2 3; do
+                  git pull --rebase --autostash origin data
+                  if git push origin HEAD:data; then
+                    pushed=1
+                    break
+                  fi
+                  sleep 3
+                done
+                [ "$pushed" -eq 1 ] || exit 1
               fi
-              sleep 3
-            done
-            if [ "$pushed" -ne 1 ]; then
-              exit 1
+            )
+            git worktree remove --force ../wt_data || true
+          else
+            git add docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt
+            if git diff --cached --quiet; then
+              echo "No changes in scanner data or signals_log.csv to commit."
+            else
+              git commit -m "chore: update screener site data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+              pushed=0
+              for attempt in 1 2 3; do
+                git pull --rebase --autostash origin main
+                if git push; then
+                  pushed=1
+                  break
+                fi
+                sleep 3
+              done
+              [ "$pushed" -eq 1 ] || exit 1
             fi
           fi
           t_end=$(date +%s)
-          echo "- **Commit & Push**: $((t_end - t_start))s" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Commit & Push ($TARGET_BRANCH)**: $((t_end - t_start))s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Mark scan failed in summary.json
         if: failure() && steps.check_active.outputs.skip != 'true'
