@@ -2,12 +2,8 @@ name: Update Tight-Coil Screener Site
 
 on:
   schedule:
-    # Mon-Fri 08:55 IST pre-market digest (03:25 UTC)
+    # Mon-Fri 08:55 IST pre-market digest (03:25 UTC); intraday 30m scans triggered via Google Apps Script workflow_dispatch
     - cron: "25 3 * * 1-5"
-    # Mon-Fri every 30 minutes during NSE market hours + final close scan:
-    # 03:45..09:45 UTC = 09:15..15:15 IST; 04:15..10:15 UTC = 09:45..15:45 IST
-    - cron: "45 3-9 * * 1-5"
-    - cron: "15 4-10 * * 1-5"
   workflow_dispatch:
 
 permissions:
