@@ -3737,48 +3737,6 @@
     } catch (e) {}
   }
 
-  function buildSampleAlertHtml() {
-    const s = state.summary;
-    const sigs = (s && Array.isArray(s.recent_signals) && s.recent_signals) || [];
-    const fwds = (s && s.signal_outcomes && Array.isArray(s.signal_outcomes.forward_trades) && s.signal_outcomes.forward_trades) || [];
-    const sig = sigs[0] || fwds[0];
-    if (!sig) {
-      return `<div class="tg-bubble"><div class="tg-bubble-meta">BREAKOUT &middot; 1D</div><div class="tg-bubble-note">Live signal details appear here once the latest scan finishes.</div></div>`;
-    }
-    const sym = String(sig.symbol || "").toUpperCase();
-    const tf = String(sig.timeframe || "1d").toLowerCase();
-    const tfUp = tf.toUpperCase();
-    const mTime = String(sig.timestamp || "").match(/\b(\d{2}:\d{2})/);
-    const hhmm = mTime && mTime[1] !== "00:00" ? mTime[1] : "15:30";
-    const fwdMatch = fwds.find((f) => String(f.symbol || "").toUpperCase() === sym && String(f.timeframe || "").toLowerCase() === tf) || fwds[0];
-    const tfResults = s && s.results && s.results[tf] ? [...(s.results[tf].breakouts || []), ...(s.results[tf].watchlist || [])] : [];
-    const rowMatch = tfResults.find((r) => String(r.symbol || "").toUpperCase() === sym);
-    const entry = rowMatch?.breakout_level ?? fwdMatch?.price ?? sig.close;
-    const stop = rowMatch?.stop ?? fwdMatch?.sl;
-    const target = rowMatch?.target_2r ?? fwdMatch?.target;
-    const indInfo = getIndustryInfoForSymbol(sym, rowMatch?.sector);
-    const indLabel = indInfo && indInfo.industry ? `${indInfo.industry}${indInfo.rank ? ` #${indInfo.rank}` : ""}` : "";
-    const reason = rowMatch?.coil_dry_vol && rowMatch?.is_tight_coil
-      ? "Tight coil breakout with dry volume & stacked EMAs."
-      : "Confirmed coil breakout above resistance with trend alignment.";
-    return `
-      <div class="tg-bubble">
-        <div class="tg-bubble-meta">BREAKOUT &middot; ${esc(tfUp)} &middot; ${esc(hhmm)} IST</div>
-        <div class="tg-bubble-sym-row">
-          <strong class="tg-bubble-sym">${esc(sym)}</strong>
-          ${indLabel ? `<span class="ind-chip">${esc(indLabel)}</span>` : ""}
-        </div>
-        <div class="tg-bubble-levels">
-          <span>Entry <strong>${entry != null ? fmtNum(entry) : "\u2014"}</strong></span>
-          <span>Stop <strong>${stop != null ? fmtNum(stop) : "\u2014"}</strong></span>
-          <span>Target <strong>${target != null ? fmtNum(target) : "\u2014"}</strong></span>
-        </div>
-        <p class="tg-bubble-reason">${esc(reason)}</p>
-        <p class="tg-bubble-note">Real alerts use this format</p>
-      </div>
-    `;
-  }
-
   function renderPromotions(promos) {
     state.lastPromotions = promos;
     const tgSlot = document.getElementById("promoBannerSlot");
@@ -3798,7 +3756,6 @@
         const newest = sigs[0];
         const mTime = newest && String(newest.timestamp || "").match(/\b(\d{2}:\d{2})/);
         const lastAlertTime = mTime ? (mTime[1] === "00:00" ? "15:30" : mTime[1]) : "";
-        const wasExpanded = tgSlot.querySelector("#tgPreviewBtn")?.getAttribute("aria-expanded") === "true";
 
         tgSlot.className = "promo-banner-slot";
         tgSlot.innerHTML = `
@@ -3821,7 +3778,6 @@
                 </div>
               </div>
               <div class="tg-strip-actions">
-                <button type="button" class="press tg-sample-btn" id="tgPreviewBtn" aria-expanded="${wasExpanded ? "true" : "false"}" aria-controls="tgPreviewPanel">See a sample alert</button>
                 <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="press tg-join-btn" data-track-promo="${esc(id)}">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
                   <span class="tg-join-full">Join the channel</span>
@@ -3830,24 +3786,9 @@
                 <button type="button" class="press tg-dismiss-btn" id="dismissPromoBannerBtn" aria-label="Dismiss announcement">&times;</button>
               </div>
             </div>
-            <div id="tgPreviewPanel" class="tg-preview-panel${wasExpanded ? "" : " hidden"}">
-              <div class="tg-preview-left">${buildSampleAlertHtml()}</div>
-              <ol class="tg-benefits-list">
-                <li><strong>Breakouts as they trigger</strong><span>1W/1D/1H/15M with entry, stop and target</span></li>
-                <li><strong>Pre-market digest at 08:55 IST</strong><span>Top coiling setups and leading industries before the bell</span></li>
-                <li><strong>Daily close wrap</strong><span>End-of-day confirmed breakouts and market breadth read</span></li>
-              </ol>
-            </div>
           </div>`;
 
         tgSlot.querySelector("[data-track-promo]")?.addEventListener("click", () => trackPromoEvent("click", id));
-        tgSlot.querySelector("#tgPreviewBtn")?.addEventListener("click", (e) => {
-          const btn = e.currentTarget;
-          const panel = document.getElementById("tgPreviewPanel");
-          const open = btn.getAttribute("aria-expanded") !== "true";
-          btn.setAttribute("aria-expanded", open ? "true" : "false");
-          if (panel) panel.classList.toggle("hidden", !open);
-        });
         document.getElementById("dismissPromoBannerBtn")?.addEventListener("click", () => {
           try { localStorage.setItem(`tightcoil-dismiss-${id}`, "1"); } catch (e) {}
           tgSlot.classList.add("hidden");
