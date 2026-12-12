@@ -1,6 +1,13 @@
 # Changelog
 
-Each code-review fix is mapped to the modified files/functions and covering unit tests in [`test_screener.py`](file:///c:/Users/Sanja/Desktop/tight%20coil/test_screener.py).
+Each code-review fix is mapped to the modified files/functions and covering unit tests in [`test_screener.py`](file:///c:/Users/Sanja/Desktop/tight%20coil/test_screener.py) and `tests/js/tightcoil.test.js`.
+
+## Audit Fixes & Modularization (2026-12-12)
+
+- **A1–A4 Data & Formatting**: Deterministic 0–100 `indices.json` scoring with `parent_sector` and unique ranks; live `1–99` RS percentile recomputation with 60-bar cutoff and `"RS as of <date>"` tooltip; explicit Top 7 Industry vs NSE Index ranking labels/tooltips; unified `docs/formatters.js` (`fmtNum`, `fmtPct`, `fmtScore`) returning `"—"` for missing values.
+- **B1–B4 Security & CI**: Locked Cloudflare Worker CORS to `ALLOWED_ORIGIN`, added constant-time auth + D1 IP rate limiting (`10` failures / `15m`) + `15m` admin inactivity auto-lock + `docs/robots.txt`; vendored `lightweight-charts@4.2.1` locally in `docs/vendor/` with inline retry fallback; added `node:test` suite in `tests/js/tightcoil.test.js` wired into both workflows; added overlap-skip, `20m` timeout, stage timings, `scan_status` (`ok`/`slow`/`failed`), and `nse_holidays.json` holiday check.
+- **C1–C3 Performance & Repo Hygiene**: Added `deploy-pages.yml` + `MIGRATION.md` on `feature/c1-pages-data-branch`; capped `news.json` to 30 days / 20 items per stock and trimmed unused `summary.json` keys; split `sector.js` (`swing.js`, `journal.js`, `tools.js`) and `app.js` (`share-card.js`) into lazy-loaded modules.
+- **D1–D4 Cleanup**: Moved generated symbol lists into `docs/data/lists/`; removed remaining `TODO` in `sector_export.py`; replaced `resample("W-FRI")` with `_resample_weekly_friday_last` to eliminate pandas timedelta deprecation warnings.
 
 ## Priority 1 — Data Correctness (`providers.py`)
 

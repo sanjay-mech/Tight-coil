@@ -109,14 +109,32 @@ You can publish a free, auto-updated web dashboard with interactive **TradingVie
      - `TELEGRAM_BOT_TOKEN`
      - `TELEGRAM_CHAT_ID`
    - Never commit tokens in code or files. When both secrets are set, `export_site.py` sends a Telegram summary (symbol, timeframe, close, breakout level, stop, risk%) whenever NEW breakouts appear vs the previous run; when unset, alerts are skipped silently.
-6. **Trigger & Automate**: Go to **Actions → Update Tight-Coil Screener Site → Run workflow** once immediately. Afterwards:
-   - Intraday scanner (`export_site.py --output-dir docs/data`) runs every 15 minutes during weekday NSE hours (`09:15–16:00 IST`) and commits updates to `docs/data/` and `signals_log.csv`.
-   - Evening EOD Sector Data refresh (`export_site.py --sector-only --output-dir docs/data`) runs Mon–Fri at `19:15 IST` (`13:45 UTC`) so intraday scans stay fast.
-   - To re-seed `docs/data/sector/*.json` from `/reference/sector-desk/`, run `python tools/convert_sector_reference.py`. To refresh public NSE feeds (Bhavcopy prices, `allIndices`, corporate announcements) locally, run `python export_site.py --sector-only --output-dir docs/data`.
-   - Web dashboard features: **Scanner** (`1W/1D/1H/15M`, `All / F&O / Young IPO`, Market Read strip, Leading Sectors filter, clickable Sector `#Rank` badges), **Watchlist** (Coiling setups + local Holdings & Corporate Announcements), **Sectors** (Market Read, Last Sessions heatmap, Top 7 sectors & strongest stocks, Fresh Highs/Lows, NSE Indices ranking), **Rotation** (interactive Daily/Weekly RRG canvas), **Swing Setups** (Daily & Weekly setups by sector), **Trade Journal** (`localStorage` + R-multiple equity curve + JSON import/export), **Tools** (Stock Finder & unified Position Size Calculator synced with Chart Inspector), **How it works** drawer, `"?"` header tooltips, `Ctrl+K` / `Esc` search, CSV export, `NSE:SYMBOL` watchlist copy, and mobile cards (`<= 960px`).
+112. **Trigger & Automate**:
+    - **Intraday Scanner** (`.github/workflows/update-site.yml`): runs Mon–Fri every 15 minutes during NSE market hours (`09:15–16:00 IST`, plus `08:55 IST` pre-market digest) with `timeout-minutes: 20`, overlap-skip on schedule, `scan_status` (`ok`/`slow`/`failed`) reporting, and `git pull --rebase` retry. Scans NSE **F&O**, **Young IPO** (<1 year), and the **Liquid Universe** (MCap > ₹300 Cr and > ₹1 Cr daily traded value) stored in `docs/data/lists/`.
+    - **Evening Sector Job** (`.github/workflows/update-sector-data.yml`): runs Mon–Fri at `19:00 IST` (`13:30 UTC`), skips NSE holidays via `nse_holidays.json`, and runs `python sector_export.py` to refresh `docs/data/sector/*.json`.
+    - **Web Views**:
+      - **Scanner** (`1W/1D/1H/15M`, `All / F&O / Young IPO`, Market Read strip, Leading Sectors filter, clickable Industry `#Rank` badges)
+      - **Sectors** (Market Read, Last Sessions heatmap, Top 7 Industries & strongest stocks, Fresh Highs/Lows, 107-row NSE Sector Indices ranking)
+      - **Sector Leaders** (Industries, Sub-industries, and Sector Indices with 1D/1W/1M/3M equal-weight returns, Table & SVG Treemap Heat Map)
+      - **High Clusters** (Industries ranked by % of stocks at 3M & 1M highs)
+      - **Breadth Explorer** (lazy-loaded Web Worker gain scanner over 250-day `closes.json` with shareable `?bx_*` URLs)
+      - **Rotation (RRG)** (interactive Daily/Weekly Relative Rotation Graph across All Broad Sectors & All Fine Industries)
+      - **Swing Setups**, **Trade Journal** (`localStorage` + R-multiple equity curve), **Tools** (Stock Finder & Position Size Calculator)
+    - **Scoring & RS Formulas**:
+      - **NSE Index Score (0–100)**: percentile-ranked weighted blend of `1W (15%)`, `1M (30%)`, `3M (25%)`, `1Y (15%)`, and `52W-high proximity (15%)`, tie-broken deterministically by `1M`, `1W`, and name.
+      - **Stock RS Rating (1–99)**: percentile across tracked stocks using weighted `3M (40%) + 6M (20%) + 9M (20%) + 12M (20%)` returns (requires >= 60 bars; `< 60` bars displays `"—"`).
+    - **Admin Portal & Data Branch**:
+      - Admin portal lives at `docs/hashvika.html` (excluded via `noindex` + `docs/robots.txt`; see `ADMIN_DEPLOY.md` for GitHub PAT or Cloudflare Worker + D1 setup with `ALLOWED_ORIGIN` and rate limiting).
+      - See `MIGRATION.md` for the optional `data` branch + `deploy-pages.yml` GitHub Actions setup keeping `main` code-only.
 
 ## Running Tests
 
+Python test suite:
 ```bash
-python -m pytest -v
+python -m pytest -q
+```
+
+JavaScript (Node) test suite:
+```bash
+node --test tests/js/*.test.js
 ```
