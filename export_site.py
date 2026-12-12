@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import datetime as dt
 import html
 import json
@@ -1443,10 +1444,28 @@ def run_export(
                 skipped_sym_set.add(s)
     skipped_symbols = sorted(skipped_sym_set - evaluated_symbols_set)
 
+    total_elapsed_s = time.monotonic() - t0
+    export_elapsed_s = max(0.0, total_elapsed_s - elapsed_s)
+    scan_status = "slow" if total_elapsed_s > 720.0 else "ok"
+    prev_last_ok = ""
+    if summary_path.exists():
+        try:
+            prev_last_ok = str(json.loads(summary_path.read_text(encoding="utf-8")).get("last_ok") or "")
+        except Exception:
+            prev_last_ok = ""
+    last_ok = generated_at_utc if scan_status == "ok" else (prev_last_ok or generated_at_utc)
+
     summary_payload: Dict[str, Any] = {
         "generated_at_ist": generated_at,
         "generated_at_utc": generated_at_utc,
         "generated_iso": generated_iso,
+        "scan_status": scan_status,
+        "last_ok": last_ok,
+        "stage_timings": {
+            "scan_s": round(elapsed_s, 2),
+            "export_s": round(export_elapsed_s, 2),
+            "total_s": round(total_elapsed_s, 2),
+        },
         "daily_summary_date": daily_summary_date,
         "market_open": bool(is_market_open(now, cfg)),
         "is_holiday": is_holiday,
@@ -1468,6 +1487,20 @@ def run_export(
         "recent_signals": signals_tail,
     }
     _safe_write_text(summary_path, json.dumps(summary_payload, separators=(",", ":")))
+
+    step_summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if step_summary_path:
+        try:
+            with open(step_summary_path, "a", encoding="utf-8") as sf:
+                sf.write(
+                    "\n### Tight-Coil Export Timings\n"
+                    f"- **Scan status**: `{scan_status}` (last_ok: `{last_ok}`)\n"
+                    f"- **Provider + Scan**: `{elapsed_s:.2f}s`\n"
+                    f"- **Chart + JSON Export**: `{export_elapsed_s:.2f}s`\n"
+                    f"- **Total Exporter**: `{total_elapsed_s:.2f}s`\n"
+                )
+        except Exception:
+            pass
 
     if include_sector:
         try:

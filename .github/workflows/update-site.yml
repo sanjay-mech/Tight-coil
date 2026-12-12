@@ -21,12 +21,29 @@ concurrency:
 jobs:
   scan-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
+      - name: Skip scheduled run if another scan is already in progress
+        id: check_active
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            other=$(gh run list --repo "${{ github.repository }}" --workflow update-site.yml --status in_progress --json databaseId --jq "map(select(.databaseId != ${{ github.run_id }})) | length")
+            if [ "${other:-0}" -gt 0 ]; then
+              echo "Another update-site.yml run is already in progress ($other). Exiting cleanly."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.check_active.outputs.skip != 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.check_active.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -34,20 +51,25 @@ jobs:
           cache-dependency-path: requirements-ci.txt
 
       - name: Install CI dependencies
+        if: steps.check_active.outputs.skip != 'true'
         run: python -m pip install --upgrade pip && pip install -r requirements-ci.txt
 
       - name: Run test suite
+        if: steps.check_active.outputs.skip != 'true'
         run: python -m pytest -q
 
       - name: Set up Node.js
+        if: steps.check_active.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
       - name: Run JS test suite
+        if: steps.check_active.outputs.skip != 'true'
         run: node --test tests/js/*.test.js
 
       - name: Restore OHLCV parquet cache
+        if: steps.check_active.outputs.skip != 'true'
         uses: actions/cache/restore@v4
         with:
           path: cache
@@ -57,14 +79,14 @@ jobs:
             tightcoil-ohlcv-v1-
 
       - name: Send 08:55 IST Pre-Market Telegram Digest
-        if: github.event.schedule == '25 3 * * 1-5'
+        if: steps.check_active.outputs.skip != 'true' && github.event.schedule == '25 3 * * 1-5'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python export_site.py --premarket-digest --output-dir docs/data
 
       - name: Run Tight-Coil static site exporter
-        if: github.event.schedule != '25 3 * * 1-5'
+        if: steps.check_active.outputs.skip != 'true' && github.event.schedule != '25 3 * * 1-5'
         id: run_export
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -72,14 +94,22 @@ jobs:
         run: python export_site.py --output-dir docs/data --include-all-nse
 
       - name: Save OHLCV parquet cache (keeps incremental bars across runs)
-        if: always()
+        if: always() && steps.check_active.outputs.skip != 'true'
         uses: actions/cache/save@v4
         with:
           path: cache
           key: tightcoil-ohlcv-v2-${{ github.run_id }}
 
       - name: Commit updated scanner data
+        if: steps.check_active.outputs.skip != 'true'
         run: |
+          t_start=$(date +%s)
+          for f in docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt; do
+            if [ ! -e "$f" ]; then
+              echo "::error::Missing expected scanner output: $f"
+              exit 1
+            fi
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/data/summary.json docs/data/charts signals_log.csv young_ipo_symbols.txt fno_symbols.txt liquid_mcap_300_symbols.txt
@@ -87,12 +117,48 @@ jobs:
             echo "No changes in scanner data or signals_log.csv to commit."
           else
             git commit -m "chore: update screener site data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+            pushed=0
             for attempt in 1 2 3; do
               git pull --rebase --autostash origin main
               if git push; then
-                exit 0
+                pushed=1
+                break
               fi
               sleep 3
             done
-            exit 1
+            if [ "$pushed" -ne 1 ]; then
+              exit 1
+            fi
+          fi
+          t_end=$(date +%s)
+          echo "- **Commit & Push**: $((t_end - t_start))s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Mark scan failed in summary.json
+        if: failure() && steps.check_active.outputs.skip != 'true'
+        run: |
+          if [ -f docs/data/summary.json ]; then
+            python - << 'PY'
+          import json, datetime as dt
+          from pathlib import Path
+          p = Path("docs/data/summary.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          if not data.get("last_ok"):
+              data["last_ok"] = data.get("generated_at_utc") or ""
+          data["scan_status"] = "failed"
+          data["last_failed_utc"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          p.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+          PY
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/data/summary.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: mark scan_status=failed ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+              for attempt in 1 2 3; do
+                git pull --rebase --autostash origin main
+                if git push; then
+                  exit 0
+                fi
+                sleep 3
+              done
+            fi
           fi

@@ -97,7 +97,15 @@
     } else if (ageMin != null && !marketOpen) {
       scanTip = `Market closed (${s.is_holiday ? "NSE Holiday" : "outside 09:15–15:30 IST"}). Showing latest scan: ${s.generated_at_ist || "-"}.`;
     }
-    const scanText = `Scan: ${(s && s.generated_at_ist) || "-"}`;
+    let scanText = `Scan: ${(s && s.generated_at_ist) || "-"}`;
+    if (s && s.scan_status === "failed") {
+      scanCls = "pill-stale-danger";
+      scanText = "Scan: FAILED (!)";
+      scanTip = `Warning: Last scheduled scan failed — serving last good data (${s.last_ok || s.generated_at_ist || "-"}).`;
+    } else if (s && s.scan_status === "slow") {
+      scanCls = "pill-stale-warn";
+      scanTip = `Warning: Last scan took >12m (slow). Last OK: ${s.last_ok || s.generated_at_ist || "-"}.`;
+    }
 
     const secAsof = (sectorMeta && sectorMeta.sectors && sectorMeta.sectors.asof)
       || (sectorMeta && sectorMeta.read && sectorMeta.read.asof)

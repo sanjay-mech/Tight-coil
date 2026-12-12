@@ -154,6 +154,15 @@ test("Data-age stamp logic skips weekends/holidays and flags stale scans", () =>
   assert.equal(stamps.scanStale, true);
   assert.equal(stamps.scanCls, "pill-stale-warn");
   assert.equal(stamps.sectorsStale, false);
+
+  const failedStamps = alerts.getFreshnessStamps(
+    { ...summary, scan_status: "failed", last_ok: "2026-12-14T05:00:00Z" },
+    null,
+    { marketOpen: false },
+    nowMs
+  );
+  assert.equal(failedStamps.scanCls, "pill-stale-danger");
+  assert.ok(failedStamps.scanText.includes("FAILED"));
 });
 
 test("Export helpers: TradingView text has no disclaimer, CSV includes disclaimer & escaping", () => {
