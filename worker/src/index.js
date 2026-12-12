@@ -17,32 +17,57 @@ function istDayString(nowMs = Date.now()) {
   return ist.toISOString().slice(0, 10);
 }
 
-function corsHeaders(env) {
+const ADMIN_RATE_WINDOW_SEC = 15 * 60;
+const ADMIN_RATE_MAX_FAILURES = 10;
+
+function allowedOrigin(env) {
+  const configured = String((env && env.ALLOWED_ORIGIN) || "").trim();
+  return configured || "https://sanjay-mech.github.io";
+}
+
+function isOriginAllowed(request, env) {
+  const origin = request.headers.get("Origin");
+  if (!origin) return true;
+  const allowed = allowedOrigin(env)
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return allowed.includes(origin);
+}
+
+function corsHeaders(env, request) {
+  const reqOrigin = request && request.headers ? request.headers.get("Origin") : "";
+  const allowedList = allowedOrigin(env).split(",").map((s) => s.trim()).filter(Boolean);
+  const allowVal = reqOrigin && allowedList.includes(reqOrigin) ? reqOrigin : allowedList[0];
   return {
-    "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "*",
+    "Access-Control-Allow-Origin": allowVal,
+    "Vary": "Origin",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
   };
 }
 
-function jsonResp(data, status, env) {
+function jsonResp(data, status, env, request, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
-      ...corsHeaders(env),
+      ...corsHeaders(env, request),
+      ...extraHeaders,
     },
   });
 }
 
 function constantTimeEquals(a, b) {
   if (typeof a !== "string" || typeof b !== "string") return false;
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    const ca = i < a.length ? a.charCodeAt(i) : 0;
+    const cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
   }
   return diff === 0;
 }
@@ -111,17 +136,93 @@ function sanitizePromotions(payload) {
   return { telegram, sponsors };
 }
 
+async function ensureRateLimitTable(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS admin_rate_limits (
+       ip_hash TEXT PRIMARY KEY,
+       failures INTEGER NOT NULL DEFAULT 0,
+       window_start INTEGER NOT NULL
+     )`
+  ).run();
+}
+
+async function checkAdminRateLimit(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown";
+  const ipHash = await sha256Hex(ip);
+  const nowSec = Math.floor(Date.now() / 1000);
+  try {
+    await ensureRateLimitTable(env);
+    const row = await env.DB.prepare(
+      "SELECT failures, window_start FROM admin_rate_limits WHERE ip_hash = ?"
+    ).bind(ipHash).first();
+    if (row && nowSec - Number(row.window_start || 0) < ADMIN_RATE_WINDOW_SEC) {
+      if (Number(row.failures || 0) >= ADMIN_RATE_MAX_FAILURES) {
+        const retryAfter = Math.max(1, ADMIN_RATE_WINDOW_SEC - (nowSec - Number(row.window_start)));
+        return { limited: true, ipHash, retryAfter };
+      }
+    }
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "rate_limit_read_error", msg: String(err && err.message || err) }));
+  }
+  return { limited: false, ipHash, retryAfter: 0 };
+}
+
+async function recordAdminAuthFailure(ipHash, path, env) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  let nextFailures = 1;
+  try {
+    await ensureRateLimitTable(env);
+    const row = await env.DB.prepare(
+      "SELECT failures, window_start FROM admin_rate_limits WHERE ip_hash = ?"
+    ).bind(ipHash).first();
+    if (row && nowSec - Number(row.window_start || 0) < ADMIN_RATE_WINDOW_SEC) {
+      nextFailures = Number(row.failures || 0) + 1;
+      await env.DB.prepare(
+        "UPDATE admin_rate_limits SET failures = ? WHERE ip_hash = ?"
+      ).bind(nextFailures, ipHash).run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO admin_rate_limits (ip_hash, failures, window_start) VALUES (?, 1, ?)
+         ON CONFLICT(ip_hash) DO UPDATE SET failures = 1, window_start = excluded.window_start`
+      ).bind(ipHash, nowSec).run();
+    }
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "rate_limit_write_error", msg: String(err && err.message || err) }));
+  }
+  console.warn(JSON.stringify({
+    event: "admin_auth_failed",
+    path,
+    ip_hash: ipHash,
+    failures: nextFailures,
+    ts: new Date().toISOString(),
+  }));
+}
+
+async function clearAdminAuthFailures(ipHash, env) {
+  try {
+    await env.DB.prepare("DELETE FROM admin_rate_limits WHERE ip_hash = ?").bind(ipHash).run();
+  } catch {}
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders(env) });
+      if (!isOriginAllowed(request, env)) {
+        return jsonResp({ ok: false, error: "Origin not allowed" }, 403, env, request);
+      }
+      return new Response(null, { status: 204, headers: corsHeaders(env, request) });
+    }
+
+    if ((request.method === "POST" || path.startsWith("/api/admin")) && !isOriginAllowed(request, env)) {
+      console.warn(JSON.stringify({ event: "origin_rejected", path, origin: request.headers.get("Origin") || "" }));
+      return jsonResp({ ok: false, error: "Origin not allowed" }, 403, env, request);
     }
 
     if (path === "/api/health" && request.method === "GET") {
-      return jsonResp({ ok: true, time: new Date().toISOString() }, 200, env);
+      return jsonResp({ ok: true, time: new Date().toISOString() }, 200, env, request);
     }
 
     if (path === "/api/public" && request.method === "GET") {
@@ -132,7 +233,8 @@ export default {
           sponsors: (promos.sponsors || []).filter((s) => s.enabled && s.url),
         },
         200,
-        env
+        env,
+        request
       );
     }
 
@@ -141,7 +243,7 @@ export default {
       try {
         body = await request.json();
       } catch {
-        return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env);
+        return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env, request);
       }
       const nowSec = Math.floor(Date.now() / 1000);
       const day = istDayString();
@@ -158,7 +260,7 @@ export default {
             .bind(promoId, day)
             .run();
         }
-        return jsonResp({ ok: true }, 200, env);
+        return jsonResp({ ok: true }, 200, env, request);
       }
 
       const rawId = String(body.vid || request.headers.get("CF-Connecting-IP") || "anon");
@@ -193,13 +295,25 @@ export default {
         await env.DB.prepare("DELETE FROM seen_visitors WHERE last_seen < ?").bind(cutoffSec).run();
       }
       void ins;
-      return jsonResp({ ok: true }, 200, env);
+      return jsonResp({ ok: true }, 200, env, request);
     }
 
     if (path === "/api/admin/stats" && request.method === "GET") {
-      if (!isAuthorized(request, env)) {
-        return jsonResp({ ok: false, error: "Unauthorized — invalid Admin Secret" }, 401, env);
+      const rl = await checkAdminRateLimit(request, env);
+      if (rl.limited) {
+        return jsonResp(
+          { ok: false, error: "Too many failed attempts. Try again later." },
+          429,
+          env,
+          request,
+          { "Retry-After": String(rl.retryAfter) }
+        );
       }
+      if (!isAuthorized(request, env)) {
+        await recordAdminAuthFailure(rl.ipHash, path, env);
+        return jsonResp({ ok: false, error: "Unauthorized — invalid Admin Secret" }, 401, env, request);
+      }
+      await clearAdminAuthFailures(rl.ipHash, env);
       const nowSec = Math.floor(Date.now() / 1000);
       const today = istDayString();
       const weekStart = istDayString(Date.now() - 6 * 86400 * 1000);
@@ -250,19 +364,32 @@ export default {
           promotions: promos,
         },
         200,
-        env
+        env,
+        request
       );
     }
 
     if (path === "/api/admin/promotions" && request.method === "POST") {
-      if (!isAuthorized(request, env)) {
-        return jsonResp({ ok: false, error: "Unauthorized — invalid Admin Secret" }, 401, env);
+      const rl = await checkAdminRateLimit(request, env);
+      if (rl.limited) {
+        return jsonResp(
+          { ok: false, error: "Too many failed attempts. Try again later." },
+          429,
+          env,
+          request,
+          { "Retry-After": String(rl.retryAfter) }
+        );
       }
+      if (!isAuthorized(request, env)) {
+        await recordAdminAuthFailure(rl.ipHash, path, env);
+        return jsonResp({ ok: false, error: "Unauthorized — invalid Admin Secret" }, 401, env, request);
+      }
+      await clearAdminAuthFailures(rl.ipHash, env);
       let body = {};
       try {
         body = await request.json();
       } catch {
-        return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env);
+        return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env, request);
       }
       const clean = sanitizePromotions(body);
       const nowIso = new Date().toISOString();
@@ -273,9 +400,9 @@ export default {
         .bind(JSON.stringify(clean), nowIso)
         .run();
 
-      return jsonResp({ ok: true, updatedAt: nowIso, promotions: clean }, 200, env);
+      return jsonResp({ ok: true, updatedAt: nowIso, promotions: clean }, 200, env, request);
     }
 
-    return jsonResp({ ok: false, error: "Not found" }, 404, env);
+    return jsonResp({ ok: false, error: "Not found" }, 404, env, request);
   },
 };

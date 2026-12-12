@@ -66,8 +66,8 @@
         </div>
         <div class="admin-field">
           <label for="ghTokenInput">GitHub Personal Access Token (PAT)</label>
-          <input type="password" id="ghTokenInput" autocomplete="current-password" placeholder="github_pat_... or ghp_..." />
-          <span class="field-hint">Create a Fine-Grained Token on GitHub &rarr; Settings &rarr; Developer settings with <code>Contents: Read and write</code> on <code>Tight-coil</code>.</span>
+          <input type="password" id="ghTokenInput" autocomplete="off" placeholder="github_pat_..." />
+          <span class="field-hint"><strong>Security:</strong> Use a Fine-Grained Token limited to <code>sanjay-mech/Tight-coil</code> (<code>Contents: Read &amp; write</code>) with an expiry. Kept in memory only &amp; auto-clears after 15m inactivity.</span>
         </div>
         <div id="ghErrorBox" class="error-card hidden" role="alert"></div>
         <div class="admin-login-actions">

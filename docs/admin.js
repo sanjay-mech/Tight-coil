@@ -574,10 +574,19 @@
     document.getElementById("previewModeBtn")?.addEventListener("click", enterPreview);
     document.getElementById("previewModeBtnAlt")?.addEventListener("click", enterPreview);
 
-    document.getElementById("adminSignOutBtn")?.addEventListener("click", () => {
+    const INACTIVITY_MS = 15 * 60 * 1000;
+    let inactivityTimer = null;
+
+    const signOut = (reason) => {
       state.secret = "";
       state.ghToken = "";
+      state.ghSha = "";
+      state.stats = null;
       state.mode = "locked";
+      if (inactivityTimer) {
+        clearTimeout(inactivityTimer);
+        inactivityTimer = null;
+      }
       const sInp = document.getElementById("adminSecretInput");
       const gInp = document.getElementById("ghTokenInput");
       if (sInp) sInp.value = "";
@@ -585,7 +594,31 @@
       document.getElementById("adminDash")?.classList.add("hidden");
       document.getElementById("adminSignOutBtn")?.classList.add("hidden");
       document.getElementById("adminLoginCard")?.classList.remove("hidden");
-      document.getElementById("adminModePill").textContent = "Locked";
+      const pill = document.getElementById("adminModePill");
+      if (pill) pill.textContent = "Locked";
+      if (reason) {
+        const errBox = document.getElementById("ghErrorBox");
+        if (errBox) {
+          errBox.textContent = reason;
+          errBox.classList.remove("hidden");
+        }
+      }
+    };
+
+    const bumpInactivity = () => {
+      if (state.mode === "locked") return;
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      inactivityTimer = setTimeout(() => {
+        signOut("Session locked after 15 minutes of inactivity. Credentials cleared from memory.");
+      }, INACTIVITY_MS);
+    };
+
+    ["pointerdown", "keydown", "input", "click"].forEach((evt) => {
+      document.addEventListener(evt, bumpInactivity, { passive: true });
+    });
+
+    document.getElementById("adminSignOutBtn")?.addEventListener("click", () => {
+      signOut("");
     });
 
     document.getElementById("refreshStatsBtn")?.addEventListener("click", refreshStats);
