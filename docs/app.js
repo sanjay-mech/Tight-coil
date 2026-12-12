@@ -950,6 +950,16 @@
     if (uFno) uFno.textContent = String(fnoN);
     if (uIpo) uIpo.textContent = String(ipoN);
 
+    const univSelect = document.getElementById("toolbarUnivSelect");
+    if (univSelect) {
+      const optAll = univSelect.querySelector('option[value="ALL"]');
+      const optFno = univSelect.querySelector('option[value="F&O"]');
+      const optIpo = univSelect.querySelector('option[value="YoungIPO"]');
+      if (optAll) optAll.textContent = `Universe: Liquid >300Cr (${totalN.toLocaleString("en-IN")})`;
+      if (optFno) optFno.textContent = `Universe: NSE F&O (${fnoN.toLocaleString("en-IN")})`;
+      if (optIpo) optIpo.textContent = `Universe: Young IPOs (${ipoN.toLocaleString("en-IN")})`;
+    }
+
     const pop = document.getElementById("skippedPopover");
     if (pop) {
       const skipped = s.skipped_symbols || [];

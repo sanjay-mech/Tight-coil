@@ -280,19 +280,26 @@
               </aside>
             </div>
 
-            <div class="hero-counts-right hero-coverage-wrap" style="display:none;">
-              <button type="button" class="hero-counts-btn" id="heroCoverageBtn" aria-expanded="false" aria-controls="skippedPopover" title="Click to inspect skipped symbols">
-                <span id="heroCountsLine">Loading counts...</span>
-              </button>
-              <div id="skippedPopover" class="tooltip-popover hidden" role="dialog" aria-label="Skipped symbols"></div>
-            </div>
-
-            <div class="kpi-bento-grid" id="kpiGrid">
-              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
-              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
-              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
-              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
-            </div>
+            <section class="stat-panel-card" aria-label="Today's setups">
+              <header class="stat-panel-head">
+                <div class="stat-panel-title-group">
+                  <span class="live-chip">LIVE</span>
+                  <h2 class="stat-panel-title">Today's setups</h2>
+                </div>
+                <div class="hero-counts-right hero-coverage-wrap">
+                  <button type="button" class="stat-coverage-chip" id="heroCoverageBtn" aria-expanded="false" aria-controls="skippedPopover" title="Click to inspect skipped symbols">
+                    <span id="heroCountsLine">Loading counts...</span>
+                  </button>
+                  <div id="skippedPopover" class="tooltip-popover hidden" role="dialog" aria-label="Skipped symbols"></div>
+                </div>
+              </header>
+              <div class="kpi-bento-grid" id="kpiGrid">
+                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+              </div>
+            </section>
 
             <!-- Scan Timeframe + Universe + Filter Toolbar (Single Row) -->
             <div class="scan-control-box" id="scannerToolbarBox">

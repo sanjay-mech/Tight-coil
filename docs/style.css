@@ -4935,3 +4935,227 @@ a.sd-more-item {
     width: 120px;
   }
 }
+
+/* ==========================================================================
+   GROUP 4: STAT PANEL, TOOLBAR & TABLE CARD
+   ========================================================================== */
+.stat-panel-card {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  margin-bottom: 14px;
+  overflow: visible;
+}
+
+.stat-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 16px;
+  border-bottom: 2px solid var(--edge);
+}
+
+.stat-panel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1.5px solid var(--edge);
+  border-radius: 999px;
+  background: var(--lime);
+  color: #15130F;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.stat-panel-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.stat-coverage-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1.5px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stat-coverage-chip:hover {
+  background: var(--hover-row);
+}
+
+.stat-panel-card .kpi-bento-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+}
+
+.stat-panel-card .kpi-link-card,
+.stat-panel-card .bento-cell {
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent;
+  padding: 14px 16px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: background 110ms ease;
+}
+
+.stat-panel-card .kpi-link-card:hover {
+  background: var(--hover-row);
+}
+
+.stat-panel-card .kpi-link-card + .kpi-link-card {
+  border-left: 2px solid var(--edge) !important;
+}
+
+.stat-panel-card .bento-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat-panel-card .bento-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.stat-panel-card .bento-tag {
+  border-radius: 999px;
+  border: 1.5px solid var(--edge);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.bento-tag.bg-neutral {
+  background: var(--neutral-tag);
+  color: var(--ink-2);
+}
+
+.stat-panel-card .bento-val {
+  font-family: var(--mono);
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.05;
+  margin: 8px 0 4px;
+  color: var(--ink);
+}
+
+.stat-panel-card .bento-val.pos {
+  color: var(--up);
+}
+
+.stat-panel-card .bento-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+@media (max-width: 900px) {
+  .stat-panel-card .kpi-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .stat-panel-card .kpi-link-card:nth-child(3) {
+    border-left: none !important;
+  }
+  .stat-panel-card .kpi-link-card:nth-child(n+3) {
+    border-top: 2px solid var(--edge) !important;
+  }
+}
+
+/* Toolbar & Table Card Polish */
+#scannerToolbarBox {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+
+#scannerToolbarBox .scan-box-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#scannerToolbarBox .seg-btn {
+  font-family: var(--mono);
+  font-weight: 800;
+}
+
+#scannerToolbarBox .seg-btn.active {
+  background: var(--yellow);
+  color: #15130F;
+}
+
+#scannerToolbarBox .filter-chip-btn {
+  border-radius: 999px;
+}
+
+#scannerToolbarBox .filter-chip-btn[aria-pressed="true"] {
+  background: var(--yellow);
+  color: #15130F;
+}
+
+.card-frame {
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+  border-bottom: 2px solid var(--edge);
+}
+
+.data-table tbody tr:hover,
+.data-table tbody tr:focus-visible {
+  background: var(--hover-row);
+}
+
+.tag {
+  border-radius: 999px;
+}
