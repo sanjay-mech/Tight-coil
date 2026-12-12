@@ -560,44 +560,66 @@
     const nOff = hasNifty ? `${Number(rd.nifty_pct_from_high).toFixed(1)}%` : "\u2014";
     const h52 = rd.today.h52 ?? "\u2014";
     const l52 = rd.today.l52 ?? "\u2014";
+    const trackedN = rd.total_stocks != null ? Number(rd.total_stocks).toLocaleString("en-IN") : "\u2014";
     host.classList.remove("hidden");
-    host.setAttribute("role", "button");
-    host.setAttribute("tabindex", "0");
-    host.setAttribute("title", "Open Sectors view & full market breadth");
+    host.removeAttribute("role");
+    host.removeAttribute("tabindex");
     host.innerHTML = `
-      <div class="sd-mread-left">
-        <span class="sd-mread-label">MARKET READ</span>
+      <div class="hero-mread-top">
         <span class="idx-chip ${vCls}">${esc(v)}</span>
-        <div class="sd-mread-metrics">
-          <div class="sd-mread-metric">
-            <span class="sd-mread-mlbl">Above 50-DMA</span>
-            <strong class="sd-mread-mval">${esc(p50)}</strong>
-          </div>
-          <div class="sd-mread-metric">
-            <span class="sd-mread-mlbl">Nifty vs 52W high</span>
-            <strong class="sd-mread-mval">${esc(nOff)}</strong>
-          </div>
-          <div class="sd-mread-metric">
-            <span class="sd-mread-mlbl">52W highs / lows</span>
-            <strong class="sd-mread-mval"><span class="pos">${esc(h52)}</span> / <span class="neg">${esc(l52)}</span></strong>
-          </div>
-        </div>
+        <strong class="hero-mread-title">Market Read (${esc(trackedN)} tracked)</strong>
+        <span class="hero-mread-mono">&gt;50DMA: ${esc(p50)} &nbsp; Nifty vs 52W High: ${esc(nOff)}</span>
       </div>
-      <div class="sd-mread-right">
-        ${rd.asof ? `<span class="sd-mread-asof">as of ${esc(rd.asof)}</span>` : ""}
-        <span class="sd-mread-open">Open sectors</span>
+      <div class="hero-mread-bot">
+        <span class="hero-mread-hl">52W H/L: <strong class="pos">${esc(h52)}</strong> / <strong class="neg">${esc(l52)}</strong></span>
+        ${rd.asof ? `<span class="hero-mread-asof">as of ${esc(rd.asof)}</span>` : ""}
+        <button type="button" class="press hero-sectors-btn" id="heroSectorsDeskBtn">Sectors Desk &rarr;</button>
       </div>
     `;
-    if (!host.getAttribute("data-mread-wired")) {
-      host.setAttribute("data-mread-wired", "1");
-      host.addEventListener("click", () => goTo("sectors"));
-      host.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          goTo("sectors");
-        }
+    host.querySelector("#heroSectorsDeskBtn")?.addEventListener("click", () => goTo("sectors"));
+  }
+
+  function renderLeadingIndustries() {
+    const listEl = document.getElementById("leadingIndList");
+    const asofEl = document.getElementById("leadingIndAsof");
+    const footLink = document.getElementById("openSectorsFootLink");
+    if (footLink && !footLink.getAttribute("data-wired")) {
+      footLink.setAttribute("data-wired", "1");
+      footLink.addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        goTo("sectors");
       });
     }
+    if (!listEl) return;
+    const secData = state.sectorMeta.sectors;
+    const rows = secData && Array.isArray(secData.top_sectors) ? secData.top_sectors.slice(0, 7) : [];
+    if (asofEl) {
+      asofEl.textContent = secData && secData.asof ? `as of ${secData.asof}` : "\u2014";
+    }
+    if (!rows.length) {
+      listEl.innerHTML = '<div class="empty-state-box">Industry rankings unavailable.</div>';
+      return;
+    }
+    listEl.innerHTML = rows.map((row, idx) => {
+      const rank = Number(row.rank || idx + 1);
+      const score = Math.max(0, Math.min(100, Math.round(Number(row.score) || 0)));
+      const barCls = rank <= 3 ? "is-top3" : "is-next4";
+      return `
+        <button type="button" class="lead-ind-row" data-sector="${esc(row.sector)}" title="Open ${esc(row.sector)} in Sectors">
+          <span class="lead-ind-rank">${rank}</span>
+          <span class="lead-ind-name">${esc(row.sector)}</span>
+          <span class="lead-ind-bar" aria-hidden="true"><span class="lead-ind-fill ${barCls}" style="width:${score}%"></span></span>
+          <span class="lead-ind-score">${score}</span>
+        </button>
+      `;
+    }).join("");
+    listEl.querySelectorAll(".lead-ind-row").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sec = btn.getAttribute("data-sector") || "";
+        goTo("sectors", { sectorFocus: sec });
+      });
+    });
   }
 
   async function loadSectorMetaLight(forceReload) {
@@ -615,6 +637,7 @@
       state.sectorMeta.staleDays = countTradingDaysSince(asof);
       renderTopAndHero();
       renderMarketReadStrip();
+      renderLeadingIndustries();
       if (state.summary) {
         renderTables();
         renderSignalsLog();
@@ -885,6 +908,19 @@
         `<span class="pill ${fresh.cls}"${scanTip ? ` title="${esc(scanTip)}"` : ""}>${esc(fresh.text)}</span>`,
         secText ? `<span class="pill ${secCls}"${secTip ? ` title="${esc(secTip)}"` : ""}>${esc(secText)}</span>` : "",
       ].filter(Boolean).join("");
+    }
+
+    const heroChipsEl = document.getElementById("heroChipsRow");
+    if (heroChipsEl) {
+      const scanStamp = s.generated_at_ist ? `Scan: ${s.generated_at_ist}` : fresh.text;
+      heroChipsEl.innerHTML = `
+        <span class="pill pill-hero-market ${marketCls}"><span class="ring-dot" aria-hidden="true"></span>${esc(marketText)}</span>
+        <span class="pill pill-hero-scan">${esc(scanStamp)}</span>
+        <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="pill pill-hero-tg">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          <span>@tradematricx</span>
+        </a>
+      `;
     }
 
     const fnoN = Number(counts["F&O"] ?? 0);

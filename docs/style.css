@@ -4588,3 +4588,350 @@ a.sd-more-item {
     flex-shrink: 0;
   }
 }
+
+/* ==========================================================================
+   GROUP 3: HERO ROW & LEADING INDUSTRIES CARD
+   ========================================================================== */
+.hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+
+.hero-left {
+  flex: 1 1 460px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hero-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.pill-hero-market {
+  background: var(--lime);
+  color: #15130F;
+}
+
+.pill-hero-market.pill-closed {
+  background: var(--lime);
+  color: #15130F;
+}
+
+.pill-hero-market .ring-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid #15130F;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.pill-hero-market.pill-live .ring-dot {
+  background: #1B6B34;
+}
+
+.pill-hero-scan {
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--mono);
+}
+
+.pill-hero-tg {
+  background: var(--cyan);
+  color: #15130F;
+  text-decoration: none;
+}
+
+.pill-hero-tg:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--sh-sm);
+}
+
+.hero-brand-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero-brand-name {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.hero-nse-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+  background: var(--yellow);
+  color: #15130F;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: var(--sh-sm);
+}
+
+.hero-display-title {
+  margin: 0;
+  font-size: clamp(44px, 5.2vw, 76px);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+
+.hero-coil-line {
+  margin: 6px 0 2px;
+  font-size: clamp(20px, 2.2vw, 28px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.hero-highlight {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
+  background: var(--yellow);
+  color: #15130F;
+  box-shadow: var(--sh);
+}
+
+.hero-desc {
+  margin: 4px 0 6px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-3);
+  max-width: 58ch;
+}
+
+.hero-desc strong {
+  color: var(--ink);
+}
+
+.hero-market-read {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.hero-mread-top,
+.hero-mread-bot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+
+.hero-mread-title {
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.hero-mread-mono,
+.hero-mread-hl,
+.hero-mread-asof {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.hero-mread-hl .pos {
+  color: var(--up);
+}
+
+.hero-mread-hl .neg {
+  color: var(--down);
+}
+
+.hero-sectors-btn {
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+/* Leading Industries Card */
+.leading-ind-card {
+  flex: 1 1 400px;
+  min-width: 0;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 310px;
+}
+
+.lead-ind-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lead-ind-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lead-ind-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.top7-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1.5px solid var(--edge);
+  border-radius: 999px;
+  background: var(--yellow);
+  color: #15130F;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.lead-ind-asof {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.lead-ind-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.lead-ind-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 3px 4px;
+  border: 1.5px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  text-align: left;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+
+.lead-ind-row:hover {
+  background: var(--hover-row);
+  border-color: var(--edge);
+}
+
+.lead-ind-rank {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.lead-ind-name {
+  width: 170px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lead-ind-bar {
+  flex: 1;
+  min-width: 40px;
+  height: 12px;
+  border: 1.5px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.lead-ind-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.lead-ind-fill.is-top3 {
+  background: var(--lime);
+}
+
+.lead-ind-fill.is-next4 {
+  background: var(--yellow);
+}
+
+.lead-ind-score {
+  width: 28px;
+  flex-shrink: 0;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.lead-ind-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1.5px solid var(--divider);
+  font-size: 12px;
+}
+
+.lead-ind-note {
+  color: var(--ink-3);
+}
+
+.lead-ind-link {
+  font-weight: 800;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .lead-ind-name {
+    width: 120px;
+  }
+}

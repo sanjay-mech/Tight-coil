@@ -237,22 +237,55 @@
           <div id="promoBannerSlot" class="promo-banner-slot hidden"></div>
           <div id="loadErrorBanner" class="error-card hidden" role="alert"></div>
 
-          <!-- Compact Scanner Hero + Market Read + 4 Stat Cards -->
+          <!-- Scanner Hero Row + Leading Industries + Stat Panel -->
           <section class="scanner-hero-wrap" id="scannerHeroSection" aria-label="Overview">
-            <div class="compact-hero-row">
-              <div>
-                <h1 class="compact-hero-title">Momentum setups</h1>
-                <p class="compact-hero-sub">Tightly coiled NSE breakouts across 1W, 1D, 1H and 15M charts.</p>
+            <div class="hero-row">
+              <div class="hero-left">
+                <div class="hero-chips-row" id="heroChipsRow">
+                  <span class="pill pill-closed"><span class="status-dot" aria-hidden="true"></span>Loading...</span>
+                </div>
+                <div class="hero-brand-line">
+                  <span class="hero-brand-name">Tight-Coil.</span>
+                  <span class="hero-nse-pill">NSE Screener</span>
+                </div>
+                <h1 class="hero-display-title">Momentum<br />setups.</h1>
+                <p class="hero-coil-line">Tightly coiled for <span class="hero-highlight">breakouts.</span></p>
+                <p class="hero-desc">Volatility contraction &amp; EMA-stacked breakouts across <strong>NSE F&amp;O</strong> and <strong>Young IPOs (&lt; 1Y)</strong> on 1W, 1D, 1H &amp; 15M charts.</p>
+                <div id="marketReadStrip" class="hero-market-read" aria-label="Market read summary">
+                  <div class="skeleton skeleton-line-sm"></div>
+                </div>
               </div>
-              <div class="hero-counts-right hero-coverage-wrap">
-                <button type="button" class="hero-counts-btn" id="heroCoverageBtn" aria-expanded="false" aria-controls="skippedPopover" title="Click to inspect skipped symbols">
-                  <span id="heroCountsLine">Loading counts...</span>
-                </button>
-                <div id="skippedPopover" class="tooltip-popover hidden" role="dialog" aria-label="Skipped symbols"></div>
-              </div>
+
+              <aside class="leading-ind-card" id="leadingIndustriesCard" aria-label="Leading industries">
+                <div class="lead-ind-head">
+                  <div class="lead-ind-title-group">
+                    <h2 class="lead-ind-title">Leading industries</h2>
+                    <span class="top7-chip">TOP 7</span>
+                  </div>
+                  <span class="lead-ind-asof" id="leadingIndAsof">&mdash;</span>
+                </div>
+                <div class="lead-ind-list" id="leadingIndList">
+                  <div class="skeleton skeleton-row"></div>
+                  <div class="skeleton skeleton-row"></div>
+                  <div class="skeleton skeleton-row"></div>
+                  <div class="skeleton skeleton-row"></div>
+                  <div class="skeleton skeleton-row"></div>
+                  <div class="skeleton skeleton-row"></div>
+                  <div class="skeleton skeleton-row"></div>
+                </div>
+                <div class="lead-ind-foot">
+                  <span class="lead-ind-note">Ranked by the Tight-Coil sector score</span>
+                  <a href="?view=sectors" class="lead-ind-link" id="openSectorsFootLink">Open sectors</a>
+                </div>
+              </aside>
             </div>
 
-            <div id="marketReadStrip" class="sd-market-strip hidden" aria-label="Market read summary"></div>
+            <div class="hero-counts-right hero-coverage-wrap" style="display:none;">
+              <button type="button" class="hero-counts-btn" id="heroCoverageBtn" aria-expanded="false" aria-controls="skippedPopover" title="Click to inspect skipped symbols">
+                <span id="heroCountsLine">Loading counts...</span>
+              </button>
+              <div id="skippedPopover" class="tooltip-popover hidden" role="dialog" aria-label="Skipped symbols"></div>
+            </div>
 
             <div class="kpi-bento-grid" id="kpiGrid">
               <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
