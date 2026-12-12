@@ -575,6 +575,10 @@
         ${rd.asof ? `<span class="hero-mread-asof">as of ${esc(rd.asof)}</span>` : ""}
         <button type="button" class="press hero-sectors-btn" id="heroSectorsDeskBtn">Sectors Desk &rarr;</button>
       </div>
+      <div class="hero-mread-mobile">
+        <span class="idx-chip ${vCls}">${esc(v)}</span>
+        <span class="hero-mread-mono">&gt;50DMA ${esc(p50)} &middot; Nifty ${esc(nOff)} &middot; H/L <strong class="pos">${esc(h52)}</strong>/<strong class="neg">${esc(l52)}</strong></span>
+      </div>
     `;
     host.querySelector("#heroSectorsDeskBtn")?.addEventListener("click", () => goTo("sectors"));
   }

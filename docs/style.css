@@ -5009,6 +5009,7 @@ a.sd-more-item {
   gap: 0 !important;
   margin: 0 !important;
   border: none !important;
+  background: var(--surface) !important;
 }
 
 .stat-panel-card .kpi-link-card,
@@ -5016,7 +5017,7 @@ a.sd-more-item {
   border: none !important;
   border-radius: 0 !important;
   box-shadow: none !important;
-  background: transparent;
+  background: var(--surface) !important;
   padding: 14px 16px;
   text-align: left;
   display: flex;
@@ -5026,7 +5027,7 @@ a.sd-more-item {
 }
 
 .stat-panel-card .kpi-link-card:hover {
-  background: var(--hover-row);
+  background: var(--hover-row) !important;
 }
 
 .stat-panel-card .kpi-link-card + .kpi-link-card {
@@ -5398,5 +5399,143 @@ a.sd-more-item {
     position: absolute;
     top: 0;
     right: 0;
+  }
+}
+
+/* ==========================================================================
+   GROUP 6: MOBILE LAYOUT (<= 760px / 390px)
+   ========================================================================== */
+.hero-mread-mobile {
+  display: none;
+}
+
+.mobile-nse-pill {
+  font-size: 11px;
+  padding: 3px 10px;
+}
+
+@media (max-width: 760px) {
+  .mobile-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    min-height: 54px;
+    padding: 6px 12px;
+    background: var(--surface);
+    border-bottom: 2px solid var(--edge);
+    justify-content: space-between;
+  }
+
+  .mobile-header .icon-sq {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .main-scroll {
+    padding-bottom: 84px;
+  }
+
+  .scanner-hero-wrap {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hero-row {
+    display: contents;
+  }
+
+  .hero-left {
+    order: 1;
+    flex: 0 0 auto;
+    margin-bottom: 12px;
+  }
+
+  .stat-panel-card {
+    order: 2;
+  }
+
+  .leading-ind-card {
+    order: 3;
+    min-height: auto;
+    margin-bottom: 12px;
+  }
+
+  #scannerToolbarBox {
+    order: 4;
+    padding: 8px 10px;
+  }
+
+  .hero-brand-line,
+  .hero-desc,
+  .pill-hero-tg,
+  .hero-mread-top,
+  .hero-mread-bot,
+  .stat-panel-head,
+  .stat-panel-card .bento-sub {
+    display: none !important;
+  }
+
+  .hero-mread-mobile {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .hero-display-title {
+    font-size: 44px;
+    line-height: 0.95;
+  }
+
+  .hero-coil-line {
+    font-size: 22px;
+  }
+
+  .lead-ind-row:nth-child(n+6) {
+    display: none;
+  }
+
+  .stat-panel-card .kpi-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .stat-panel-card .kpi-link-card {
+    padding: 10px 12px;
+    min-height: 44px;
+  }
+
+  .stat-panel-card .bento-val {
+    font-size: 32px;
+    margin: 4px 0 0;
+  }
+
+  #scannerToolbarBox .scan-box-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  #scannerToolbarBox .scan-box-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  #scannerToolbarBox .seg-btn,
+  #scannerToolbarBox .filter-chip-btn,
+  #scannerToolbarBox .toolbar-select {
+    min-height: 44px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .mobile-bottom-bar {
+    height: 64px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .mnav-item {
+    min-height: 44px;
+    min-width: 44px;
   }
 }
