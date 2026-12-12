@@ -881,7 +881,7 @@
       const secCls = st.sectorsCls || "pill-muted";
       const secTip = st.sectorsTip || "";
       pillsEl.innerHTML = [
-        `<span class="pill ${marketCls}">${esc(marketText)}</span>`,
+        `<span class="pill ${marketCls}"><span class="status-dot" aria-hidden="true"></span>${esc(marketText)}</span>`,
         `<span class="pill ${fresh.cls}"${scanTip ? ` title="${esc(scanTip)}"` : ""}>${esc(fresh.text)}</span>`,
         secText ? `<span class="pill ${secCls}"${secTip ? ` title="${esc(secTip)}"` : ""}>${esc(secText)}</span>` : "",
       ].filter(Boolean).join("");
@@ -1956,7 +1956,7 @@
           <div class="sd-chart-fallback">
             <div class="sd-fb-head">
               <div>
-                <div class="eyebrow">SECTOR DESK SYMBOL OVERVIEW</div>
+                <div class="eyebrow">SECTORS SYMBOL OVERVIEW</div>
                 <h3 class="sd-fb-title">${esc(fallbackSym)} &mdash; ${esc((rsRow && rsRow.name) || "NSE Equity")}</h3>
                 <p class="hint">Intraday chart bars are generated for F&amp;O &amp; Young IPO scanner symbols (~600); Sectors breadth metrics are shown below.</p>
               </div>
@@ -2882,11 +2882,14 @@
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
     });
 
-    const isScannerFamily = view === "scanner" || view === "signals" || view === "outcomes";
-    document.getElementById("scannerHeroSection")?.classList.toggle("hidden", !isScannerFamily);
-    document.getElementById("sectorStrip")?.classList.toggle("hidden", !isScannerFamily);
+    const isScanner = view === "scanner";
+    const isScannerFamily = isScanner || view === "signals" || view === "outcomes";
+    document.getElementById("scannerHeroSection")?.classList.toggle("hidden", !isScanner);
+    document.getElementById("sectorStrip")?.classList.toggle("hidden", !isScanner);
     document.getElementById("viewTabs")?.classList.toggle("hidden", !isScannerFamily);
-    document.querySelector(".mobile-filters")?.classList.toggle("hidden", !isScannerFamily);
+    document.querySelector(".mobile-filters")?.classList.toggle("hidden", !isScanner);
+    document.getElementById("statusPills")?.classList.toggle("hidden", isScanner);
+    document.getElementById("breadcrumbTf")?.classList.toggle("hidden", !isScanner);
 
     const crumbGroup = document.getElementById("breadcrumbGroup");
     const crumbSection = document.getElementById("breadcrumbSection");
@@ -3226,7 +3229,9 @@
     });
 
     document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #sidebarNavTrading .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (typeof e.button === "number" && e.button !== 0)) return;
+        e.preventDefault();
         closeSidebarDrawer();
         goTo(btn.getAttribute("data-nav"));
       });

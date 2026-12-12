@@ -106,7 +106,7 @@
       <section class="sec-block">
         <div class="sec-head">
           <div>
-            <div class="eyebrow">SECTOR DESK SWING ENGINE &middot; AS OF ${esc(dailyData.asof || "-")}</div>
+            <div class="eyebrow">SECTORS SWING ENGINE &middot; AS OF ${esc(dailyData.asof || "-")}</div>
             <h2 class="sec-title">Swing Setups</h2>
             <p class="hint">Daily (${dailyData.count || 0}) &amp; Weekly (${weeklyData.count || 0}) setups grouped by sector. Click any symbol to open Tight-Coil's Chart Inspector.</p>
           </div>

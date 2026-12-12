@@ -305,7 +305,7 @@
       <section class="sec-block">
         <div class="sec-head">
           <div>
-            <div class="eyebrow">SECTOR DESK BREADTH &middot; ${esc(trackedFmt.toUpperCase())} &middot; AS OF ${esc(readData.asof || "-")}</div>
+            <div class="eyebrow">SECTORS BREADTH &middot; ${esc(trackedFmt.toUpperCase())} &middot; AS OF ${esc(readData.asof || "-")}</div>
             <h2 class="sec-title">Market Read: <span class="idx-chip ${verdictCls}">${esc(verdict)}</span></h2>
             <p class="hint">${esc(readData.summary_text || `Evaluating ${trackedFmt} NSE stocks (separate from Tight-Coil scanner universe).`)}</p>
           </div>
