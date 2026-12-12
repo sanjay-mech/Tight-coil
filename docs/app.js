@@ -3418,106 +3418,21 @@
     state.urlReady = true;
   }
 
-  function exportShareCardPng() {
+  async function exportShareCardPng() {
     if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function" || !state.selectedSymbol) return;
-    const chartCanvas = state.tvChart.takeScreenshot();
-    const payload = state.chartDataCache.get(state.selectedSymbol);
-    const ev = payload?.timeframes?.[state.chartTf]?.eval || null;
-    const isLight = state.theme === "light";
-
-    const cw = Math.max(chartCanvas.width || 960, 820);
-    const ch = chartCanvas.height || 450;
-    const pad = 28;
-    const headH = 82;
-    const metricsH = 74;
-    const footH = 44;
-    const outW = cw + pad * 2;
-    const outH = headH + ch + metricsH + footH + pad * 2;
-
-    const c = document.createElement("canvas");
-    c.width = outW;
-    c.height = outH;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-
-    const bg = isLight ? "#f4f0e8" : "#101010";
-    const card = isLight ? "#ffffff" : "#1d1d1b";
-    const ink = isLight ? "#111111" : "#f4f0e8";
-    const muted = isLight ? "#5f5b52" : "#9f9a8e";
-    const edge = isLight ? "#111111" : "#3e3d37";
-
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, outW, outH);
-
-    ctx.fillStyle = card;
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 3;
-    ctx.fillRect(pad, pad, cw, headH);
-    ctx.strokeRect(pad, pad, cw, headH);
-
-    ctx.fillStyle = "#ffd84d";
-    ctx.fillRect(pad + 14, pad + 16, 10, headH - 32);
-
-    ctx.fillStyle = ink;
-    ctx.font = "800 28px 'Plus Jakarta Sans', sans-serif";
-    const tagTxt = ev ? (ev.is_tight_coil ? "TIGHT COIL" : "WIDE COIL") : "CHART";
-    const statusTxt = ev ? (ev.status_label || (ev.passed_required ? "BREAKOUT" : "WATCHLIST")).toUpperCase() : "";
-    ctx.fillText(`${state.selectedSymbol}  ·  ${state.chartTf.toUpperCase()}  ·  ${tagTxt}`, pad + 36, pad + 42);
-
-    ctx.fillStyle = muted;
-    ctx.font = "600 14px 'JetBrains Mono', monospace";
-    const sub = ev
-      ? `${payload.universe || "NSE"}  |  ${ev.sector || "NSE"}  |  ${statusTxt}  |  ${state.summary?.generated_at_ist || ""}`
-      : (state.summary?.generated_at_ist || "");
-    ctx.fillText(sub, pad + 36, pad + 66);
-
-    const chartY = pad + headH + 10;
-    ctx.drawImage(chartCanvas, pad, chartY, cw, ch);
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(pad, chartY, cw, ch);
-
-    const metY = chartY + ch + 10;
-    ctx.fillStyle = card;
-    ctx.fillRect(pad, metY, cw, metricsH);
-    ctx.strokeRect(pad, metY, cw, metricsH);
-
-    const cells = ev
-      ? [
-          ["CLOSE", fmtNum(ev.close)],
-          ["TRIGGER / STOP", `${fmtNum(ev.breakout_level)} / ${fmtNum(ev.stop)}`],
-          ["2R / 3R", `${fmtNum(ev.target_2r)} / ${fmtNum(ev.target_3r)}`],
-          ["RISK%", `${fmtNum(ev.risk_pct)}%`],
-          ["RSI(14)", fmtNum(ev.rsi14, 1)],
-          ["RS NIFTY / 52W", `${ev.rs_nifty_pct != null ? `${fmtNum(ev.rs_nifty_pct)}%` : "-"} / ${ev.pct_from_52w_high != null ? `${fmtNum(ev.pct_from_52w_high)}%` : "-"}`],
-        ]
-      : [["SYMBOL", state.selectedSymbol]];
-    const cellW = cw / cells.length;
-    cells.forEach(([k, v], i) => {
-      const cx = pad + i * cellW + 14;
-      ctx.fillStyle = muted;
-      ctx.font = "700 11px 'JetBrains Mono', monospace";
-      ctx.fillText(k, cx, metY + 26);
-      ctx.fillStyle = ink;
-      ctx.font = "800 15px 'JetBrains Mono', monospace";
-      ctx.fillText(v, cx, metY + 52);
-    });
-
-    const footY = metY + metricsH + 12;
-    ctx.fillStyle = "#ffd84d";
-    ctx.fillRect(pad, footY, cw, footH - 8);
-    ctx.strokeStyle = "#111111";
-    ctx.strokeRect(pad, footY, cw, footH - 8);
-    ctx.fillStyle = "#111111";
-    ctx.font = "800 13px 'JetBrains Mono', monospace";
-    const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
-    ctx.fillText(`TIGHT-COIL NSE SCREENER  ·  t.me/tradematricx  ·  ${disclaimer}`, pad + 16, footY + 23);
-
-    const link = document.createElement("a");
-    link.download = `${state.selectedSymbol}_${state.chartTf}_tradematricx_card.png`;
-    link.href = c.toDataURL("image/png");
-    link.click();
-    announce(`Downloaded ${state.selectedSymbol} share card PNG`);
+    await loadScriptOnce("app/share-card.js?v=20261212a");
+    if (window.TightCoilShareCard && typeof window.TightCoilShareCard.exportShareCardPng === "function") {
+      window.TightCoilShareCard.exportShareCardPng({
+        tvChart: state.tvChart,
+        selectedSymbol: state.selectedSymbol,
+        payload: state.chartDataCache.get(state.selectedSymbol),
+        chartTf: state.chartTf,
+        theme: state.theme,
+        summary: state.summary,
+        fmtNum,
+        announce,
+      });
+    }
   }
 
   async function loadSummary(isPoll) {
@@ -3779,6 +3694,7 @@
     unpackChartTf,
     getSectorMeta: () => state.sectorMeta,
     getSectorMap: () => state.sectorMeta.sectorMap,
+    loadScriptOnce,
     fetchSectorJson,
     getSectorInfoForSymbol,
     getIndustryInfoForSymbol,

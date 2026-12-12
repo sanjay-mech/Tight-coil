@@ -1,0 +1,302 @@
+(function () {
+  "use strict";
+  const ctx = () => (window.TightCoilSector && window.TightCoilSector._ctx) || {};
+  const app = () => (ctx().app ? ctx().app() : window.TightCoilApp);
+  const esc = (v) => (ctx().esc ? ctx().esc(v) : String(v ?? ""));
+  const fmtNum = (v, d) => (ctx().fmtNum ? ctx().fmtNum(v, d) : String(v ?? ""));
+  const fmtPct = (v) => (ctx().fmtPct ? ctx().fmtPct(v) : String(v ?? ""));
+  const fmtScore = (v, d, s) => (ctx().fmtScore ? ctx().fmtScore(v, d, s) : String(v ?? ""));
+  const renderErrorCard = (...a) => ctx().renderErrorCard(...a);
+
+  const getLocalState = () => ctx().localState;
+  // 6. TOOLS VIEW (Stock Finder + Unified Position Size Calculator)
+  // =========================================================================
+  function calcPositionHtml(vals) {
+    const cap = Number(vals.capital);
+    const rskPct = Number(vals.riskPct);
+    const maxPosPct = Number(vals.maxPosPct || 100);
+    const entry = Number(vals.entry);
+    const stop = Number(vals.stop);
+    const rMult = Number(vals.rMult || 2);
+    const brokerage = Math.max(0, Number(vals.brokerage || 0));
+    const userTarget = Number(vals.target);
+
+    const perShare = entry - stop;
+    if (!Number.isFinite(cap) || cap <= 0 || !Number.isFinite(rskPct) || rskPct <= 0 || !Number.isFinite(perShare) || perShare <= 0) {
+      return { error: "Enter Capital > 0, Risk% > 0, and Entry > Stop-Loss." };
+    }
+    const maxRiskRs = cap * (rskPct / 100);
+    const qtyByRisk = Math.floor(Math.max(0, maxRiskRs - brokerage) / perShare);
+    const capLimitRs = cap * (maxPosPct / 100);
+    const qtyByCap = Math.floor(capLimitRs / entry);
+    const qty = Math.max(0, Math.min(qtyByRisk, qtyByCap));
+    const limiting = qtyByCap < qtyByRisk ? `Max Position ${maxPosPct}% Cap` : "Risk % Limit";
+    const deployed = qty * entry;
+    const capPctUsed = (deployed / cap) * 100;
+    const targetPrice = Number.isFinite(userTarget) && userTarget > entry ? userTarget : (entry + perShare * rMult);
+    const rrActual = (targetPrice - entry) / perShare;
+    const expNetProfit = qty * (targetPrice - entry) - brokerage;
+    const actualRisk = qty * perShare + brokerage;
+
+    const ladder = [1, 2, 3, 5].map((r) => {
+      const p = entry + perShare * r;
+      const gain = qty * perShare * r - brokerage;
+      return `<tr><td class="num"><strong>${r}R</strong></td><td class="num">${fmtNum(p)}</td><td class="num pos">&#8377;${Math.round(gain).toLocaleString("en-IN")}</td><td class="num">+${(((p - entry) / entry) * 100).toFixed(2)}%</td></tr>`;
+    }).join("");
+
+    return {
+      qty,
+      limiting,
+      deployed,
+      capPctUsed,
+      actualRisk,
+      perShare,
+      targetPrice,
+      rrActual,
+      expNetProfit,
+      ladder,
+    };
+  }
+
+  async function renderToolsView(host, opts) {
+    if (!host.getAttribute("data-sd-mounted")) {
+      host.setAttribute("data-sd-mounted", "1");
+      host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading Stock Finder (3,000+ NSE stocks) &amp; Calculator...</div></div>`;
+    }
+
+    let rsData = { stocks: {} }, dailyData = { by_symbol: {} }, weeklyData = { by_symbol: {} };
+    let rsError = null;
+    try {
+      [rsData, dailyData, weeklyData] = await Promise.all([
+        app().fetchSectorJson("rs"),
+        app().fetchSectorJson("setups-daily").catch(() => ({ by_symbol: {} })),
+        app().fetchSectorJson("setups-weekly").catch(() => ({ by_symbol: {} })),
+      ]);
+    } catch (err) {
+      rsError = err;
+    }
+
+    const posCfg = app()?.getPosConfig?.() || {};
+    const calcVals = {
+      capital: posCfg.capital ?? 100000,
+      riskPct: posCfg.riskPct ?? 1.0,
+      rMult: posCfg.rMult ?? 2.0,
+      brokerage: posCfg.brokerage ?? 40,
+      maxPosPct: posCfg.maxPosPct ?? 25,
+      entry: (opts && opts.entry) || posCfg.entry || 500,
+      stop: (opts && opts.stop) || posCfg.stop || 475,
+      target: posCfg.target || "",
+    };
+
+    const stocksObj = (rsData && rsData.stocks) || {};
+    const sectorsList = Array.from(new Set(Object.values(stocksObj).map((x) => x.sector).filter(Boolean))).sort();
+
+    host.innerHTML = `
+      <section class="sec-block">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">UNIFIED CALCULATOR &amp; STOCK FINDER</div>
+            <h2 class="sec-title">Tools</h2>
+            <p class="hint">Calculator inputs stay synced with the Chart Inspector Position Helper. All sizing figures are educational helpers, not investment advice.</p>
+          </div>
+        </div>
+
+        <div class="card-frame sd-panel-pad" style="margin-bottom:18px;" id="sdToolsCalcCard">
+          <div class="sd-sub-head"><strong>Position Size &amp; R:R Calculator</strong><span class="pill pill-muted">Educational Helper &middot; Not Advice</span></div>
+          <div class="sd-calc-grid">
+            <label><span>Capital (&#8377;)</span><input type="number" class="num-input" id="tcCap" value="${esc(calcVals.capital)}" step="5000"/></label>
+            <label><span>Risk / Trade (%)</span><input type="number" class="num-input" id="tcRsk" value="${esc(calcVals.riskPct)}" step="0.25" min="0.1"/></label>
+            <label><span>Entry Price</span><input type="number" class="num-input" id="tcEnt" value="${esc(calcVals.entry)}" step="0.05"/></label>
+            <label><span>Stop-Loss</span><input type="number" class="num-input" id="tcSl" value="${esc(calcVals.stop)}" step="0.05"/></label>
+            <label><span>Target (optional)</span><input type="number" class="num-input" id="tcTgt" value="${esc(calcVals.target)}" placeholder="Auto from R" step="0.05"/></label>
+            <label><span>R-Multiple</span><input type="number" class="num-input" id="tcRm" value="${esc(calcVals.rMult)}" step="0.5" min="0.5"/></label>
+            <label><span>Brokerage (&#8377;)</span><input type="number" class="num-input" id="tcBrk" value="${esc(calcVals.brokerage)}" step="10" min="0"/></label>
+            <label><span>Max Pos Cap (%)</span><input type="number" class="num-input" id="tcCapPct" value="${esc(calcVals.maxPosPct)}" step="5" min="5" max="100"/></label>
+          </div>
+          <div id="tcCalcOut" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="card-frame sd-panel-pad" id="sdFinderCard">
+          <div class="sd-sub-head">
+            <div>
+              <strong>NSE Stock Finder (${Object.keys(stocksObj).length} Equities)</strong>
+              <span class="hint">Synced with Ctrl+K Search. Click any row to open Tight-Coil's Chart Inspector.</span>
+            </div>
+          </div>
+          <div class="sd-finder-filters">
+            <label><span>Industry</span>
+              <select class="search-input sd-inp-sm" id="sdFindSector">
+                <option value="ALL">All Industries</option>
+                ${sectorsList.map((s) => `<option value="${esc(s)}"${getLocalState().finderSector === s ? " selected" : ""}>${esc(s)}</option>`).join("")}
+              </select>
+            </label>
+            <label><span>Min RS Rating</span>
+              <select class="search-input sd-inp-sm" id="sdFindRs">
+                <option value="0"${getLocalState().finderRsMin === 0 ? " selected" : ""}>Any RS</option>
+                <option value="70"${getLocalState().finderRsMin === 70 ? " selected" : ""}>RS &gt;= 70</option>
+                <option value="80"${getLocalState().finderRsMin === 80 ? " selected" : ""}>RS &gt;= 80</option>
+                <option value="90"${getLocalState().finderRsMin === 90 ? " selected" : ""}>RS &gt;= 90</option>
+              </select>
+            </label>
+            <label><span>Distance from 52W High</span>
+              <select class="search-input sd-inp-sm" id="sdFind52">
+                <option value="100"${getLocalState().finderNear52 === 100 ? " selected" : ""}>Any</option>
+                <option value="10"${getLocalState().finderNear52 === 10 ? " selected" : ""}>Within 10%</option>
+                <option value="20"${getLocalState().finderNear52 === 20 ? " selected" : ""}>Within 20%</option>
+              </select>
+            </label>
+            <label class="toggle-pill" style="align-self:end;"><input type="checkbox" id="sdFindSetupCheck" ${getLocalState().finderSetupOnly ? "checked" : ""}/><span>Has Swing Setup</span></label>
+          </div>
+          <div id="sdFinderHost"></div>
+        </div>
+      </section>
+    `;
+
+    function updateToolsCalc() {
+      const vals = {
+        capital: host.querySelector("#tcCap").value,
+        riskPct: host.querySelector("#tcRsk").value,
+        entry: host.querySelector("#tcEnt").value,
+        stop: host.querySelector("#tcSl").value,
+        target: host.querySelector("#tcTgt").value,
+        rMult: host.querySelector("#tcRm").value,
+        brokerage: host.querySelector("#tcBrk").value,
+        maxPosPct: host.querySelector("#tcCapPct").value,
+      };
+      app()?.setPosConfig?.(vals);
+      const res = calcPositionHtml(vals);
+      const out = host.querySelector("#tcCalcOut");
+      if (!out) return;
+      if (res.error) {
+        out.innerHTML = `<div class="empty-state-box">${esc(res.error)}</div>`;
+        return;
+      }
+      out.innerHTML = `
+        <div class="bento-grid sd-bento-4" style="margin-bottom:12px;">
+          <div class="bento-cell"><span class="bento-label">Recommended Qty</span><div class="bento-val pos">${esc(res.qty)}</div><div class="bento-sub">${esc(res.limiting)}</div></div>
+          <div class="bento-cell"><span class="bento-label">Capital Deployed</span><div class="bento-val">&#8377;${Math.round(res.deployed).toLocaleString("en-IN")}</div><div class="bento-sub">${fmtNum(res.capPctUsed, 1)}% of capital</div></div>
+          <div class="bento-cell"><span class="bento-label">Net Risk</span><div class="bento-val neg">&#8377;${Math.round(res.actualRisk).toLocaleString("en-IN")}</div><div class="bento-sub">Risk/sh ${fmtNum(res.perShare)}</div></div>
+          <div class="bento-cell"><span class="bento-label">Target (${fmtNum(res.rrActual, 2)}R)</span><div class="bento-val pos">${fmtNum(res.targetPrice)}</div><div class="bento-sub">Exp +&#8377;${Math.round(res.expNetProfit).toLocaleString("en-IN")}</div></div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead><tr><th>R-Multiple</th><th>Target Price</th><th>Est. Net Profit</th><th>Move %</th></tr></thead>
+            <tbody>${res.ladder}</tbody>
+          </table>
+        </div>
+        <div class="hint" style="margin-top:6px;">Position sizing helper only — educational tool, not financial advice.</div>
+      `;
+    }
+
+    ["#tcCap", "#tcRsk", "#tcEnt", "#tcSl", "#tcTgt", "#tcRm", "#tcBrk", "#tcCapPct"].forEach((sel) => {
+      host.querySelector(sel)?.addEventListener("input", updateToolsCalc);
+    });
+    updateToolsCalc();
+
+    const finderHost = host.querySelector("#sdFinderHost");
+    if (rsError) {
+      renderErrorCard(finderHost, "Couldn't load Stock Finder dataset", rsError.message, () => {
+        app().fetchSectorJson("rs", true).catch(() => {});
+        renderToolsView(host, opts);
+      });
+      return;
+    }
+
+    function renderFinderRows() {
+      const q = (app()?.getSearch?.() || "").trim().toUpperCase();
+      const dMap = (dailyData && dailyData.by_symbol) || {};
+      const wMap = (weeklyData && weeklyData.by_symbol) || {};
+      let arr = Object.entries(stocksObj).map(([sym, obj]) => ({
+        sym,
+        name: obj.name || "",
+        close: Number(obj.close),
+        chg_pct: Number(obj.chg_pct),
+        rs: Number(obj.rs),
+        from_52w_pct: Number(obj.from_52w_pct),
+        sector: obj.sector || "",
+        hasDaily: Boolean(dMap[sym]),
+        hasWeekly: Boolean(wMap[sym]),
+      })).filter((r) => {
+        if (getLocalState().finderSector !== "ALL" && r.sector !== getLocalState().finderSector) return false;
+        if (getLocalState().finderRsMin > 0 && (!Number.isFinite(r.rs) || r.rs < getLocalState().finderRsMin)) return false;
+        if (getLocalState().finderNear52 < 100 && Math.abs(r.from_52w_pct || 0) > getLocalState().finderNear52) return false;
+        if (getLocalState().finderSetupOnly && !r.hasDaily && !r.hasWeekly) return false;
+        if (q && !r.sym.includes(q) && !r.name.toUpperCase().includes(q) && !r.sector.toUpperCase().includes(q)) return false;
+        return true;
+      });
+
+      const sk = getLocalState().finderSort.key;
+      const dir = getLocalState().finderSort.dir === "asc" ? 1 : -1;
+      arr.sort((a, b) => {
+        const va = a[sk];
+        const vb = b[sk];
+        if (typeof va === "string" || typeof vb === "string") return String(va || "").localeCompare(String(vb || "")) * dir;
+        return ((Number(va) || -9999) - (Number(vb) || -9999)) * dir;
+      });
+
+      const perPage = 25;
+      const totalPages = Math.max(1, Math.ceil(arr.length / perPage));
+      if (getLocalState().finderPage > totalPages) getLocalState().finderPage = totalPages;
+      const start = (getLocalState().finderPage - 1) * perPage;
+      const slice = arr.slice(start, start + perPage);
+
+      finderHost.innerHTML = `
+        <div class="table-scroll" style="margin-top:10px;">
+          <table class="data-table">
+            <thead><tr>
+              <th class="sortable" data-f-sort="sym">Symbol</th>
+              <th class="sortable" data-f-sort="close">Close</th>
+              <th class="sortable" data-f-sort="chg_pct">Chg%</th>
+              <th class="sortable" data-f-sort="rs">RS</th>
+              <th class="sortable" data-f-sort="from_52w_pct">Off 52W%</th>
+              <th class="sortable" data-f-sort="sector">Industry</th>
+              <th>Swing Status</th>
+            </tr></thead>
+            <tbody>
+              ${slice.length ? slice.map((r) => `
+                <tr data-sd-sym="${esc(r.sym)}" tabindex="0">
+                  <td><span class="sym-cell">${starBtnHtml(r.sym)}<strong>${esc(r.sym)}</strong> <span class="hint">${esc(r.name)}</span></span></td>
+                  <td class="num">${fmtNum(r.close)}</td>
+                  <td class="num">${fmtPct(r.chg_pct)}</td>
+                  <td class="num"><strong>${Number.isFinite(r.rs) ? esc(r.rs) : "-"}</strong></td>
+                  <td class="num">${fmtNum(r.from_52w_pct, 1)}%</td>
+                  <td>${esc(r.sector || "-")}</td>
+                  <td>${r.hasDaily ? '<span class="tag tag-confirmed">Daily</span> ' : ""}${r.hasWeekly ? '<span class="tag tag-forming">Weekly</span>' : (!r.hasDaily ? '<span class="muted-dash">-</span>' : "")}</td>
+                </tr>`).join("") : `<tr><td colspan="7" class="empty-row"><div class="empty-state-box">No stocks match your finder criteria.</div></td></tr>`}
+            </tbody>
+          </table>
+        </div>
+        <div class="sd-pager">
+          <span class="hint">Showing ${arr.length ? start + 1 : 0}-${Math.min(start + perPage, arr.length)} of ${arr.length} matching stocks</span>
+          ${arr.length > perPage ? `
+            <div class="sd-pager-btns">
+              <button type="button" class="press btn-sm" id="sdFindPrev" ${getLocalState().finderPage <= 1 ? "disabled" : ""}>Prev</button>
+              <span>Page ${getLocalState().finderPage} / ${totalPages}</span>
+              <button type="button" class="press btn-sm" id="sdFindNext" ${getLocalState().finderPage >= totalPages ? "disabled" : ""}>Next</button>
+            </div>` : ""}
+        </div>`;
+
+      finderHost.querySelectorAll("[data-f-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const k = th.getAttribute("data-f-sort");
+          if (getLocalState().finderSort.key === k) getLocalState().finderSort.dir = getLocalState().finderSort.dir === "desc" ? "asc" : "desc";
+          else getLocalState().finderSort = { key: k, dir: k === "sym" || k === "sector" ? "asc" : "desc" };
+          getLocalState().finderPage = 1;
+          renderFinderRows();
+        });
+      });
+      finderHost.querySelector("#sdFindPrev")?.addEventListener("click", () => { getLocalState().finderPage -= 1; renderFinderRows(); });
+      finderHost.querySelector("#sdFindNext")?.addEventListener("click", () => { getLocalState().finderPage += 1; renderFinderRows(); });
+      wireSdInteractive(finderHost);
+    }
+
+    host.querySelector("#sdFindSector")?.addEventListener("change", (e) => { getLocalState().finderSector = e.target.value; getLocalState().finderPage = 1; renderFinderRows(); });
+    host.querySelector("#sdFindRs")?.addEventListener("change", (e) => { getLocalState().finderRsMin = Number(e.target.value); getLocalState().finderPage = 1; renderFinderRows(); });
+    host.querySelector("#sdFind52")?.addEventListener("change", (e) => { getLocalState().finderNear52 = Number(e.target.value); getLocalState().finderPage = 1; renderFinderRows(); });
+    host.querySelector("#sdFindSetupCheck")?.addEventListener("change", (e) => { getLocalState().finderSetupOnly = e.target.checked; getLocalState().finderPage = 1; renderFinderRows(); });
+    renderFinderRows();
+  }
+
+
+  if (window.TightCoilSector) window.TightCoilSector._renderToolsView = renderToolsView;
+})();
