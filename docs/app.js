@@ -555,26 +555,37 @@
     }
     const v = String(rd.verdict || "MIXED").toUpperCase();
     const vCls = v === "BULLISH" ? "bg-mint" : v === "BEARISH" ? "bg-coral" : "bg-yellow";
-    const p50 = rd.today.p50 != null && Number.isFinite(Number(rd.today.p50)) ? `${Number(rd.today.p50).toFixed(1)}%` : null;
+    const p50 = rd.today.p50 != null && Number.isFinite(Number(rd.today.p50)) ? `${Number(rd.today.p50).toFixed(1)}%` : "\u2014";
     const hasNifty = rd.nifty_pct_from_high != null && Number.isFinite(Number(rd.nifty_pct_from_high));
-    const nOff = hasNifty ? `${Number(rd.nifty_pct_from_high).toFixed(1)}%` : null;
-    const h52 = rd.today.h52 ?? "-";
-    const l52 = rd.today.l52 ?? "-";
+    const nOff = hasNifty ? `${Number(rd.nifty_pct_from_high).toFixed(1)}%` : "\u2014";
+    const h52 = rd.today.h52 ?? "\u2014";
+    const l52 = rd.today.l52 ?? "\u2014";
     host.classList.remove("hidden");
     host.setAttribute("role", "button");
     host.setAttribute("tabindex", "0");
     host.setAttribute("title", "Open Sectors view & full market breadth");
     host.innerHTML = `
       <div class="sd-mread-left">
+        <span class="sd-mread-label">MARKET READ</span>
         <span class="idx-chip ${vCls}">${esc(v)}</span>
-        <span class="sd-mread-label">Market Read${rd.total_stocks ? ` (${Number(rd.total_stocks).toLocaleString("en-IN")} tracked)` : ""}</span>
-        ${p50 ? `<span class="sd-mread-stat">&gt;50DMA: <strong>${esc(p50)}</strong></span>` : ""}
-        ${hasNifty ? `<span class="sd-mread-stat">Nifty vs 52W High: <strong>${esc(nOff)}</strong></span>` : ""}
-        <span class="sd-mread-stat">52W H/L: <strong class="pos">${esc(h52)}</strong> / <strong class="neg">${esc(l52)}</strong></span>
-        ${rd.asof ? `<span class="sd-mread-asof">as of ${esc(rd.asof)}</span>` : ""}
+        <div class="sd-mread-metrics">
+          <div class="sd-mread-metric">
+            <span class="sd-mread-mlbl">Above 50-DMA</span>
+            <strong class="sd-mread-mval">${esc(p50)}</strong>
+          </div>
+          <div class="sd-mread-metric">
+            <span class="sd-mread-mlbl">Nifty vs 52W high</span>
+            <strong class="sd-mread-mval">${esc(nOff)}</strong>
+          </div>
+          <div class="sd-mread-metric">
+            <span class="sd-mread-mlbl">52W highs / lows</span>
+            <strong class="sd-mread-mval"><span class="pos">${esc(h52)}</span> / <span class="neg">${esc(l52)}</span></strong>
+          </div>
+        </div>
       </div>
       <div class="sd-mread-right">
-        <span class="press btn-sm">Sectors Desk &rarr;</span>
+        ${rd.asof ? `<span class="sd-mread-asof">as of ${esc(rd.asof)}</span>` : ""}
+        <span class="sd-mread-open">Open sectors</span>
       </div>
     `;
     if (!host.getAttribute("data-mread-wired")) {
@@ -876,33 +887,30 @@
       ].filter(Boolean).join("");
     }
 
-    const hm = document.getElementById("heroMarketStatus");
-    const hl = document.getElementById("heroLastScan");
-    const hc = document.getElementById("heroCoverageText");
-    if (hm) hm.textContent = marketText;
-    if (hl) hl.textContent = s.generated_at_ist || "-";
-
-    const evalN = s.evaluated_count ?? (s.results?.[state.tf]?.evaluated ?? 0);
-    const skipN = s.skipped_count ?? 0;
-    if (hc) hc.textContent = `${evalN} evaluated, ${skipN} skipped`;
-
-    const hp = document.getElementById("heroMarketPillText");
-    const hf = document.getElementById("heroFreshPill");
-    const mc = document.getElementById("mobileMarketChip");
-    if (hp) hp.textContent = marketText;
-    if (hf) hf.textContent = fresh.text;
-    if (mc) mc.innerHTML = `<span class="dot"></span>${esc(clk.marketOpen ? "OPEN" : clk.isHoliday ? "HOLIDAY" : "CLOSED")}`;
-
-    const uAll = document.getElementById("univCountAll");
-    const uLiq = document.getElementById("univCountLiquid");
-    const uFno = document.getElementById("univCountFno");
-    const uIpo = document.getElementById("univCountIpo");
     const fnoN = Number(counts["F&O"] ?? 0);
     const ipoN = Number(counts.YoungIPO ?? 0);
-    const liqN = Number(counts.LiquidMCap300 ?? counts.AllNSE ?? 0);
     const totalN = Number(counts.TotalUnique ?? counts.ALL ?? counts.AllNSE ?? (fnoN + ipoN));
+    const evalN = Number(s.evaluated_count ?? (s.results?.[state.tf]?.evaluated ?? 0));
+    const skipN = Number(s.skipped_count ?? 0);
+
+    const countsLineEl = document.getElementById("heroCountsLine");
+    if (countsLineEl) {
+      countsLineEl.textContent = `${totalN.toLocaleString("en-IN")} stocks \u00b7 ${evalN.toLocaleString("en-IN")} scanned \u00b7 ${skipN.toLocaleString("en-IN")} skipped`;
+    }
+
+    const mc = document.getElementById("mobileMarketChip");
+    if (mc) {
+      const mTime = String(s.generated_at_ist || "").match(/(\d{2}:\d{2})/);
+      const timePart = mTime ? ` \u00b7 ${mTime[1]}` : "";
+      const mState = clk.marketOpen ? "Open" : clk.isHoliday ? "Holiday" : "Closed";
+      mc.classList.toggle("is-open", Boolean(clk.marketOpen && !clk.isHoliday));
+      mc.innerHTML = `<span class="dot"></span>${esc(mState)}${esc(timePart)}`;
+    }
+
+    const uAll = document.getElementById("univCountAll");
+    const uFno = document.getElementById("univCountFno");
+    const uIpo = document.getElementById("univCountIpo");
     if (uAll) uAll.textContent = String(totalN);
-    if (uLiq) uLiq.textContent = liqN ? String(liqN) : "-";
     if (uFno) uFno.textContent = String(fnoN);
     if (uIpo) uIpo.textContent = String(ipoN);
 
@@ -923,24 +931,35 @@
     if (crumbTf) crumbTf.textContent = state.tf.toUpperCase();
 
     const cards = [
-      { label: `Breakouts (${state.tf.toUpperCase()})`, val: breakouts.length, cls: "pos", badge: "TRIGGER", bg: "bg-mint", sub: `${evaluated} scanned` },
-      { label: "Coiling Watchlist", val: watchlist.length, cls: "", badge: "COIL", bg: "bg-yellow", sub: "Pre-breakout setups" },
-      { label: "TIGHT Coils", val: tightWatch, cls: "pos", badge: "TIGHT", bg: "bg-cyan", sub: "Strict narrow box" },
-      { label: "Ready 4/4", val: ready4, cls: "", badge: "SCORE", bg: "bg-coral", sub: "All 4 readiness checks" },
+      { label: `Breakouts (${state.tf.toUpperCase()})`, val: breakouts.length, cls: breakouts.length > 0 ? "pos" : "", badge: "TRIGGER", bg: breakouts.length > 0 ? "bg-mint" : "bg-neutral", sub: "Open table", target: "breakoutCard" },
+      { label: "Coiling watchlist", val: watchlist.length, cls: "", badge: "COIL", bg: "bg-yellow", sub: "Pre-breakout setups", target: "watchlistCard" },
+      { label: "Tight coils", val: tightWatch, cls: "", badge: "TIGHT", bg: "bg-cyan", sub: "Strict narrow box", target: "watchlistCard" },
+      { label: "Ready 4 of 4", val: ready4, cls: "", badge: ready4 > 0 ? "READY" : "NONE TODAY", bg: ready4 > 0 ? "bg-mint" : "bg-neutral", sub: "All 4 checks pass", target: "watchlistCard" },
     ];
-    document.getElementById("kpiGrid").innerHTML = cards
+    const grid = document.getElementById("kpiGrid");
+    if (!grid) return;
+    grid.innerHTML = cards
       .map(
         (c) => `
-      <div class="bento-cell">
+      <button type="button" class="bento-cell kpi-link-card" data-kpi-scroll="${esc(c.target)}">
         <div class="bento-cell-top">
           <span class="bento-label">${esc(c.label)}</span>
           <span class="bento-tag ${c.bg}">${esc(c.badge)}</span>
         </div>
         <div class="bento-val ${c.cls}">${esc(c.val)}</div>
         <div class="bento-sub">${esc(c.sub)}</div>
-      </div>`
+      </button>`
       )
       .join("");
+    grid.querySelectorAll("[data-kpi-scroll]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tgt = document.getElementById(btn.getAttribute("data-kpi-scroll"));
+        if (tgt) {
+          const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          tgt.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+        }
+      });
+    });
   }
 
   // ---- Header Tooltips ("?") & How It Works Drawer ----
@@ -959,8 +978,8 @@
       "RS Nifty": "20-bar percentage outperformance of the stock relative to Nifty 50 (^NSEI).",
       "2R Target": "Projected 2:1 Reward:Risk price target = Entry + 2 * (Entry - Stop).",
       Sector: "Broad NSE equity sector classification.",
-      Industry: "Granular Sector Desk industry group and current relative strength rank (#1-#36). Click badge to open Sectors view.",
-      "Industry rank at signal": "Sector Desk industry rank on the signal's date. Shows — for historical signals logged before Sector Desk snapshots began.",
+      Industry: "Granular Sectors industry group and current relative strength rank (#1-#36). Click badge to open Sectors view.",
+      "Industry rank at signal": "Sectors industry rank on the signal's date. Shows — for historical signals logged before Sectors snapshots began.",
       "52W High%": "Percent distance of close from the 52-week (252-session) daily high (0.00% = at high).",
     };
     return fallback[term] || "";
@@ -1337,6 +1356,8 @@
     const nearMisses = filterRows(tfData.near_misses);
 
     document.getElementById("breakoutCount").textContent = String(breakouts.length);
+    const bkTfEl = document.getElementById("breakoutTfLabel");
+    if (bkTfEl) bkTfEl.textContent = state.tf.toUpperCase();
     document.getElementById("watchlistCount").textContent = String(watchlist.length);
     document.getElementById("nearMissCount").textContent = String(nearMisses.length);
     const tabScanEl = document.getElementById("tabCountScanner");
@@ -1386,7 +1407,7 @@
       sort: (r) => getBroadSectorForRow(r),
     };
     const indBadgeCol = {
-      label: "Industry",
+      label: "Industry and rank",
       cls: "col-ind-badge",
       render: (r) => {
         const base = rowIndustryBadgeHtml(r) || '<span class="muted-dash">&mdash;</span>';
@@ -1438,25 +1459,12 @@
       breakouts,
       [
         symCol,
-        univCol,
         indBadgeCol,
-        sectorCol,
-        coilCol,
-        statusCol,
-        closeCol,
-        { label: "Chg%", render: (r) => fmtPct(r.pct_change), sort: n("pct_change") },
-        { label: "Breakout", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
+        { label: "Entry", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
         stopCol,
-        targetCol,
-        riskCol,
-        coilWCol,
-        dryCol,
-        rsiCol,
-        rsCol,
-        high52Col,
-        { label: "RVol", render: (r) => (r.rvol_ratio != null ? `${fmtNum(r.rvol_ratio)}x` : "-"), sort: n("rvol_ratio") },
-        confCol,
-        { label: "Setup", render: (r) => esc(r.setup || "-"), sort: str("setup") },
+        { label: "Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") },
+        { label: "RS", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "\u2014"), sort: n("rs_nifty_pct") },
+        statusCol,
       ],
       emptyBkTitle,
       emptyBkHint
@@ -1936,12 +1944,12 @@
         return;
       }
       const isStarred = state.starred.has(fallbackSym);
-      chartSubtitle.textContent = `Sector Desk overview · ${rsRow ? rsRow.name : "Daily RS Universe"}`;
+      chartSubtitle.textContent = `Sectors overview · ${rsRow ? rsRow.name : "Daily RS Universe"}`;
       const chgBadge = rsRow && rsRow.chg_pct != null ? fmtPct(rsRow.chg_pct) : "-";
       const setupTags = [
         dailyHit ? `<span class="tag tag-confirmed">Daily Setup (${esc(dailyHit.sector)})</span>` : "",
         weeklyHit ? `<span class="tag tag-forming">Weekly Setup (${esc(weeklyHit.sector)})</span>` : "",
-      ].filter(Boolean).join(" ") || '<span class="muted-dash">No Sector Desk swing setup tag</span>';
+      ].filter(Boolean).join(" ") || '<span class="muted-dash">No Sectors swing setup tag</span>';
 
       if (container) {
         container.innerHTML = `
@@ -1950,7 +1958,7 @@
               <div>
                 <div class="eyebrow">SECTOR DESK SYMBOL OVERVIEW</div>
                 <h3 class="sd-fb-title">${esc(fallbackSym)} &mdash; ${esc((rsRow && rsRow.name) || "NSE Equity")}</h3>
-                <p class="hint">Intraday chart bars are generated for F&amp;O &amp; Young IPO scanner symbols (~600); Sector Desk breadth metrics are shown below.</p>
+                <p class="hint">Intraday chart bars are generated for F&amp;O &amp; Young IPO scanner symbols (~600); Sectors breadth metrics are shown below.</p>
               </div>
               <button type="button" class="press btn-sm star-btn${isStarred ? " starred" : ""}" id="fbStarBtn">${isStarred ? "&#9733; Starred" : "&#9734; Star"}</button>
             </div>
@@ -2607,10 +2615,10 @@
       metricsEl.innerHTML = boxes
         .map(([k, v]) => `<div class="metric-box">${esc(k)}<strong>${esc(v)}</strong></div>`)
         .join("");
-      if (sumEl) sumEl.textContent = "Sector Desk coverage symbol (daily close & breadth dataset).";
+      if (sumEl) sumEl.textContent = "Sectors coverage symbol (daily close & breadth dataset).";
       listEl.innerHTML = `
-        <div class="rule-item ${ev._sd_daily ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_daily ? "PASS" : "INFO"} &middot; Daily Swing Setup</strong></div><div>${ev._sd_daily ? `${esc(sym)} appears in today's Sector Desk Daily Setups.` : "Not listed in today's Daily Swing Setups."}</div></div>
-        <div class="rule-item ${ev._sd_weekly ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_weekly ? "PASS" : "INFO"} &middot; Weekly Swing Setup</strong></div><div>${ev._sd_weekly ? `${esc(sym)} appears in Sector Desk Weekly Setups.` : "Not listed in Weekly Swing Setups."}</div></div>`;
+        <div class="rule-item ${ev._sd_daily ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_daily ? "PASS" : "INFO"} &middot; Daily Swing Setup</strong></div><div>${ev._sd_daily ? `${esc(sym)} appears in today's Sectors Daily Setups.` : "Not listed in today's Daily Swing Setups."}</div></div>
+        <div class="rule-item ${ev._sd_weekly ? "rule-pass" : "rule-warn"}"><div class="rule-top"><strong>${ev._sd_weekly ? "PASS" : "INFO"} &middot; Weekly Swing Setup</strong></div><div>${ev._sd_weekly ? `${esc(sym)} appears in Sectors Weekly Setups.` : "Not listed in Weekly Swing Setups."}</div></div>`;
       updateInspectorSectorBlock(state.selectedSymbol, ev, true);
       updatePositionSizeHelper(ev);
       return;
@@ -2810,9 +2818,8 @@
     document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-muniv") === univVal);
     });
-    document.querySelectorAll("#inlineUnivTabs .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-iuniv") === univVal);
-    });
+    const sel = document.getElementById("toolbarUnivSelect");
+    if (sel && sel.value !== univVal) sel.value = univVal;
     renderTables();
   }
 
@@ -2875,24 +2882,48 @@
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
     });
 
+    const isScannerFamily = view === "scanner" || view === "signals" || view === "outcomes";
+    document.getElementById("scannerHeroSection")?.classList.toggle("hidden", !isScannerFamily);
+    document.getElementById("sectorStrip")?.classList.toggle("hidden", !isScannerFamily);
+    document.getElementById("viewTabs")?.classList.toggle("hidden", !isScannerFamily);
+    document.querySelector(".mobile-filters")?.classList.toggle("hidden", !isScannerFamily);
+
+    const crumbGroup = document.getElementById("breadcrumbGroup");
     const crumbSection = document.getElementById("breadcrumbSection");
     if (crumbSection) {
-      const labelMap = {
+      const groupMap = {
         scanner: "Scanner",
-        signals: "Signals Log",
-        outcomes: "Track Record",
-        watchlist: "Watchlist",
-        nearmisses: "Near Misses",
+        signals: "Scanner",
+        outcomes: "Scanner",
+        watchlist: "Scanner",
+        nearmisses: "Scanner",
         sectors: "Sectors",
-        leaders: "Sector Leaders",
-        clusters: "High Clusters",
-        explorer: "Breadth Explorer",
-        rotation: "Rotation (RRG)",
-        swing: "Swing Setups",
-        journal: "Trade Journal",
-        tools: "Tools & Finder",
+        leaders: "Sectors",
+        clusters: "Sectors",
+        explorer: "Sectors",
+        rotation: "Sectors",
+        swing: "Trading",
+        journal: "Trading",
+        tools: "Trading",
       };
-      crumbSection.textContent = labelMap[scrollTargetId || view] || "Scanner";
+      const labelMap = {
+        scanner: "Breakouts",
+        signals: "Signals log",
+        outcomes: "Track record",
+        watchlist: "Watchlist",
+        nearmisses: "Near misses",
+        sectors: "Overview",
+        leaders: "Leaders and laggards",
+        clusters: "High clusters",
+        explorer: "Breadth explorer",
+        rotation: "Rotation",
+        swing: "Swing setups",
+        journal: "Journal",
+        tools: "Tools",
+      };
+      const key = scrollTargetId || view;
+      if (crumbGroup) crumbGroup.textContent = groupMap[key] || "Scanner";
+      crumbSection.textContent = labelMap[key] || "Breakouts";
     }
 
     if (view === "outcomes" && !window.TightCoilSector) {
@@ -2955,7 +2986,7 @@
   }
 
   function setNavActive(nav) {
-    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #mobileBottomNav .mnav-item[data-nav], #mobileMoreSheet [data-more-nav]").forEach((n) => {
+    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #sidebarNavTrading .nav-item, #mobileBottomNav .mnav-item[data-nav], #mobileMoreSheet [data-more-nav]").forEach((n) => {
       const target = n.getAttribute("data-nav") || n.getAttribute("data-more-nav");
       const isAct = target === nav;
       n.classList.toggle("active", isAct);
@@ -3108,29 +3139,40 @@
     document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => setUniverse(btn.getAttribute("data-muniv")));
     });
-    document.querySelectorAll("#inlineUnivTabs .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => setUniverse(btn.getAttribute("data-iuniv")));
+    document.getElementById("toolbarUnivSelect")?.addEventListener("change", (e) => {
+      setUniverse(e.target.value);
     });
 
-    document.getElementById("tightOnlyToggle").addEventListener("change", (e) => {
-      state.tightOnly = e.target.checked;
+    const syncChipBtn = (id, active) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.toggle("active", Boolean(active));
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    };
+
+    document.getElementById("tightOnlyToggle")?.addEventListener("click", () => {
+      state.tightOnly = !state.tightOnly;
       state._pushUrlNext = true;
+      syncChipBtn("tightOnlyToggle", state.tightOnly);
       renderTables();
     });
-    document.getElementById("dryVolOnlyToggle").addEventListener("change", (e) => {
-      state.dryVolOnly = e.target.checked;
+    document.getElementById("dryVolOnlyToggle")?.addEventListener("click", () => {
+      state.dryVolOnly = !state.dryVolOnly;
       state._pushUrlNext = true;
+      syncChipBtn("dryVolOnlyToggle", state.dryVolOnly);
       renderTables();
     });
-    document.getElementById("starredOnlyToggle")?.addEventListener("change", (e) => {
-      state.starredOnly = e.target.checked;
+    document.getElementById("starredOnlyToggle")?.addEventListener("click", () => {
+      state.starredOnly = !state.starredOnly;
       state._pushUrlNext = true;
+      syncChipBtn("starredOnlyToggle", state.starredOnly);
       renderTables();
       renderSignalsLog();
     });
-    document.getElementById("leadingSectorsToggle")?.addEventListener("change", (e) => {
-      state.leadingOnly = e.target.checked;
+    document.getElementById("leadingSectorsToggle")?.addEventListener("click", () => {
+      state.leadingOnly = !state.leadingOnly;
       state._pushUrlNext = true;
+      syncChipBtn("leadingSectorsToggle", state.leadingOnly);
       try { localStorage.setItem(LEADING_STORAGE_KEY, state.leadingOnly ? "1" : "0"); } catch (err) {}
       renderTables();
       renderSignalsLog();
@@ -3158,8 +3200,36 @@
       });
     });
 
-    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
-      btn.addEventListener("click", () => goTo(btn.getAttribute("data-nav")));
+    const closeSidebarDrawer = () => {
+      document.querySelector(".sidebar")?.classList.remove("drawer-open");
+      document.getElementById("sidebarDrawerBackdrop")?.classList.add("hidden");
+      document.getElementById("sidebarMenuBtn")?.setAttribute("aria-expanded", "false");
+    };
+    document.getElementById("sidebarMenuBtn")?.addEventListener("click", () => {
+      const sb = document.querySelector(".sidebar");
+      const open = sb?.classList.toggle("drawer-open");
+      document.getElementById("sidebarDrawerBackdrop")?.classList.toggle("hidden", !open);
+      document.getElementById("sidebarMenuBtn")?.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.getElementById("sidebarDrawerBackdrop")?.addEventListener("click", closeSidebarDrawer);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeSidebarDrawer();
+    });
+    document.getElementById("mobileHeaderSearchBtn")?.addEventListener("click", () => {
+      const mob = document.getElementById("mobileSearchInput");
+      if (mob) {
+        mob.scrollIntoView({ behavior: "smooth", block: "center" });
+        mob.focus();
+      } else {
+        document.getElementById("searchInput")?.focus();
+      }
+    });
+
+    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #sidebarNavTrading .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        closeSidebarDrawer();
+        goTo(btn.getAttribute("data-nav"));
+      });
     });
 
     document.querySelectorAll("#mobileMoreSheet [data-more-nav]").forEach((btn) => {
@@ -3390,20 +3460,19 @@
       document.querySelectorAll("#tfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tf") === state.tf));
       document.querySelectorAll("#univTabs .univ-item").forEach((b) => b.classList.toggle("active", b.getAttribute("data-univ") === state.univ));
       document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-muniv") === state.univ));
-      document.querySelectorAll("#inlineUnivTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-iuniv") === state.univ));
-      const tightEl = document.getElementById("tightOnlyToggle");
-      if (tightEl) tightEl.checked = state.tightOnly;
-      const dryEl = document.getElementById("dryVolOnlyToggle");
-      if (dryEl) dryEl.checked = state.dryVolOnly;
-      const starEl = document.getElementById("starredOnlyToggle");
-      if (starEl) starEl.checked = state.starredOnly;
-      const leadEl = document.getElementById("leadingSectorsToggle");
-      if (leadEl) leadEl.checked = state.leadingOnly;
-      const bestEl = document.getElementById("bestSetupsBtn");
-      if (bestEl) {
-        bestEl.classList.toggle("active", state.bestSetups);
-        bestEl.setAttribute("aria-pressed", state.bestSetups ? "true" : "false");
-      }
+      const syncBtn = (id, on) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle("active", Boolean(on));
+        el.setAttribute("aria-pressed", on ? "true" : "false");
+      };
+      const selEl = document.getElementById("toolbarUnivSelect");
+      if (selEl && selEl.value !== state.univ) selEl.value = state.univ;
+      syncBtn("tightOnlyToggle", state.tightOnly);
+      syncBtn("dryVolOnlyToggle", state.dryVolOnly);
+      syncBtn("starredOnlyToggle", state.starredOnly);
+      syncBtn("leadingSectorsToggle", state.leadingOnly);
+      syncBtn("bestSetupsBtn", state.bestSetups);
 
       const view = parsed.view || (fromPopstate ? "scanner" : "");
       if (view && (ALL_VIEWS.has(view) || view === "watchlist" || view === "nearmisses")) {
@@ -3589,30 +3658,26 @@
     if (tgSlot) {
       const tg = promos && promos.telegram;
       let dismissed = false;
-      try { dismissed = sessionStorage.getItem(`tightcoil-dismiss-${(tg && tg.id) || "tg"}`) === "1"; } catch (e) {}
+      try { dismissed = localStorage.getItem(`tightcoil-dismiss-${(tg && tg.id) || "tg"}`) === "1"; } catch (e) {}
       const tgUrl = tg && safeUrl(tg.url);
       if (tg && tg.enabled && tgUrl && !dismissed) {
-        const theme = tg.theme === "cyan" ? "cyan" : tg.theme === "mint" ? "mint" : "yellow";
-        const chipBg = theme === "cyan" ? "bg-cyan" : theme === "mint" ? "bg-mint" : "bg-yellow";
         const id = tg.id || "tg-tradematricx";
+        const sentence = tg.subtitle || tg.title || "Live 1W / 1D / 1H / 15M breakout alerts on @tradematricx";
         tgSlot.className = "promo-banner-slot";
         tgSlot.innerHTML = `
-          <div class="promo-banner theme-${esc(theme)}" role="region" aria-label="Channel announcement">
-            <div class="promo-banner-main">
-              <span class="idx-chip ${chipBg}">${esc(tg.badge || "TELEGRAM")}</span>
-              <div class="promo-copy">
-                <strong>${esc(tg.title || "")}</strong>
-                ${tg.subtitle ? `<span>${esc(tg.subtitle)}</span>` : ""}
-              </div>
+          <div class="promo-slim-strip" role="region" aria-label="Channel announcement">
+            <div class="promo-slim-left">
+              <span class="idx-chip bg-yellow">${esc(tg.badge || "TELEGRAM")}</span>
+              <span class="promo-slim-text">${esc(sentence)}</span>
             </div>
-            <div class="promo-banner-actions">
-              <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="press btn-sm btn-primary-cta" data-track-promo="${esc(id)}">${esc(tg.ctaText || "Join Channel")} &rarr;</a>
-              <button type="button" class="btn-icon" id="dismissPromoBannerBtn" aria-label="Dismiss banner">&times;</button>
+            <div class="promo-slim-actions">
+              <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="promo-slim-join" data-track-promo="${esc(id)}">${esc(tg.ctaText || "Join")}</a>
+              <button type="button" class="promo-slim-dismiss" id="dismissPromoBannerBtn" aria-label="Dismiss announcement">&times;</button>
             </div>
           </div>`;
         tgSlot.querySelector("[data-track-promo]")?.addEventListener("click", () => trackPromoEvent("click", id));
         document.getElementById("dismissPromoBannerBtn")?.addEventListener("click", () => {
-          try { sessionStorage.setItem(`tightcoil-dismiss-${id}`, "1"); } catch (e) {}
+          try { localStorage.setItem(`tightcoil-dismiss-${id}`, "1"); } catch (e) {}
           tgSlot.classList.add("hidden");
           tgSlot.innerHTML = "";
         });
@@ -3741,7 +3806,10 @@
       if (localStorage.getItem(LEADING_STORAGE_KEY) === "1") {
         state.leadingOnly = true;
         const leadEl = document.getElementById("leadingSectorsToggle");
-        if (leadEl) leadEl.checked = true;
+        if (leadEl) {
+          leadEl.classList.add("active");
+          leadEl.setAttribute("aria-pressed", "true");
+        }
       }
     } catch (e) {}
     try {

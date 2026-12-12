@@ -1,7 +1,7 @@
 (function (root) {
   "use strict";
 
-  // NSE 2026 Market Holidays (from NSE circular / repo Sector Desk holiday list)
+  // NSE 2026 Market Holidays (from NSE circular / repo Sectors holiday list)
   const NSE_HOLIDAYS = new Set([
     "2026-01-15", "2026-01-26", "2026-02-15", "2026-03-03", "2026-03-21",
     "2026-03-26", "2026-03-31", "2026-04-03", "2026-04-14", "2026-05-01",
@@ -116,8 +116,8 @@
     const sectorsText = secAsof ? `Sectors: ${secAsof}${secStale ? " (!)" : ""}` : "";
     const sectorsTip = secAsof
       ? (secStale
-        ? `Warning: Sector Desk data (${secAsof}) is ${tradingDays} NSE trading days old (>3 trading days, excluding weekends & NSE holidays).`
-        : `Daily Sector Desk rotation & breadth dataset as of ${secAsof} (${tradingDays} trading day(s) ago).`)
+        ? `Warning: Sectors data (${secAsof}) is ${tradingDays} NSE trading days old (>3 trading days, excluding weekends & NSE holidays).`
+        : `Daily Sectors rotation & breadth dataset as of ${secAsof} (${tradingDays} trading day(s) ago).`)
       : "";
 
     return {

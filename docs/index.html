@@ -30,10 +30,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261211j" as="style" />
-  <link rel="preload" href="alerts.js?v=20261211j" as="script" />
-  <link rel="preload" href="app.js?v=20261211j" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261211j" />
+  <link rel="preload" href="style.css?v=20261212f" as="style" />
+  <link rel="preload" href="alerts.js?v=20261212f" as="script" />
+  <link rel="preload" href="app.js?v=20261212f" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261212f" />
   <!-- TradingView Lightweight Charts v4.2.1 | Apache-2.0 | vendored locally -->
   <script src="vendor/lightweight-charts.standalone.production.js?v=4.2.1"></script>
 </head>
@@ -73,76 +73,76 @@
       </div>
 
       <nav class="sidebar-nav-scroll" aria-label="Dashboard sections">
+        <p class="side-section-label">Scanner</p>
         <div class="nav-group" id="sidebarNav">
           <button type="button" class="nav-item active" data-nav="scanner" aria-current="page">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
             <span>Scanner</span>
           </button>
           <button type="button" class="nav-item" data-nav="watchlist">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             <span>Watchlist</span>
           </button>
           <button type="button" class="nav-item" data-nav="nearmisses">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-            <span>Near Misses</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+            <span>Near misses</span>
           </button>
           <button type="button" class="nav-item" data-nav="signals">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-            <span>Signals Log</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+            <span>Signals log</span>
           </button>
           <button type="button" class="nav-item" data-nav="outcomes">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-            <span>Track Record</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
+            <span>Track record</span>
           </button>
         </div>
 
-        <p class="side-section-label">Market &amp; Tools</p>
+        <p class="side-section-label">Sectors</p>
         <div class="nav-group" id="sidebarNavMarket">
           <button type="button" class="nav-item" data-nav="sectors">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-            <span>Sectors</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Overview</span>
           </button>
           <button type="button" class="nav-item" data-nav="leaders">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
-            <span>Sector Leaders</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 9 11l4 4 8-8"/><path d="M17 7h4v4"/></svg>
+            <span>Leaders and laggards</span>
           </button>
           <button type="button" class="nav-item" data-nav="clusters">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-            <span>High Clusters</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20v-5"/><path d="M12 20V9"/><path d="M18 20V4"/></svg>
+            <span>High clusters</span>
           </button>
           <button type="button" class="nav-item" data-nav="explorer">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-            <span>Breadth Explorer</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>Breadth explorer</span>
           </button>
           <button type="button" class="nav-item" data-nav="rotation">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><path d="m15 9 3-3m0 0h-3m3 0v3"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M3 12h18"/></svg>
             <span>Rotation</span>
           </button>
+        </div>
+
+        <p class="side-section-label">Trading</p>
+        <div class="nav-group" id="sidebarNavTrading">
           <button type="button" class="nav-item" data-nav="swing">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M4 17l6-6 4 4 6-8"/><path d="M17 7h3v3"/></svg>
-            <span>Swing Setups</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-7 6 14 3-7h4"/></svg>
+            <span>Swing setups</span>
           </button>
           <button type="button" class="nav-item" data-nav="journal">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
             <span>Journal</span>
           </button>
           <button type="button" class="nav-item" data-nav="tools">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
             <span>Tools</span>
           </button>
         </div>
 
         <p class="side-section-label">Universes</p>
         <div class="univ-list" id="univTabs" role="group" aria-label="Universe filter">
-          <button type="button" class="univ-item active" data-univ="ALL" title="All universes: Liquid &gt;300Cr + F&amp;O + Young IPOs">
+          <button type="button" class="univ-item active" data-univ="ALL" title="All tracked liquid NSE equities (MCap &gt; Rs 300 Cr, &gt;= Rs 1 Cr/day), F&amp;O, and Young IPOs">
             <span class="cat-badge cat-yellow" aria-hidden="true">ALL</span>
-            <span class="univ-name">All Setups</span>
+            <span class="univ-name">All / Liquid &gt;300Cr</span>
             <span class="univ-count" id="univCountAll">-</span>
-          </button>
-          <button type="button" class="univ-item" data-univ="NSE" title="Liquid NSE &amp; F&amp;O equities (MCap &gt; Rs 300 Cr, &gt;= Rs 1 Cr/day turnover)">
-            <span class="cat-badge cat-mint" aria-hidden="true">LIQ</span>
-            <span class="univ-name">Liquid &gt;300Cr</span>
-            <span class="univ-count" id="univCountLiquid">-</span>
           </button>
           <button type="button" class="univ-item" data-univ="F&O">
             <span class="cat-badge cat-blue" aria-hidden="true">F&amp;O</span>
@@ -179,35 +179,30 @@
         </div>
       </div>
     </aside>
+    <div id="sidebarDrawerBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
 
     <!-- Main Right Column -->
     <div class="content-column" id="top">
-      <!-- Mobile Header bar (< 960px) -->
+      <!-- Mobile Header bar (< 760px) -->
       <header class="mobile-header">
-        <a href="#top" class="brand-link" aria-label="Tight-Coil home">
-          <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true" class="brand-grid-icon">
-            <rect x="1.5" y="1.5" width="25" height="25" rx="5.5" fill="#111111" stroke="#ffd84d" stroke-width="1.8"/>
-            <line x1="6.8" y1="10.8" x2="6.8" y2="18.6" stroke="#f4f0e8" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>
-            <line x1="10.4" y1="12.1" x2="10.4" y2="17.3" stroke="#7fd8ff" stroke-width="1.8" stroke-linecap="round"/>
-            <line x1="14" y1="13.2" x2="14" y2="16.2" stroke="#ffd84d" stroke-width="1.8" stroke-linecap="round"/>
-            <path d="M5.5 8.8 L15.5 12.2" stroke="#ffd84d" stroke-width="2" stroke-linecap="round"/>
-            <path d="M5.5 20.6 L15.5 17.2" stroke="#ffd84d" stroke-width="2" stroke-linecap="round"/>
-            <rect x="17.4" y="10.2" width="3.8" height="7.6" rx="1" fill="#b8f34a"/>
-            <path d="M19.3 10.6 L19.3 5.8 M16.9 8.1 L19.3 5.6 L21.7 8.1" fill="none" stroke="#b8f34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span class="brand-title">Tight-Coil</span>
-        </a>
+        <div class="mobile-header-left">
+          <button type="button" class="press icon-sq" id="sidebarMenuBtn" aria-label="Open navigation menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+          </button>
+          <button type="button" class="press icon-sq" id="mobileHeaderSearchBtn" aria-label="Search symbols">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          </button>
+          <a href="#top" class="brand-link" aria-label="Tight-Coil home">
+            <span class="brand-title">TIGHT-COIL</span>
+          </a>
+        </div>
         <div class="mobile-header-actions">
           <span id="mobileMarketChip" class="local-pill press-sm"><span class="dot"></span>NSE</span>
-          <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="press icon-sq tg-icon-sq" aria-label="Join @tradematricx on Telegram" title="Telegram @tradematricx">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-          </a>
-          <button type="button" class="press icon-sq" id="howItWorksMobBtn" aria-label="How it works" title="How it works">?</button>
           <button type="button" class="press icon-sq" id="themeToggleMob" aria-label="Switch theme">&#9788;</button>
         </div>
       </header>
 
-      <!-- Scrollable Viewport (matches Jellykit main#main) -->
+      <!-- Scrollable Viewport -->
       <main id="main" class="main-scroll">
         <noscript>
           <div class="error-card">
@@ -216,27 +211,21 @@
           </div>
         </noscript>
 
-        <!-- Desktop Top Bar (56px, exact Jellykit dashboard bar) -->
+        <!-- Desktop Top Bar (Single status strip, no duplicate search) -->
         <div class="desktop-bar">
-          <p class="bar-label">Dashboard</p>
-          <span class="bar-divider" aria-hidden="true"></span>
           <nav class="breadcrumb" aria-label="Breadcrumb">
-            <span>Tight-Coil</span>
+            <span id="breadcrumbGroup">Scanner</span>
             <span>/</span>
-            <span id="breadcrumbSection">Scanner</span>
-            <span>/</span>
+            <span id="breadcrumbSection">Breakouts</span>
+            <span class="crumb-sep" aria-hidden="true">&middot;</span>
             <span class="crumb-tf" id="breadcrumbTf">1D</span>
           </nav>
-          <span class="bar-divider bar-shortcut-div" aria-hidden="true"></span>
-          <span class="bar-shortcut">
-            <span class="kbd-pair"><kbd>Ctrl</kbd><kbd>K</kbd></span> search
-          </span>
 
           <div class="bar-right">
             <div class="status-pills" id="statusPills">
               <span class="skeleton skeleton-pill"></span>
             </div>
-            <button type="button" class="press bar-btn" id="howItWorksBtn" aria-haspopup="dialog" aria-controls="rulesDrawer">Rules &amp; Scoring</button>
+            <button type="button" class="press bar-btn" id="howItWorksBtn" aria-haspopup="dialog" aria-controls="rulesDrawer">Rules</button>
             <button type="button" class="press bar-btn" id="notifyToggle" aria-pressed="false" title="Browser notification on new breakouts">
               <span id="notifyLabel">Notify: Off</span>
             </button>
@@ -251,91 +240,53 @@
           <div id="promoBannerSlot" class="promo-banner-slot hidden"></div>
           <div id="loadErrorBanner" class="error-card hidden" role="alert"></div>
 
-          <!-- Hero Grid (Jellykit 1.15fr / 1fr Bento split) -->
-          <section class="hero-grid" aria-label="Overview">
-            <div class="hero-left">
+          <!-- Compact Scanner Hero + Market Read + 4 Stat Cards -->
+          <section class="scanner-hero-wrap" id="scannerHeroSection" aria-label="Overview">
+            <div class="compact-hero-row">
               <div>
-                <div class="hero-eyebrow-row">
-                  <span class="local-pill"><span class="dot"></span><span id="heroMarketPillText">Checking market...</span></span>
-                  <span class="users-pill" id="heroFreshPill">GitHub Pages Live Build</span>
-                  <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="press tg-hero-pill">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-                    <span>@tradematricx</span>
-                  </a>
-                </div>
-
-                <h1 class="hero-title">
-                  <span class="hero-kicker">
-                    <span>Tight-Coil.</span>
-                    <span class="hero-tag-badge">NSE Screener</span>
-                  </span>
-                  Momentum<br />setups.<br />
-                  <span class="hero-subline">Tightly coiled for <span class="hero-mark">breakouts.</span></span>
-                </h1>
-
-                <p class="hero-desc">
-                  Volatility contraction &amp; EMA-stacked breakouts across <strong>NSE F&amp;O</strong> and <strong>Young IPOs (&lt; 1Y)</strong> on 1W, 1D, 1H &amp; 15M charts.
-                </p>
-                <div id="marketReadStrip" class="sd-market-strip hidden" aria-label="Market read summary"></div>
+                <h1 class="compact-hero-title">Momentum setups</h1>
+                <p class="compact-hero-sub">Tightly coiled NSE breakouts across 1W, 1D, 1H and 15M charts.</p>
               </div>
-
-              <!-- Scan Timeframe + Pill Toggles Bar (Neo-Brutalist Drop Card) -->
-              <div class="scan-control-box">
-                <div class="scan-box-top">
-                  <span class="label-mono">Scan Timeframe</span>
-                  <span class="note-muted">Click any row to inspect on this TF</span>
-                </div>
-                <div class="scan-box-row">
-                  <div class="segmented" id="tfTabs" role="group" aria-label="Scan timeframe">
-                    <button type="button" class="seg-btn" data-tf="1w">1W</button>
-                    <button type="button" class="seg-btn active" data-tf="1d">1D</button>
-                    <button type="button" class="seg-btn" data-tf="1h">1H</button>
-                    <button type="button" class="seg-btn" data-tf="15m">15M</button>
-                  </div>
-                  <div class="toggle-group">
-                    <label class="toggle-chip" for="tightOnlyToggle">
-                      <input type="checkbox" id="tightOnlyToggle" />
-                      <span>TIGHT Coil</span>
-                    </label>
-                    <label class="toggle-chip" for="dryVolOnlyToggle">
-                      <input type="checkbox" id="dryVolOnlyToggle" />
-                      <span>DryVol</span>
-                    </label>
-                    <label class="toggle-chip" for="starredOnlyToggle">
-                      <input type="checkbox" id="starredOnlyToggle" />
-                      <span>&#9733; Starred (<span id="starredCountBadge">0</span>)</span>
-                    </label>
-                    <label class="toggle-chip" for="leadingSectorsToggle" title="Uses Today's Top 7 Industries (sectors.json, ranked by Tight-Coil sector score). Filters setups to industries in that Top 7.">
-                      <input type="checkbox" id="leadingSectorsToggle" />
-                      <span>Leading sectors only</span>
-                    </label>
-                    <button type="button" class="press btn-sm preset-sort-btn" id="bestSetupsBtn" aria-pressed="false" title="Sort by TIGHT + Ready + Confluence + tightest Dist%">Best Setups</button>
-                  </div>
-                </div>
+              <div class="hero-counts-right hero-coverage-wrap">
+                <button type="button" class="hero-counts-btn" id="heroCoverageBtn" aria-expanded="false" aria-controls="skippedPopover" title="Click to inspect skipped symbols">
+                  <span id="heroCountsLine">Loading counts...</span>
+                </button>
+                <div id="skippedPopover" class="tooltip-popover hidden" role="dialog" aria-label="Skipped symbols"></div>
               </div>
             </div>
 
-            <!-- Right Bento Card (Jellykit Sponsor-box inspired Status & Coverage Panel) -->
-            <div class="bento-card">
-              <div class="bento-head">
-                <span class="bbadge">LIVE</span>
-                <div class="bento-head-copy">
-                  <strong id="heroMarketStatus">Checking NSE Status...</strong>
-                  <span id="heroLastScan">Loading scan timestamp...</span>
-                </div>
-                <div class="hero-coverage-wrap">
-                  <button type="button" class="press coverage-btn" id="heroCoverageBtn" aria-expanded="false" aria-controls="skippedPopover">
-                    <span id="heroCoverageText">Coverage...</span>
-                  </button>
-                  <div id="skippedPopover" class="tooltip-popover hidden" role="dialog" aria-label="Skipped symbols"></div>
-                </div>
-              </div>
+            <div id="marketReadStrip" class="sd-market-strip hidden" aria-label="Market read summary"></div>
 
-              <div class="kpi-bento-grid" id="kpiGrid">
-                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
-                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
-                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
-                <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+            <div class="kpi-bento-grid" id="kpiGrid">
+              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+              <div class="bento-cell"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line-lg"></div></div>
+            </div>
+
+            <!-- Scan Timeframe + Universe + Filter Toolbar (Single Row) -->
+            <div class="scan-control-box" id="scannerToolbarBox">
+              <div class="scan-box-row">
+                <div class="segmented" id="tfTabs" role="group" aria-label="Scan timeframe">
+                  <button type="button" class="seg-btn" data-tf="1w">1W</button>
+                  <button type="button" class="seg-btn active" data-tf="1d">1D</button>
+                  <button type="button" class="seg-btn" data-tf="1h">1H</button>
+                  <button type="button" class="seg-btn" data-tf="15m">15M</button>
+                </div>
+                <label class="sr-only" for="toolbarUnivSelect">Universe filter</label>
+                <select id="toolbarUnivSelect" class="toolbar-select" aria-label="Universe filter">
+                  <option value="ALL">Universe: Liquid &gt;300Cr</option>
+                  <option value="F&amp;O">Universe: NSE F&amp;O</option>
+                  <option value="YoungIPO">Universe: Young IPOs</option>
+                </select>
+                <span class="toolbar-div" aria-hidden="true"></span>
+                <div class="toggle-group" role="group" aria-label="Scanner filters">
+                  <button type="button" class="press filter-chip-btn" id="tightOnlyToggle" aria-pressed="false" title="Narrowest price range in the box" aria-label="Tight coil: Narrowest price range in the box">Tight coil</button>
+                  <button type="button" class="press filter-chip-btn" id="dryVolOnlyToggle" aria-pressed="false" title="Volume has dried up inside the coil" aria-label="Dry volume: Volume has dried up inside the coil">Dry volume</button>
+                  <button type="button" class="press filter-chip-btn" id="starredOnlyToggle" aria-pressed="false" title="Only stocks in your watchlist" aria-label="Starred: Only stocks in your watchlist">Starred (<span id="starredCountBadge">0</span>)</button>
+                  <button type="button" class="press filter-chip-btn" id="leadingSectorsToggle" aria-pressed="false" title="Industries in the current top 7" aria-label="Leading sectors only: Industries in the current top 7">Leading sectors only</button>
+                  <button type="button" class="press filter-chip-btn" id="bestSetupsBtn" aria-pressed="false" title="Highest readiness score first" aria-label="Best setups: Highest readiness score first">Best setups</button>
+                </div>
               </div>
             </div>
           </section>
@@ -369,32 +320,17 @@
           </div>
 
           <div id="scannerView" class="sections-stack">
-            <!-- Inline Universe Switcher right above Breakouts & Coiling Watchlist -->
-            <div class="inline-univ-bar">
-              <span class="label-mono">Universe</span>
-              <div class="segmented segmented-sm" id="inlineUnivTabs" role="group" aria-label="List universe toggle">
-                <button type="button" class="seg-btn active" data-iuniv="ALL">All</button>
-                <button type="button" class="seg-btn" data-iuniv="NSE">Liquid &gt;300Cr</button>
-                <button type="button" class="seg-btn" data-iuniv="F&O">F&amp;O</button>
-                <button type="button" class="seg-btn" data-iuniv="YoungIPO">Young IPO</button>
-              </div>
-            </div>
             <!-- EARLY ENTRY SPOTLIGHT (1D Coil x 15M/1H Trigger) -->
             <section class="early-strip hidden" id="earlyEntryStrip" aria-label="1D Coil Early Trigger Spotlight"></section>
 
             <!-- 01 BREAKOUTS -->
             <section class="sec-block" id="breakoutCard">
               <header class="sec-head">
-                <div class="sec-title-col">
-                  <p class="sec-eyebrow"><span class="idx-chip bg-mint">01</span>Active Expansions</p>
-                  <h2>Breakouts</h2>
+                <div class="sec-title-col sec-title-row">
+                  <h2 id="breakoutTitle">Breakouts (<span id="breakoutTfLabel">1D</span>)</h2>
+                  <span class="count-chip mono-num" id="breakoutCount">0</span>
                 </div>
-                <span class="sec-rule" aria-hidden="true"></span>
                 <div class="sec-meta-right">
-                  <div class="sec-big-count">
-                    <span class="mono-num" id="breakoutCount"><span class="skeleton skeleton-badge"></span></span>
-                    <span class="label-mono">setups</span>
-                  </div>
                   <div class="card-actions">
                     <button type="button" class="press btn-sm" data-copy="breakouts">Copy symbols</button>
                     <button type="button" class="press btn-sm" data-copy-tv="breakouts">Copy for TradingView</button>
@@ -653,7 +589,7 @@
                     <div class="skeleton skeleton-chart"></div>
                   </div>
                   <div id="chartMetrics" class="metrics-strip"></div>
-                  <div id="inspectorSectorBlock" class="sd-inspector-block hidden" aria-label="Sector Desk context"></div>
+                  <div id="inspectorSectorBlock" class="sd-inspector-block hidden" aria-label="Sectors context"></div>
                 </div>
 
                 <aside class="checklist-panel">
@@ -739,17 +675,17 @@
       <button type="button" class="press btn-sm" id="mobileMoreCloseBtn" aria-label="Close menu">Close &times;</button>
     </div>
     <div class="sd-more-grid">
-      <button type="button" class="press sd-more-item" data-more-nav="leaders">Sector Leaders</button>
-      <button type="button" class="press sd-more-item" data-more-nav="clusters">High Clusters</button>
-      <button type="button" class="press sd-more-item" data-more-nav="explorer">Breadth Explorer</button>
-      <button type="button" class="press sd-more-item" data-more-nav="nearmisses">Near Misses</button>
-      <button type="button" class="press sd-more-item" data-more-nav="signals">Signals Log</button>
-      <button type="button" class="press sd-more-item" data-more-nav="outcomes">Track Record</button>
-      <button type="button" class="press sd-more-item" data-more-nav="rotation">Rotation (RRG)</button>
+      <button type="button" class="press sd-more-item" data-more-nav="leaders">Leaders and laggards</button>
+      <button type="button" class="press sd-more-item" data-more-nav="clusters">High clusters</button>
+      <button type="button" class="press sd-more-item" data-more-nav="explorer">Breadth explorer</button>
+      <button type="button" class="press sd-more-item" data-more-nav="nearmisses">Near misses</button>
+      <button type="button" class="press sd-more-item" data-more-nav="signals">Signals log</button>
+      <button type="button" class="press sd-more-item" data-more-nav="outcomes">Track record</button>
+      <button type="button" class="press sd-more-item" data-more-nav="rotation">Rotation</button>
       <button type="button" class="press sd-more-item" data-more-nav="journal">Journal</button>
-      <button type="button" class="press sd-more-item" data-more-nav="tools">Tools &amp; Calc</button>
+      <button type="button" class="press sd-more-item" data-more-nav="tools">Tools</button>
       <button type="button" class="press sd-more-item" id="mobMoreHowItWorks">How it works</button>
-      <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="press sd-more-item">Telegram (@tradematricx) &rarr;</a>
+      <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="press sd-more-item">Telegram &rarr;</a>
       <button type="button" class="press sd-more-item" id="mobSearchJump">Search Stocks (Ctrl+K)</button>
     </div>
   </div>
@@ -776,9 +712,9 @@
     <div id="drawerBody" class="drawer-body"></div>
   </aside>
 
-  <script src="formatters.js?v=20261212a"></script>
-  <script src="config.js?v=20261212a"></script>
-  <script src="alerts.js?v=20261212a"></script>
-  <script src="app.js?v=20261212a"></script>
+  <script src="formatters.js?v=20261212f"></script>
+  <script src="config.js?v=20261212f"></script>
+  <script src="alerts.js?v=20261212f"></script>
+  <script src="app.js?v=20261212f"></script>
 </body>
 </html>

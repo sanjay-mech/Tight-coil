@@ -1,68 +1,82 @@
 /* Tight-Coil Screener — Jellykit Neo-Brutalist Design System */
 :root,
 [data-theme="dark"] {
-  --paper: #101010;
-  --paper-2: #171716;
-  --surface: #1d1d1b;
-  --surface-2: #252522;
-  --ink: #f4f0e8;
-  --ink-2: #d8d3c8;
-  --ink-3: #9f9a8e;
-  --ink-4: #767268;
-  --ink-rgb: 244 240 232;
-  --edge: #3e3d37;
-  --edge-strong: #625f55;
+  --paper: #12110E;
+  --paper-2: #181713;
+  --surface: #1B1A16;
+  --surface-2: #24221D;
+  --sidebar-bg: #171612;
+  --ink: #F4EFE4;
+  --ink-2: #DDD6C5;
+  --ink-3: #B5AE9E;
+  --ink-4: #948E7F;
+  --ink-rgb: 244 239 228;
+  --divider: #2E2C25;
+  --edge: #3F3D34;
+  --edge-strong: #5E5B4E;
   --shadow-color: #000000;
   --sh: 3px 3px 0 var(--shadow-color);
   --sh-sm: 2px 2px 0 var(--shadow-color);
-  --hover: rgba(244, 240, 232, 0.06);
+  --hover: rgba(244, 239, 228, 0.06);
+  --hover-row: rgba(255, 210, 63, 0.14);
+  --promo-bg: rgba(255, 210, 63, 0.14);
+  --focus-ring: #FFD23F;
 
   /* Neo-Brutalist signature accents */
-  --yellow: #ffd84d;
-  --mint: #b8f34a;
-  --cyan: #7fd8ff;
-  --blue: #4d6fff;
-  --coral: #ff6b5e;
+  --yellow: #FFD23F;
+  --mint: #B7F34A;
+  --cyan: #7DD3FC;
+  --blue: #60A5FA;
+  --coral: #FF6B5E;
+  --neutral-tag: #2E2C25;
 
   /* Trading semantic tones */
-  --up: #4ade80;
-  --up-bg: rgba(74, 222, 128, 0.14);
-  --down: #f87171;
-  --down-bg: rgba(248, 113, 113, 0.14);
-  --warn: #fbbf24;
-  --warn-bg: rgba(251, 191, 36, 0.15);
+  --up: #5CE89C;
+  --up-bg: rgba(92, 232, 156, 0.16);
+  --market-open: #34C759;
+  --down: #F87171;
+  --down-bg: rgba(248, 113, 113, 0.16);
+  --warn: #FBBF24;
+  --warn-bg: rgba(251, 191, 36, 0.16);
 
-  --r: 10px;
-  --r-sm: 6px;
-  --sidebar-width: 248px;
-  --header-height: 56px;
+  --r: 12px;
+  --r-sm: 8px;
+  --sidebar-width: 232px;
+  --header-height: 54px;
   --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 [data-theme="light"] {
-  --paper: #f4f0e8;
-  --paper-2: #eae4d7;
-  --surface: #ffffff;
-  --surface-2: #f8f5ec;
-  --ink: #111111;
-  --ink-2: #333330;
-  --ink-3: #5f5b52;
-  --ink-4: #7d786d;
-  --ink-rgb: 17 17 17;
-  --edge: #111111;
-  --edge-strong: #111111;
-  --shadow-color: #111111;
-  --sh: 3px 3px 0 #111111;
-  --sh-sm: 2px 2px 0 #111111;
-  --hover: rgba(17, 17, 17, 0.05);
+  --paper: #F4EFE4;
+  --paper-2: #EDE6D3;
+  --surface: #FFFDF6;
+  --surface-2: #F7F2E6;
+  --sidebar-bg: #EDE6D3;
+  --ink: #15130F;
+  --ink-2: #2D2A23;
+  --ink-3: #4A463C;
+  --ink-4: #4A463C;
+  --ink-rgb: 21 19 15;
+  --divider: #D9D2C0;
+  --edge: #15130F;
+  --edge-strong: #15130F;
+  --shadow-color: #15130F;
+  --sh: 3px 3px 0 #15130F;
+  --sh-sm: 2px 2px 0 #15130F;
+  --hover: rgba(21, 19, 15, 0.05);
+  --hover-row: #FFE98A;
+  --promo-bg: #FFF1B8;
+  --focus-ring: #1D4ED8;
 
-  --up: #15803d;
-  --up-bg: #dcfce7;
-  --down: #b91c1c;
-  --down-bg: #fee2e2;
-  --warn: #a16207;
-  --warn-bg: #fef3c7;
+  --neutral-tag: #E4DECC;
+  --up: #1B6B34;
+  --up-bg: #DCFCE7;
+  --market-open: #2E9E4F;
+  --down: #B91C1C;
+  --down-bg: #FEE2E2;
+  --warn: #854D0E;
+  --warn-bg: #FEF3C7;
 }
 
 *,
@@ -4014,4 +4028,530 @@ a.sd-more-item {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+/* ==========================================================================
+   GROUP 1 SHELL OVERRIDES (Items 2, 4, 8, 9)
+   ========================================================================== */
+:focus-visible {
+  outline: 3px solid var(--focus-ring) !important;
+  outline-offset: 2px;
+}
+
+.sidebar {
+  width: var(--sidebar-width);
+  background: var(--sidebar-bg);
+}
+
+.nav-item.active {
+  background: var(--ink) !important;
+  color: var(--paper) !important;
+  border-color: var(--ink) !important;
+}
+
+.desktop-bar {
+  height: auto;
+  min-height: var(--header-height);
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 20px;
+}
+
+.bar-right {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .sidebar {
+    display: flex !important;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 120;
+    width: 248px;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--sh);
+  }
+  .sidebar.drawer-open {
+    transform: translateX(0);
+  }
+  .mobile-header {
+    display: flex !important;
+  }
+  .desktop-bar {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   GROUP 2: COMPACT HERO, MARKET READ & STAT CARDS (Items 1, 3, 5, 6, 7)
+   ========================================================================== */
+.scanner-hero-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.compact-hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.compact-hero-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.compact-hero-sub {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+
+.hero-counts-right {
+  position: relative;
+}
+
+.hero-counts-btn {
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.hero-counts-btn:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.sd-market-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh-sm);
+  cursor: pointer;
+}
+
+.sd-mread-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.sd-mread-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.sd-mread-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+
+.sd-mread-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sd-mread-mlbl {
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.3;
+}
+
+.sd-mread-mval {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.sd-mread-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.sd-mread-open {
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.kpi-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kpi-link-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  transition: transform 0.12s ease;
+}
+
+.kpi-link-card:hover {
+  transform: translate(-1px, -1px);
+}
+
+.kpi-link-card .bento-val {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+  margin: 6px 0 4px;
+}
+
+.kpi-link-card .bento-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.bg-neutral {
+  background: var(--neutral-tag) !important;
+  color: var(--ink) !important;
+}
+
+.pill-live .dot,
+.local-pill.is-open .dot {
+  background: var(--market-open) !important;
+}
+
+@media (max-width: 1040px) {
+  .kpi-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   GROUP 3 & 4: TOOLBAR, TABLE CARD, READABILITY & SLIM PROMO (Items 10-12, 14)
+   ========================================================================== */
+.scan-control-box {
+  padding: 8px 12px !important;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh-sm);
+}
+
+.scan-box-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.toolbar-select {
+  appearance: auto;
+  height: 34px;
+  padding: 0 10px;
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toolbar-div {
+  width: 1px;
+  height: 22px;
+  background: var(--divider);
+  margin: 0 2px;
+}
+
+.toggle-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.filter-chip-btn.active {
+  background: var(--yellow);
+  color: #15130F;
+}
+
+.sec-title-row {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 10px;
+}
+
+.count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.data-table tbody tr:hover td {
+  background: var(--hover-row) !important;
+}
+
+.data-table td,
+.data-table th {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.data-table td.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Slim Promotion Strip (Item 14) */
+.promo-banner-slot {
+  margin-bottom: 10px;
+}
+
+.promo-slim-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  background: var(--promo-bg);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh-sm);
+}
+
+.promo-slim-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.promo-slim-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.promo-slim-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.promo-slim-join {
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 8px;
+}
+
+.promo-slim-dismiss {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.page-wrap {
+  padding-top: 12px !important;
+}
+
+.view-tabs {
+  margin-bottom: 10px !important;
+}
+
+/* ==========================================================================
+   GROUP 5: MOBILE 390PX POLISH (Item 13)
+   ========================================================================== */
+#mobileMarketChip {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 760px) {
+  :root,
+  [data-theme="dark"],
+  [data-theme="light"] {
+    --sh: 2px 2px 0 var(--shadow-color);
+  }
+  .mobile-header {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    padding: 8px 12px;
+  }
+  .mobile-header .icon-sq {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .kpi-bento-grid {
+    gap: 8px;
+  }
+  .kpi-link-card {
+    padding: 10px 12px;
+  }
+  .kpi-link-card .bento-val {
+    font-size: 28px;
+    margin: 4px 0 0;
+  }
+  .kpi-link-card .bento-sub {
+    display: none;
+  }
+  #scannerToolbarBox .scan-box-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  #scannerToolbarBox .seg-btn,
+  #scannerToolbarBox .filter-chip-btn,
+  #scannerToolbarBox .toolbar-select {
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+  .sd-more-item {
+    min-height: 44px;
+  }
+  .site-footer {
+    padding-bottom: 92px !important;
+  }
+}
+
+/* ==========================================================================
+   FINAL POLISH: ABOVE-THE-FOLD RHYTHM & 390PX HORIZONTAL CHIP ROW
+   ========================================================================== */
+.scanner-hero-wrap {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sd-market-strip {
+  padding: 8px 12px;
+}
+
+.kpi-link-card {
+  padding: 10px 12px;
+}
+
+.kpi-link-card .bento-val {
+  margin: 4px 0 2px;
+}
+
+.promo-banner-slot {
+  margin-bottom: 8px;
+}
+
+.promo-slim-strip {
+  padding: 4px 10px;
+}
+
+.view-tabs {
+  margin-bottom: 8px !important;
+}
+
+.mobile-header .brand-title {
+  white-space: nowrap;
+  font-size: 15px;
+}
+
+@media (max-width: 760px) {
+  #scannerToolbarBox .segmented,
+  #scannerToolbarBox .toggle-group {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
 }

@@ -289,7 +289,7 @@
 
     const hasNifty = readData.nifty_pct_from_high != null && Number.isFinite(Number(readData.nifty_pct_from_high));
     const trackedN = Number(readData.total_stocks || 0);
-    const trackedFmt = trackedN ? `${trackedN.toLocaleString("en-IN")} tracked` : "Sector Desk";
+    const trackedFmt = trackedN ? `${trackedN.toLocaleString("en-IN")} tracked` : "Sectors";
 
     host.innerHTML = `
       ${focus ? `
@@ -316,7 +316,7 @@
         </div>
 
         <div class="bento-grid ${hasNifty ? "sd-bento-4" : "sd-bento-3"}">
-          <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">&gt; 50-DMA Breadth</span><span class="bento-tag bg-mint">BREADTH</span></div><div class="bento-val">${fmtNum(today.p50, 1)}%</div><div class="bento-sub">${esc(trackedFmt)} (Sector Desk)</div></div>
+          <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">&gt; 50-DMA Breadth</span><span class="bento-tag bg-mint">BREADTH</span></div><div class="bento-val">${fmtNum(today.p50, 1)}%</div><div class="bento-sub">${esc(trackedFmt)} (Sectors)</div></div>
           ${hasNifty ? `<div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Nifty vs 52W High</span><span class="bento-tag bg-cyan">INDEX</span></div><div class="bento-val">${fmtNum(readData.nifty_pct_from_high, 1)}%</div><div class="bento-sub">Distance from 52W peak</div></div>` : ""}
           <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Fresh 52W Highs</span><span class="bento-tag bg-mint">HIGHS</span></div><div class="bento-val pos">${esc(today.h52 ?? "-")}</div><div class="bento-sub">${esc(today.l52 ?? "-")} fresh 52W lows</div></div>
           <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Fresh 1M Net</span><span class="bento-tag bg-yellow">NET</span></div><div class="bento-val ${(Number(today.h1) - Number(today.l1)) >= 0 ? "pos" : "neg"}">${Number(today.h1) - Number(today.l1) > 0 ? "+" : ""}${Number(today.h1 || 0) - Number(today.l1 || 0)}</div><div class="bento-sub">${esc(today.h1 ?? 0)} highs / ${esc(today.l1 ?? 0)} lows</div></div>
@@ -488,7 +488,7 @@
       <tbody>
         ${pageRows.length ? pageRows.map((r) => {
           const ownTag = r.note === "own group"
-            ? `<button type="button" class="sd-own-tag" title="Equal-weight custom stock basket tracked by Sector Desk (no official NSE sector index)" aria-label="own group: equal-weight custom stock basket">own group &#9432;</button>`
+            ? `<button type="button" class="sd-own-tag" title="Equal-weight custom stock basket tracked by Sectors (no official NSE sector index)" aria-label="own group: equal-weight custom stock basket">own group &#9432;</button>`
             : (r.note ? `<span class="tag tag-wide">${esc(r.note)}</span>` : "");
           return `
           <tr data-idx-sec="${esc(r.sector)}" tabindex="0">
@@ -531,7 +531,7 @@
     tbl.querySelectorAll(".sd-own-tag").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        app()?.announce?.("own group: equal-weight custom stock basket tracked by Sector Desk (no official NSE sector index)");
+        app()?.announce?.("own group: equal-weight custom stock basket tracked by Sectors (no official NSE sector index)");
       });
     });
 
@@ -998,7 +998,7 @@
     host.classList.remove("hidden");
     host.innerHTML = `
       <div class="sd-insp-head">
-        <span class="label-mono">Sector Desk Context</span>
+        <span class="label-mono">Sectors Context</span>
         ${badgeHtml || (broadSec !== "-" ? `<span class="tag tag-fno">${esc(broadSec)}</span>` : "")}
       </div>
       <div class="sd-insp-grid">
