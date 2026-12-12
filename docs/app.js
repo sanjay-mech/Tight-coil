@@ -2287,6 +2287,27 @@
       ? `Daily Close Chart (${tfData.candles.length}d) · EMAs & RSI(14) · As of ${payload.generated_at_ist}`
       : `Updated ${payload.generated_at_ist}`;
 
+    if (typeof LightweightCharts === "undefined" || typeof LightweightCharts.createChart !== "function") {
+      if (container) {
+        container.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Charts unavailable</strong><div>Could not load the charting library.</div><button type="button" class="press btn-sm" id="chartLibRetryBtn" style="margin-top:8px;">Retry</button></div>`;
+        const retryBtn = container.querySelector("#chartLibRetryBtn");
+        retryBtn?.addEventListener("click", () => {
+          retryBtn.disabled = true;
+          retryBtn.textContent = "Retrying...";
+          const sc = document.createElement("script");
+          sc.src = "vendor/lightweight-charts.standalone.production.js?v=4.2.1&r=" + Date.now();
+          sc.onload = () => renderChart(payload);
+          sc.onerror = () => {
+            retryBtn.disabled = false;
+            retryBtn.textContent = "Retry";
+          };
+          document.head.appendChild(sc);
+        });
+      }
+      renderMetricsAndChecklist(ev, payload);
+      return;
+    }
+
     container.innerHTML = "";
     const chart = LightweightCharts.createChart(container, {
       width: container.clientWidth || 640,
