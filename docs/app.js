@@ -638,6 +638,7 @@
       renderTopAndHero();
       renderMarketReadStrip();
       renderLeadingIndustries();
+      if (state.lastPromotions) renderPromotions(state.lastPromotions);
       if (state.summary) {
         renderTables();
         renderSignalsLog();
@@ -967,6 +968,7 @@
         ? `<strong>Skipped symbols (${skipped.length})</strong><div style="margin-top:4px;">${esc(skipped.slice(0, 80).join(", "))}${skipped.length > 80 ? ` ... +${skipped.length - 80} more` : ""}</div>`
         : "<strong>No symbols skipped</strong>";
     }
+    if (state.lastPromotions) renderPromotions(state.lastPromotions);
   }
 
   function renderKpis(breakouts, watchlist, evaluated) {
@@ -3701,7 +3703,50 @@
     } catch (e) {}
   }
 
+  function buildSampleAlertHtml() {
+    const s = state.summary;
+    const sigs = (s && Array.isArray(s.recent_signals) && s.recent_signals) || [];
+    const fwds = (s && s.signal_outcomes && Array.isArray(s.signal_outcomes.forward_trades) && s.signal_outcomes.forward_trades) || [];
+    const sig = sigs[0] || fwds[0];
+    if (!sig) {
+      return `<div class="tg-bubble"><div class="tg-bubble-meta">BREAKOUT &middot; 1D</div><div class="tg-bubble-note">Live signal details appear here once the latest scan finishes.</div></div>`;
+    }
+    const sym = String(sig.symbol || "").toUpperCase();
+    const tf = String(sig.timeframe || "1d").toLowerCase();
+    const tfUp = tf.toUpperCase();
+    const mTime = String(sig.timestamp || "").match(/\b(\d{2}:\d{2})/);
+    const hhmm = mTime && mTime[1] !== "00:00" ? mTime[1] : "15:30";
+    const fwdMatch = fwds.find((f) => String(f.symbol || "").toUpperCase() === sym && String(f.timeframe || "").toLowerCase() === tf) || fwds[0];
+    const tfResults = s && s.results && s.results[tf] ? [...(s.results[tf].breakouts || []), ...(s.results[tf].watchlist || [])] : [];
+    const rowMatch = tfResults.find((r) => String(r.symbol || "").toUpperCase() === sym);
+    const entry = rowMatch?.breakout_level ?? fwdMatch?.price ?? sig.close;
+    const stop = rowMatch?.stop ?? fwdMatch?.sl;
+    const target = rowMatch?.target_2r ?? fwdMatch?.target;
+    const indInfo = getIndustryInfoForSymbol(sym, rowMatch?.sector);
+    const indLabel = indInfo && indInfo.industry ? `${indInfo.industry}${indInfo.rank ? ` #${indInfo.rank}` : ""}` : "";
+    const reason = rowMatch?.coil_dry_vol && rowMatch?.is_tight_coil
+      ? "Tight coil breakout with dry volume & stacked EMAs."
+      : "Confirmed coil breakout above resistance with trend alignment.";
+    return `
+      <div class="tg-bubble">
+        <div class="tg-bubble-meta">BREAKOUT &middot; ${esc(tfUp)} &middot; ${esc(hhmm)} IST</div>
+        <div class="tg-bubble-sym-row">
+          <strong class="tg-bubble-sym">${esc(sym)}</strong>
+          ${indLabel ? `<span class="ind-chip">${esc(indLabel)}</span>` : ""}
+        </div>
+        <div class="tg-bubble-levels">
+          <span>Entry <strong>${entry != null ? fmtNum(entry) : "\u2014"}</strong></span>
+          <span>Stop <strong>${stop != null ? fmtNum(stop) : "\u2014"}</strong></span>
+          <span>Target <strong>${target != null ? fmtNum(target) : "\u2014"}</strong></span>
+        </div>
+        <p class="tg-bubble-reason">${esc(reason)}</p>
+        <p class="tg-bubble-note">Real alerts use this format</p>
+      </div>
+    `;
+  }
+
   function renderPromotions(promos) {
+    state.lastPromotions = promos;
     const tgSlot = document.getElementById("promoBannerSlot");
     const spSlot = document.getElementById("sponsorStripSlot");
     const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "");
@@ -3713,20 +3758,60 @@
       const tgUrl = tg && safeUrl(tg.url);
       if (tg && tg.enabled && tgUrl && !dismissed) {
         const id = tg.id || "tg-tradematricx";
-        const sentence = tg.subtitle || tg.title || "Live 1W / 1D / 1H / 15M breakout alerts on @tradematricx";
+        const titleTxt = tg.title || "Tight-Coil alerts";
+        const subTxt = tg.subtitle || "Breakouts on 1W, 1D, 1H and 15M, plus a daily close wrap. Free on Telegram.";
+        const sigs = (state.summary && Array.isArray(state.summary.recent_signals) && state.summary.recent_signals) || [];
+        const newest = sigs[0];
+        const mTime = newest && String(newest.timestamp || "").match(/\b(\d{2}:\d{2})/);
+        const lastAlertTime = mTime ? (mTime[1] === "00:00" ? "15:30" : mTime[1]) : "";
+        const wasExpanded = tgSlot.querySelector("#tgPreviewBtn")?.getAttribute("aria-expanded") === "true";
+
         tgSlot.className = "promo-banner-slot";
         tgSlot.innerHTML = `
-          <div class="promo-slim-strip" role="region" aria-label="Channel announcement">
-            <div class="promo-slim-left">
-              <span class="idx-chip bg-yellow">${esc(tg.badge || "TELEGRAM")}</span>
-              <span class="promo-slim-text">${esc(sentence)}</span>
+          <div class="tg-strip-card" role="region" aria-label="Telegram alerts">
+            <div class="tg-strip-main">
+              <div class="tg-strip-left">
+                <svg width="36" height="36" viewBox="0 0 32 32" aria-hidden="true" class="tg-strip-logo tc-logo-mark">
+                  <rect x="1" y="1" width="30" height="30" rx="8" fill="#FFD23F" stroke="#15130F" stroke-width="2" class="tc-logo-box"/>
+                  <path d="M7 9l9 7-9 7" fill="none" stroke="#15130F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M16 16h9" fill="none" stroke="#15130F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M21 11l5 5-5 5" fill="none" stroke="#15130F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <div class="tg-strip-copy">
+                  <div class="tg-strip-title-row">
+                    <strong class="tg-strip-title">${esc(titleTxt)}</strong>
+                    ${lastAlertTime ? `<span class="tg-last-pill"><span class="tg-last-dot" aria-hidden="true"></span>Last alert ${esc(lastAlertTime)} IST</span>` : ""}
+                  </div>
+                  <p class="tg-strip-sub">${esc(subTxt)}</p>
+                </div>
+              </div>
+              <div class="tg-strip-actions">
+                <button type="button" class="press tg-sample-btn" id="tgPreviewBtn" aria-expanded="${wasExpanded ? "true" : "false"}" aria-controls="tgPreviewPanel">See a sample alert</button>
+                <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="press tg-join-btn" data-track-promo="${esc(id)}">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                  <span>Join the channel</span>
+                </a>
+                <button type="button" class="press tg-dismiss-btn" id="dismissPromoBannerBtn" aria-label="Dismiss announcement">&times;</button>
+              </div>
             </div>
-            <div class="promo-slim-actions">
-              <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="promo-slim-join" data-track-promo="${esc(id)}">${esc(tg.ctaText || "Join")}</a>
-              <button type="button" class="promo-slim-dismiss" id="dismissPromoBannerBtn" aria-label="Dismiss announcement">&times;</button>
+            <div id="tgPreviewPanel" class="tg-preview-panel${wasExpanded ? "" : " hidden"}">
+              <div class="tg-preview-left">${buildSampleAlertHtml()}</div>
+              <ol class="tg-benefits-list">
+                <li><strong>Breakouts as they trigger</strong><span>1W/1D/1H/15M with entry, stop and target</span></li>
+                <li><strong>Pre-market digest at 08:55 IST</strong><span>Top coiling setups and leading industries before the bell</span></li>
+                <li><strong>Daily close wrap</strong><span>End-of-day confirmed breakouts and market breadth read</span></li>
+              </ol>
             </div>
           </div>`;
+
         tgSlot.querySelector("[data-track-promo]")?.addEventListener("click", () => trackPromoEvent("click", id));
+        tgSlot.querySelector("#tgPreviewBtn")?.addEventListener("click", (e) => {
+          const btn = e.currentTarget;
+          const panel = document.getElementById("tgPreviewPanel");
+          const open = btn.getAttribute("aria-expanded") !== "true";
+          btn.setAttribute("aria-expanded", open ? "true" : "false");
+          if (panel) panel.classList.toggle("hidden", !open);
+        });
         document.getElementById("dismissPromoBannerBtn")?.addEventListener("click", () => {
           try { localStorage.setItem(`tightcoil-dismiss-${id}`, "1"); } catch (e) {}
           tgSlot.classList.add("hidden");
