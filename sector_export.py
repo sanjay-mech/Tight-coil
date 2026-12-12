@@ -154,14 +154,31 @@ def build_symbol_sector_lookup(
     return merged
 
 
+def _parse_news_date(dt_str: str) -> Optional[dt.date]:
+    s = str(dt_str or "").strip()
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        try:
+            return dt.date.fromisoformat(s[:10])
+        except ValueError:
+            pass
+    for fmt in ("%d-%b-%Y", "%d-%b-%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return dt.datetime.strptime(s[:20], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def merge_corporate_announcements(
     existing_news: Dict[str, Any],
     api_rows: List[Dict[str, Any]],
     asof_ymd: str,
+    max_days: int = 30,
+    max_per_stock: int = 20,
 ) -> Dict[str, Any]:
     """
-    Merge fresh NSE corporate announcement JSON items into ``news.json`` schema
-    without losing prior symbol history (caps 6 recent items per symbol).
+    Merge fresh NSE corporate announcement JSON items into ``news.json`` schema,
+    capping to the last ``max_days`` (30 days) and top ``max_per_stock`` (20) items per stock.
     """
     items: Dict[str, List[List[str]]] = {
         k: list(v) for k, v in (existing_news.get("items") or {}).items()
@@ -182,12 +199,33 @@ def merge_corporate_announcements(
         cur = items.get(sym, [])
         if not any(x[1] == entry[1] and x[0] == entry[0] for x in cur):
             cur.insert(0, entry)
-        items[sym] = cur[:6]
+        items[sym] = cur
+
+    try:
+        asof_dt = dt.date.fromisoformat(asof_ymd[:10])
+    except ValueError:
+        asof_dt = dt.date.today()
+    cutoff = asof_dt - dt.timedelta(days=max_days)
+
+    pruned: Dict[str, List[List[str]]] = {}
+    for sym, entries in items.items():
+        kept: List[List[str]] = []
+        for entry in entries:
+            if not isinstance(entry, list) or not entry:
+                continue
+            d_parsed = _parse_news_date(str(entry[0]))
+            if d_parsed is not None and d_parsed < cutoff:
+                continue
+            kept.append(entry)
+            if len(kept) >= max_per_stock:
+                break
+        if kept:
+            pruned[sym] = kept
 
     return {
         "asof": asof_ymd,
         "updated": asof_ymd,
-        "items": items,
+        "items": pruned,
     }
 
 

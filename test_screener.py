@@ -2942,5 +2942,20 @@ def test_a2_rs_recomputation_percentiles_and_60_bar_cutoff() -> None:
     assert out["stocks"]["STALE"]["rs"] is None
 
 
+def test_c2_news_pruning_30_days_and_20_items() -> None:
+    import sector_export
+
+    existing = {
+        "items": {
+            "OLDCO": [["2026-10-01", "Too old", "NSE", ""]],
+            "BIGCO": [[f"2026-12-{10 - (i // 3):02d}", f"Item {i}", "NSE", ""] for i in range(25)],
+        }
+    }
+    out = sector_export.merge_corporate_announcements(existing, [], "2026-12-11")
+    assert "OLDCO" not in out["items"]
+    assert len(out["items"]["BIGCO"]) == 20
+
+
+
 
 
