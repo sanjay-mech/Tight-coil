@@ -247,6 +247,10 @@ a {
   display: block;
 }
 
+[data-theme="dark"] .tc-logo-mark .tc-logo-box {
+  stroke: #F4EFE4;
+}
+
 .brand-title {
   font-size: 17px;
   font-weight: 900;
