@@ -112,7 +112,7 @@
     }
   }
 
-  function downloadTradingViewTxt(groups, filenameBase) {
+  function buildTradingViewTxt(groups) {
     const lines = [];
     if (Array.isArray(groups) && groups.length && typeof groups[0] === "object" && Array.isArray(groups[0].symbols)) {
       for (const g of groups) {
@@ -124,30 +124,42 @@
       }
     } else {
       const syms = normalizeList(groups, true);
-      if (!syms.length) return false;
+      if (!syms.length) return "";
       lines.push("### Tight-Coil Watchlist");
       syms.forEach((s) => lines.push(s));
     }
-    if (!lines.length) return false;
+    return lines.length ? `${lines.join("\n")}\n` : "";
+  }
+
+  function downloadTradingViewTxt(groups, filenameBase) {
+    const content = buildTradingViewTxt(groups);
+    if (!content) return false;
     const fname = sanitizeFilename(`${filenameBase || "tightcoil-tv"}-${todayIso()}`, "txt");
-    triggerDownload(lines.join("\n") + "\n", "text/plain;charset=utf-8;", fname);
+    triggerDownload(content, "text/plain;charset=utf-8;", fname);
     toastInfo(`Downloaded ${fname}`);
     return true;
   }
 
-  function downloadCsv(cols, rows, filenameBase) {
-    if (!rows || !rows.length) return false;
-    const escapeCsv = (v) => {
-      const s = String(Array.isArray(v) ? v.join(";") : (v ?? ""));
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
+  function escapeCsv(v) {
+    const s = String(Array.isArray(v) ? v.join(";") : (v ?? ""));
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function buildCsvContent(cols, rows) {
+    if (!rows || !rows.length) return "";
     const lines = [
       cols.join(","),
       ...rows.map((r) => cols.map((c) => escapeCsv(r[c])).join(",")),
       `# ${getDisclaimer()}`,
     ];
+    return lines.join("\n");
+  }
+
+  function downloadCsv(cols, rows, filenameBase) {
+    const content = buildCsvContent(cols, rows);
+    if (!content) return false;
     const fname = sanitizeFilename(`${filenameBase || "tightcoil-export"}-${todayIso()}`, "csv");
-    triggerDownload(lines.join("\n"), "text/csv;charset=utf-8;", fname);
+    triggerDownload(content, "text/csv;charset=utf-8;", fname);
     return true;
   }
 
@@ -179,6 +191,10 @@
   root.TightCoilExports = {
     getDisclaimer,
     sanitizeFilename,
+    normalizeList,
+    escapeCsv,
+    buildTradingViewTxt,
+    buildCsvContent,
     copySymbols,
     copyForTradingView,
     downloadTradingViewTxt,
@@ -186,4 +202,7 @@
     renderToolbarHtml,
     bindToolbar,
   };
-})(window);
+  if (typeof module === "object" && module.exports) {
+    module.exports = root.TightCoilExports;
+  }
+})(typeof window !== "undefined" ? window : globalThis);

@@ -1,6 +1,6 @@
 /* Web Worker for Breadth Explorer multi-thousand-stock gain scans over closes.json */
-self.onmessage = function (ev) {
-  const { id, symbols, closes, symMeta, rsStocks, minGain, days, industry } = ev.data || {};
+function computeBreadthScan(payload) {
+  const { id, symbols = [], closes = [], symMeta = {}, rsStocks = {}, minGain, days, industry = "ALL" } = payload || {};
   const t0 = Date.now();
   const minRatio = 1 + (Number(minGain) || 10) / 100;
   const winDays = Math.max(1, Number(days) || 20);
@@ -89,7 +89,7 @@ self.onmessage = function (ev) {
     .filter((r) => r.total >= 3 && r.name !== "Unclassified")
     .sort((a, b) => b.pct - a.pct || b.pass - a.pass || a.name.localeCompare(b.name));
 
-  self.postMessage({
+  return {
     id,
     elapsedMs: Date.now() - t0,
     evaluatedSelected,
@@ -98,5 +98,15 @@ self.onmessage = function (ev) {
     excludedAll,
     matches,
     ranking,
-  });
-};
+  };
+}
+
+if (typeof self !== "undefined" && typeof self.postMessage === "function") {
+  self.onmessage = function (ev) {
+    self.postMessage(computeBreadthScan(ev.data));
+  };
+}
+
+if (typeof module === "object" && module.exports) {
+  module.exports = { computeBreadthScan };
+}

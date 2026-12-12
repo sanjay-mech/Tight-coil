@@ -1,0 +1,217 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const rootDir = path.resolve(__dirname, "..", "..");
+const formatters = require(path.join(rootDir, "docs", "formatters.js"));
+const alerts = require(path.join(rootDir, "docs", "alerts.js"));
+const exportsMod = require(path.join(rootDir, "docs", "exports.js"));
+const sectorUtils = require(path.join(rootDir, "docs", "sector-utils.js"));
+const { computeBreadthScan } = require(path.join(rootDir, "docs", "breadth-worker.js"));
+
+test("A4 formatters: null, undefined, NaN, empty -> em-dash, finite -> formatted", () => {
+  assert.equal(formatters.fmtNum(null), "\u2014");
+  assert.equal(formatters.fmtNum(undefined), "\u2014");
+  assert.equal(formatters.fmtNum(NaN), "\u2014");
+  assert.equal(formatters.fmtNum(""), "\u2014");
+  assert.equal(formatters.fmtNum(123.456, 2), "123.46");
+
+  assert.equal(formatters.fmtPct(null), "\u2014");
+  assert.equal(formatters.fmtPct(undefined), "\u2014");
+  assert.equal(formatters.fmtPct(NaN), "\u2014");
+  assert.equal(formatters.fmtPct(2.5), "+2.50%");
+  assert.equal(formatters.fmtPct(-1.25, 1, { plus: false }), "-1.3%");
+
+  assert.equal(formatters.fmtScore(null), "\u2014");
+  assert.equal(formatters.fmtScore(87.4, 0, "/100"), "87/100");
+});
+
+test("Symbol-to-sector/industry join and Unclassified fallback", () => {
+  const sectorMap = {
+    symbols: {
+      INFY: { sector: "IT", industry: "IT Services" },
+    },
+  };
+  const sectorsData = {
+    top_sectors: [{ sector: "IT Services", parent_sector: "IT", rank: 2, score: 88 }],
+    lookup_by_symbol: {},
+  };
+
+  const hit = sectorUtils.resolveSymbolSector("infy", sectorMap, sectorsData);
+  assert.equal(hit.sector, "IT");
+  assert.equal(hit.industry, "IT Services");
+  assert.equal(hit.rank, 2);
+  assert.equal(hit.in_top7, true);
+
+  const missing = sectorUtils.resolveSymbolSector("UNKNOWNCO", sectorMap, sectorsData);
+  assert.equal(missing.sector, "Unclassified");
+  assert.equal(missing.industry, "Unclassified");
+  assert.equal(missing.in_top7, false);
+});
+
+test("Leading-sectors filter matches Top 7 industries only", () => {
+  const sectorMap = {
+    symbols: {
+      A: { sector: "Industrials", industry: "Defence" },
+      B: { sector: "Materials", industry: "Cement" },
+    },
+  };
+  const sectorsData = {
+    top_sectors: [{ sector: "Defence", parent_sector: "Industrials", rank: 1, score: 92 }],
+  };
+  assert.equal(sectorUtils.isRowInLeadingTop7({ symbol: "A" }, sectorMap, sectorsData), true);
+  assert.equal(sectorUtils.isRowInLeadingTop7({ symbol: "B" }, sectorMap, sectorsData), false);
+  assert.equal(sectorUtils.isRowInLeadingTop7({ symbol: "MISSING" }, sectorMap, sectorsData), false);
+});
+
+test("Deep-link parsing and building (?view, ?tf, ?univ, ?lead, ?sector, ?industry, ?bx_*)", () => {
+  const parsed = alerts.parseDeepLinkParams(
+    "?view=sectors&tf=1h&univ=F%26O&lead=1&sector=IT&industry=Software&sym=tcs"
+  );
+  assert.equal(parsed.view, "sectors");
+  assert.equal(parsed.tf, "1h");
+  assert.equal(parsed.univ, "F&O");
+  assert.equal(parsed.lead, true);
+  assert.equal(parsed.sector, "IT");
+  assert.equal(parsed.industry, "Software");
+  assert.equal(parsed.sym, "TCS");
+
+  // Unknown values are ignored safely
+  const unknown = alerts.parseDeepLinkParams("?view=bogus&tf=99m&univ=CRYPTO");
+  assert.equal(unknown.view, undefined);
+  assert.equal(unknown.tf, undefined);
+  assert.equal(unknown.univ, undefined);
+
+  const built = alerts.buildDeepLinkSearch({
+    activeView: parsed.view,
+    tf: parsed.tf,
+    univ: parsed.univ,
+    leadingOnly: parsed.lead,
+    sectorFilter: parsed.sector,
+    industryFilter: parsed.industry,
+    selectedSymbol: parsed.sym,
+  });
+  assert.ok(built.includes("view=sectors"));
+  assert.ok(built.includes("tf=1h"));
+  assert.ok(built.includes("lead=1"));
+  assert.ok(built.includes("sym=TCS"));
+
+  const bx = sectorUtils.parseBxParams(
+    "?bx_ind=Defence&bx_gain=25&bx_days=60",
+    new Set(["Defence", "IT"]),
+    [10, 20, 25, 50],
+    [20, 60, 125]
+  );
+  assert.deepEqual(bx, { industry: "Defence", gain: 25, days: 60 });
+
+  const bxBad = sectorUtils.parseBxParams(
+    "?bx_ind=Fake&bx_gain=999&bx_days=7",
+    new Set(["Defence"]),
+    [10, 25],
+    [20, 60]
+  );
+  assert.deepEqual(bxBad, {});
+});
+
+test("Watchlist migration merges legacy Sector Desk stars and holdings with backup", () => {
+  const store = {
+    "tightcoil-starred": JSON.stringify(["TCS"]),
+    "sd-stars": JSON.stringify(["infy", "TCS"]),
+    "sd-hold": JSON.stringify([{ symbol: "bel", qty: 10, avg: 250 }]),
+  };
+  const mockStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; },
+  };
+  const res = alerts.migrateSectorDeskStorage(mockStorage);
+  assert.equal(res.migrated, true);
+  assert.deepEqual(JSON.parse(store["tightcoil-starred"]), ["TCS", "INFY", "BEL"]);
+  assert.equal(JSON.parse(store["tightcoil-holdings"])[0].symbol, "BEL");
+  assert.ok(store["tightcoil-backup-sd-stars"]);
+  assert.ok(store["tightcoil-backup-sd-hold"]);
+
+  // Second run is idempotent
+  const res2 = alerts.migrateSectorDeskStorage(mockStorage);
+  assert.equal(res2.migrated, false);
+});
+
+test("Data-age stamp logic skips weekends/holidays and flags stale scans", () => {
+  // 2026-12-25 is an NSE holiday in NSE_HOLIDAYS
+  assert.equal(alerts.isNseHolidayYmd("2026-12-25"), true);
+  // Fri 2026-12-11 -> Mon 2026-12-14 is 1 trading day (Sat/Sun skipped)
+  const monUtc = new Date(Date.UTC(2026, 11, 14, 10, 0, 0));
+  assert.equal(alerts.countTradingDaysSince("2026-12-11", monUtc), 1);
+
+  const nowMs = Date.UTC(2026, 11, 14, 6, 0, 0);
+  const summary = {
+    generated_at_ist: "11:00 IST",
+    generated_at_utc: new Date(nowMs - 35 * 60000).toISOString(),
+  };
+  const stamps = alerts.getFreshnessStamps(summary, { sectors: { asof: "2026-12-11" } }, { marketOpen: true }, nowMs);
+  assert.equal(stamps.scanStale, true);
+  assert.equal(stamps.scanCls, "pill-stale-warn");
+  assert.equal(stamps.sectorsStale, false);
+});
+
+test("Export helpers: TradingView text has no disclaimer, CSV includes disclaimer & escaping", () => {
+  assert.equal(
+    exportsMod.sanitizeFilename("Tight-Coil Leaders! 2026/12/12", "csv"),
+    "tight-coil-leaders-2026-12-12.csv"
+  );
+
+  const tvTxt = exportsMod.buildTradingViewTxt([{ industry: "Defence", symbols: ["bel", "hal"] }]);
+  assert.ok(tvTxt.includes("### Defence\nNSE:BEL\nNSE:HAL"));
+  assert.equal(tvTxt.includes(exportsMod.getDisclaimer()), false);
+
+  const csv = exportsMod.buildCsvContent(
+    ["symbol", "note"],
+    [{ symbol: "BEL", note: 'hello, "world"' }]
+  );
+  assert.ok(csv.includes('"hello, ""world"""'));
+  assert.ok(csv.trimEnd().endsWith(`# ${exportsMod.getDisclaimer()}`));
+});
+
+test("Equal-weight return and 3-month-high calculations", () => {
+  assert.equal(sectorUtils.computeEqualWeightReturn([10, 20, null, -6]), 8);
+  assert.equal(sectorUtils.computeEqualWeightReturn([]), null);
+
+  assert.equal(sectorUtils.isAt3mHigh([100, 110, 120, 120], 63), true);
+  assert.equal(sectorUtils.isAt3mHigh([100, 150, 120, 110], 63), false);
+});
+
+test("Breadth Explorer filter computes gainers, excludes short IPOs, and ranks industries", () => {
+  const symbols = ["A1", "A2", "A3", "B1", "SHORTIPO"];
+  const closes = [
+    [10000, 11000, 13000], // +30% over 2d
+    [10000, 10500, 12500], // +25% over 2d
+    [10000, 10100, 10200], // +2% over 2d
+    [10000, 10200, 10500], // +5% over 2d
+    [null, 10000, 13000],  // only 2 valid bars -> excluded for days=2 (needs lastIdx >= 2)
+  ];
+  const symMeta = {
+    A1: { sector: "Industrials", industry: "Defence" },
+    A2: { sector: "Industrials", industry: "Defence" },
+    A3: { sector: "Industrials", industry: "Defence" },
+    B1: { sector: "Materials", industry: "Cement" },
+    SHORTIPO: { sector: "Industrials", industry: "Defence" },
+  };
+  const res = computeBreadthScan({
+    id: 1,
+    symbols,
+    closes,
+    symMeta,
+    rsStocks: {},
+    minGain: 20,
+    days: 2,
+    industry: "ALL",
+  });
+  assert.equal(res.evaluatedAll, 4);
+  assert.equal(res.excludedAll, 1);
+  assert.deepEqual(res.matches.map((m) => m.symbol), ["A1", "A2"]);
+  assert.equal(res.ranking.length, 1); // Defence has 3 evaluated stocks; Cement has 1 (<3)
+  assert.equal(res.ranking[0].name, "Defence");
+  assert.equal(res.ranking[0].pct, 66.7);
+});

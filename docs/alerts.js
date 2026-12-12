@@ -513,4 +513,7 @@
     showToast,
     renderWatchlistAlertsPanel,
   };
+  if (typeof module === "object" && module.exports) {
+    module.exports = root.TightCoilAlerts;
+  }
 })(typeof window !== "undefined" ? window : globalThis);
