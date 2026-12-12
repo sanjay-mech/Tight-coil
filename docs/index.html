@@ -133,10 +133,15 @@
 
         <p class="side-section-label">Universes</p>
         <div class="univ-list" id="univTabs" role="group" aria-label="Universe filter">
-          <button type="button" class="univ-item active" data-univ="ALL" title="F&amp;O + Young IPOs + Liquid NSE equities (MCap &gt; Rs 300 Cr, &gt;= Rs 1 Cr/day turnover)">
+          <button type="button" class="univ-item active" data-univ="ALL" title="All universes: Liquid &gt;300Cr + F&amp;O + Young IPOs">
             <span class="cat-badge cat-yellow" aria-hidden="true">ALL</span>
-            <span class="univ-name">Liquid &gt;300Cr</span>
+            <span class="univ-name">All Setups</span>
             <span class="univ-count" id="univCountAll">-</span>
+          </button>
+          <button type="button" class="univ-item" data-univ="NSE" title="Liquid NSE &amp; F&amp;O equities (MCap &gt; Rs 300 Cr, &gt;= Rs 1 Cr/day turnover)">
+            <span class="cat-badge cat-mint" aria-hidden="true">LIQ</span>
+            <span class="univ-name">Liquid &gt;300Cr</span>
+            <span class="univ-count" id="univCountLiquid">-</span>
           </button>
           <button type="button" class="univ-item" data-univ="F&O">
             <span class="cat-badge cat-blue" aria-hidden="true">F&amp;O</span>
@@ -346,6 +351,7 @@
             </div>
             <div class="segmented" id="mobileUnivTabs" role="group" aria-label="Mobile universe filter">
               <button type="button" class="seg-btn active" data-muniv="ALL">All</button>
+              <button type="button" class="seg-btn" data-muniv="NSE">Liquid</button>
               <button type="button" class="seg-btn" data-muniv="F&O">F&amp;O</button>
               <button type="button" class="seg-btn" data-muniv="YoungIPO">IPO</button>
             </div>
@@ -362,6 +368,16 @@
           </div>
 
           <div id="scannerView" class="sections-stack">
+            <!-- Inline Universe Switcher right above Breakouts & Coiling Watchlist -->
+            <div class="inline-univ-bar">
+              <span class="label-mono">Universe</span>
+              <div class="segmented segmented-sm" id="inlineUnivTabs" role="group" aria-label="List universe toggle">
+                <button type="button" class="seg-btn active" data-iuniv="ALL">All</button>
+                <button type="button" class="seg-btn" data-iuniv="NSE">Liquid &gt;300Cr</button>
+                <button type="button" class="seg-btn" data-iuniv="F&O">F&amp;O</button>
+                <button type="button" class="seg-btn" data-iuniv="YoungIPO">Young IPO</button>
+              </div>
+            </div>
             <!-- EARLY ENTRY SPOTLIGHT (1D Coil x 15M/1H Trigger) -->
             <section class="early-strip hidden" id="earlyEntryStrip" aria-label="1D Coil Early Trigger Spotlight"></section>
 

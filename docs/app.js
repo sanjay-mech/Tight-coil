@@ -751,6 +751,7 @@
   // ---- Filtering & Badges ----
   function universeMatch(rowUniv, filter) {
     if (filter === "ALL") return true;
+    if (filter === "NSE") return rowUniv !== "YoungIPO";
     if (filter === "F&O") return rowUniv === "F&O" || rowUniv === "F&O+IPO";
     if (filter === "YoungIPO") return rowUniv === "YoungIPO" || rowUniv === "F&O+IPO";
     return rowUniv === filter;
@@ -885,12 +886,15 @@
     if (mc) mc.innerHTML = `<span class="dot"></span>${esc(clk.marketOpen ? "OPEN" : clk.isHoliday ? "HOLIDAY" : "CLOSED")}`;
 
     const uAll = document.getElementById("univCountAll");
+    const uLiq = document.getElementById("univCountLiquid");
     const uFno = document.getElementById("univCountFno");
     const uIpo = document.getElementById("univCountIpo");
     const fnoN = Number(counts["F&O"] ?? 0);
     const ipoN = Number(counts.YoungIPO ?? 0);
+    const liqN = Number(counts.LiquidMCap300 ?? counts.AllNSE ?? 0);
     const totalN = Number(counts.TotalUnique ?? counts.ALL ?? counts.AllNSE ?? (fnoN + ipoN));
     if (uAll) uAll.textContent = String(totalN);
+    if (uLiq) uLiq.textContent = liqN ? String(liqN) : "-";
     if (uFno) uFno.textContent = String(fnoN);
     if (uIpo) uIpo.textContent = String(ipoN);
 
@@ -2777,6 +2781,9 @@
     document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-muniv") === univVal);
     });
+    document.querySelectorAll("#inlineUnivTabs .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-iuniv") === univVal);
+    });
     renderTables();
   }
 
@@ -3072,6 +3079,9 @@
     document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => setUniverse(btn.getAttribute("data-muniv")));
     });
+    document.querySelectorAll("#inlineUnivTabs .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setUniverse(btn.getAttribute("data-iuniv")));
+    });
 
     document.getElementById("tightOnlyToggle").addEventListener("change", (e) => {
       state.tightOnly = e.target.checked;
@@ -3351,6 +3361,7 @@
       document.querySelectorAll("#tfTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tf") === state.tf));
       document.querySelectorAll("#univTabs .univ-item").forEach((b) => b.classList.toggle("active", b.getAttribute("data-univ") === state.univ));
       document.querySelectorAll("#mobileUnivTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-muniv") === state.univ));
+      document.querySelectorAll("#inlineUnivTabs .seg-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-iuniv") === state.univ));
       const tightEl = document.getElementById("tightOnlyToggle");
       if (tightEl) tightEl.checked = state.tightOnly;
       const dryEl = document.getElementById("dryVolOnlyToggle");
