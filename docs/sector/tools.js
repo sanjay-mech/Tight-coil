@@ -7,6 +7,8 @@
   const fmtPct = (v) => (ctx().fmtPct ? ctx().fmtPct(v) : String(v ?? ""));
   const fmtScore = (v, d, s) => (ctx().fmtScore ? ctx().fmtScore(v, d, s) : String(v ?? ""));
   const renderErrorCard = (...a) => ctx().renderErrorCard(...a);
+  const starBtnHtml = (...a) => ctx().starBtnHtml(...a);
+  const wireSdInteractive = (...a) => ctx().wireSdInteractive(...a);
 
   const getLocalState = () => ctx().localState;
   // 6. TOOLS VIEW (Stock Finder + Unified Position Size Calculator)

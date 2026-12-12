@@ -587,21 +587,21 @@
   // =========================================================================
 
   async function renderSwingView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/swing.js?v=20261212a");
+    await app()?.loadScriptOnce?.("sector/swing.js?v=20261212b");
     if (typeof window.TightCoilSector?._renderSwingView === "function") {
       return window.TightCoilSector._renderSwingView(host, opts);
     }
   }
 
   async function renderJournalView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/journal.js?v=20261212a");
+    await app()?.loadScriptOnce?.("sector/journal.js?v=20261212b");
     if (typeof window.TightCoilSector?._renderJournalView === "function") {
       return window.TightCoilSector._renderJournalView(host, opts);
     }
   }
 
   async function renderToolsView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/tools.js?v=20261212a");
+    await app()?.loadScriptOnce?.("sector/tools.js?v=20261212b");
     if (typeof window.TightCoilSector?._renderToolsView === "function") {
       return window.TightCoilSector._renderToolsView(host, opts);
     }
@@ -1258,7 +1258,7 @@
   }
 
   window.TightCoilSector = {
-    _ctx: { app, esc, fmtNum, fmtPct, fmtScore, localState, renderErrorCard },
+    _ctx: { app, esc, fmtNum, fmtPct, fmtScore, localState, renderErrorCard, starBtnHtml, wireSdInteractive },
     renderView,
     renderHoldingsPanel,
     resolveSymbolSector,

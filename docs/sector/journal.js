@@ -7,6 +7,9 @@
   const fmtPct = (v) => (ctx().fmtPct ? ctx().fmtPct(v) : String(v ?? ""));
   const fmtScore = (v, d, s) => (ctx().fmtScore ? ctx().fmtScore(v, d, s) : String(v ?? ""));
   const renderErrorCard = (...a) => ctx().renderErrorCard(...a);
+  const starBtnHtml = (...a) => ctx().starBtnHtml(...a);
+  const wireSdInteractive = (...a) => ctx().wireSdInteractive(...a);
+  const getLocalState = () => ctx().localState;
 
   const JOURNAL_KEY = "tightcoil-journal";
   // =========================================================================
@@ -89,13 +92,13 @@
     const netPnl = statsList.reduce((a, s) => a + (s.pnl || 0), 0);
     const winRate = closed.length ? (wins / closed.length) * 100 : null;
 
-    const editing = localState.journalEditingId ? trades.find((t) => t.id === localState.journalEditingId) : null;
+    const editing = getLocalState().journalEditingId ? trades.find((t) => t.id === getLocalState().journalEditingId) : null;
     const todayYmd = new Date().toISOString().slice(0, 10);
 
     const q = (app()?.getSearch?.() || "").trim().toUpperCase();
     const shown = trades.filter((t) => {
-      if (localState.journalFilter === "Open" && t.status === "Closed") return false;
-      if (localState.journalFilter === "Closed" && t.status !== "Closed") return false;
+      if (getLocalState().journalFilter === "Open" && t.status === "Closed") return false;
+      if (getLocalState().journalFilter === "Closed" && t.status !== "Closed") return false;
       if (q && !String(t.symbol || "").toUpperCase().includes(q) && !String(t.setup || "").toUpperCase().includes(q)) return false;
       return true;
     });
@@ -154,7 +157,7 @@
           <div class="sd-sub-head sd-panel-pad" style="border-bottom:1.5px solid var(--edge);">
             <strong>Trades (${shown.length})</strong>
             <div class="seg-group">
-              ${["ALL", "Open", "Closed"].map((f) => `<button type="button" class="press seg-btn${localState.journalFilter === f ? " active" : ""}" data-j-filt="${f}">${f}</button>`).join("")}
+              ${["ALL", "Open", "Closed"].map((f) => `<button type="button" class="press seg-btn${getLocalState().journalFilter === f ? " active" : ""}" data-j-filt="${f}">${f}</button>`).join("")}
             </div>
           </div>
           <div class="table-scroll">
@@ -193,7 +196,7 @@
     `;
 
     host.querySelector("#sdJCancelEdit")?.addEventListener("click", () => {
-      localState.journalEditingId = null;
+      getLocalState().journalEditingId = null;
       renderJournalView(host);
     });
 
@@ -223,14 +226,14 @@
         list.unshift(item);
       }
       saveJournal(list);
-      localState.journalEditingId = null;
+      getLocalState().journalEditingId = null;
       renderJournalView(host);
       app()?.announce?.(`Saved trade for ${item.symbol}`);
     });
 
     host.querySelectorAll("[data-j-filt]").forEach((b) => {
       b.addEventListener("click", () => {
-        localState.journalFilter = b.getAttribute("data-j-filt") || "ALL";
+        getLocalState().journalFilter = b.getAttribute("data-j-filt") || "ALL";
         renderJournalView(host);
       });
     });
@@ -238,7 +241,7 @@
     host.querySelectorAll("[data-j-edit]").forEach((b) => {
       b.addEventListener("click", (e) => {
         e.stopPropagation();
-        localState.journalEditingId = b.getAttribute("data-j-edit");
+        getLocalState().journalEditingId = b.getAttribute("data-j-edit");
         renderJournalView(host);
       });
     });
@@ -248,7 +251,7 @@
         e.stopPropagation();
         const id = b.getAttribute("data-j-del");
         saveJournal(loadJournal().filter((x) => x.id !== id));
-        if (localState.journalEditingId === id) localState.journalEditingId = null;
+        if (getLocalState().journalEditingId === id) getLocalState().journalEditingId = null;
         renderJournalView(host);
       });
     });
