@@ -26,9 +26,16 @@
   }
 
   function fmtPct(v) {
-    if (v === null || v === undefined || Number.isNaN(Number(v))) return "-";
+    if (root.TightCoilFormatters) return root.TightCoilFormatters.fmtPct(v, 2);
+    if (v === null || v === undefined || v === "" || !Number.isFinite(Number(v))) return "\u2014";
     const n = Number(v);
     return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+  }
+
+  function fmtNum(v, d = 2) {
+    if (root.TightCoilFormatters) return root.TightCoilFormatters.fmtNum(v, d);
+    if (v === null || v === undefined || v === "" || !Number.isFinite(Number(v))) return "\u2014";
+    return Number(v).toFixed(d);
   }
 
   function retToneClass(v) {
@@ -195,10 +202,10 @@
               ${stocks.map((s) => `
                 <tr class="clickable-row" tabindex="0" data-sd-sym="${esc(s.sym)}">
                   <td><strong>${esc(s.sym)}</strong></td>
-                  <td class="num">${s.close !== null ? Number(s.close).toFixed(2) : "-"}</td>
+                  <td class="num">${fmtNum(s.close, 2)}</td>
                   <td class="num ${retToneClass(s.chg)}">${fmtPct(s.chg)}</td>
-                  <td class="num">${s.rs !== null ? s.rs : "-"}</td>
-                  <td class="num">${s.from52 !== null ? `${Number(s.from52).toFixed(1)}%` : "-"}</td>
+                  <td class="num">${fmtNum(s.rs, 0)}</td>
+                  <td class="num">${root.TightCoilFormatters ? root.TightCoilFormatters.fmtPct(s.from52, 1, { plus: false }) : (s.from52 !== null && Number.isFinite(Number(s.from52)) ? `${Number(s.from52).toFixed(1)}%` : "\u2014")}</td>
                 </tr>`).join("")}
             </tbody>
           </table>
@@ -300,7 +307,7 @@
                         <strong>${esc(r.name)}</strong>
                         ${r.parent_sector ? `<span class="hint" style="margin-left:6px;">${esc(r.parent_sector)}</span>` : ""}
                       </td>
-                      <td class="num">${r.rs_avg !== null && r.rs_avg !== undefined ? Number(r.rs_avg).toFixed(1) : "-"}</td>
+                      <td class="num">${fmtNum(r.rs_avg, 1)}</td>
                       <td class="num">up ${r.up_count} of ${r.count}</td>
                       <td class="num ${retToneClass(r.ret_1d_pct)}">${fmtPct(r.ret_1d_pct)}</td>
                       <td class="num ${retToneClass(r.ret_1w_pct)}">${fmtPct(r.ret_1w_pct)}</td>

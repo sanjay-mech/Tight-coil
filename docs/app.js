@@ -78,9 +78,10 @@
   }
 
   function fmtNum(v, digits = 2) {
-    if (v == null || v === "") return "-";
+    if (window.TightCoilFormatters) return window.TightCoilFormatters.fmtNum(v, digits);
+    if (v == null || v === "") return "\u2014";
     const n = Number(v);
-    return Number.isFinite(n) ? n.toFixed(digits) : "-";
+    return Number.isFinite(n) ? n.toFixed(digits) : "\u2014";
   }
 
   function announce(msg) {
@@ -829,16 +830,23 @@
   }
 
   function fmtPct(v) {
+    if (window.TightCoilFormatters) {
+      const s = window.TightCoilFormatters.fmtPct(v, 2);
+      if (s === window.TightCoilFormatters.DASH) return window.TightCoilFormatters.DASH;
+      const n = Number(v);
+      const cls = n >= 0 ? "pos" : "neg";
+      return `<span class="${cls}">${s}</span>`;
+    }
     const n = Number(v);
-    if (!Number.isFinite(n)) return "-";
+    if (!Number.isFinite(n)) return "\u2014";
     const cls = n >= 0 ? "pos" : "neg";
     const sign = n > 0 ? "+" : "";
     return `<span class="${cls}">${sign}${n.toFixed(2)}%</span>`;
   }
 
   function fmtRisk(v) {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return "-";
+    const n = window.TightCoilFormatters ? window.TightCoilFormatters.toFinite(v) : Number(v);
+    if (n === null || !Number.isFinite(n)) return "\u2014";
     const cls = n <= 5.0 ? "risk-low" : n <= 8.0 ? "risk-med" : "risk-high";
     return `<span class="${cls}">${n.toFixed(2)}%</span>`;
   }

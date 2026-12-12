@@ -366,8 +366,8 @@
               <tr data-rrg-row="${esc(r.name)}" tabindex="0">
                 <td><span class="sd-rrg-dot" style="background:${esc(r.col)}"></span> <strong>${esc(r.name)}</strong></td>
                 <td><span class="idx-chip ${r.q.cls}">${esc(r.q.name)}</span></td>
-                <td class="num">${Number(r.head.x).toFixed(2)} <span class="${r.dx >= 0 ? "pos" : "neg"}">(${r.dx >= 0 ? "+" : ""}${r.dx.toFixed(2)})</span></td>
-                <td class="num">${Number(r.head.y).toFixed(2)} <span class="${r.dy >= 0 ? "pos" : "neg"}">(${r.dy >= 0 ? "+" : ""}${r.dy.toFixed(2)})</span></td>
+                <td class="num">${window.TightCoilFormatters ? window.TightCoilFormatters.fmtNum(r.head.x, 2) : Number(r.head.x).toFixed(2)} <span class="${r.dx >= 0 ? "pos" : "neg"}">(${r.dx >= 0 ? "+" : ""}${window.TightCoilFormatters ? window.TightCoilFormatters.fmtNum(r.dx, 2) : r.dx.toFixed(2)})</span></td>
+                <td class="num">${window.TightCoilFormatters ? window.TightCoilFormatters.fmtNum(r.head.y, 2) : Number(r.head.y).toFixed(2)} <span class="${r.dy >= 0 ? "pos" : "neg"}">(${r.dy >= 0 ? "+" : ""}${window.TightCoilFormatters ? window.TightCoilFormatters.fmtNum(r.dy, 2) : r.dy.toFixed(2)})</span></td>
                 <td><button type="button" class="press btn-sm" data-rrg-jump="${esc(r.name)}">Setups &rarr;</button></td>
               </tr>`).join("")}
           </tbody>`;

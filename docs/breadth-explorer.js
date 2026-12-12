@@ -320,10 +320,10 @@
                   ${matches.slice(0, 400).map((m) => `
                     <tr class="clickable-row" tabindex="0" data-sd-sym="${esc(m.symbol)}">
                       <td><strong>${esc(m.symbol)}</strong></td>
-                      <td class="num pos">+${Number(m.ret_pct).toFixed(2)}%</td>
+                      <td class="num pos">${root.TightCoilFormatters ? root.TightCoilFormatters.fmtPct(m.ret_pct, 2) : `+${Number(m.ret_pct).toFixed(2)}%`}</td>
                       <td>${esc(m.sector)}</td>
                       <td>${esc(m.industry)}</td>
-                      <td class="num">${m.from_52w_pct !== null ? `${Number(m.from_52w_pct).toFixed(1)}%` : "-"}</td>
+                      <td class="num">${root.TightCoilFormatters ? root.TightCoilFormatters.fmtPct(m.from_52w_pct, 1, { plus: false }) : (m.from_52w_pct !== null && Number.isFinite(Number(m.from_52w_pct)) ? `${Number(m.from_52w_pct).toFixed(1)}%` : "\u2014")}</td>
                     </tr>`).join("")}
                 </tbody>
               </table>

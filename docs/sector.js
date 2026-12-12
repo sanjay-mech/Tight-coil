@@ -13,14 +13,22 @@
   }
 
   function fmtNum(v, d = 2) {
-    return app() ? app().fmtNum(v, d) : (v == null ? "-" : Number(v).toFixed(d));
+    if (window.TightCoilFormatters) return window.TightCoilFormatters.fmtNum(v, d);
+    return app() ? app().fmtNum(v, d) : (v == null || !Number.isFinite(Number(v)) ? "\u2014" : Number(v).toFixed(d));
   }
 
   function fmtPct(v) {
+    if (window.TightCoilFormatters) return window.TightCoilFormatters.fmtPct(v, 2);
     if (app() && typeof app().fmtPct === "function") return app().fmtPct(v);
     const n = Number(v);
-    if (!Number.isFinite(n)) return "-";
+    if (!Number.isFinite(n)) return "\u2014";
     return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+  }
+
+  function fmtScore(v, d = 0, suffix = "") {
+    if (window.TightCoilFormatters) return window.TightCoilFormatters.fmtScore(v, d, suffix);
+    const n = v == null || v === "" ? NaN : Number(v);
+    return Number.isFinite(n) ? `${n.toFixed(d)}${suffix}` : "\u2014";
   }
 
   const localState = {
@@ -487,14 +495,14 @@
             <td class="num"><strong>#${esc(r.rank)}</strong></td>
             <td><button type="button" class="sd-ind-inline-btn" data-filter-ind="${esc(r.sector)}" title="Filter Tight-Coil Scanner to Industry: ${esc(r.sector)}">${esc(r.sector)}</button> ${ownTag}</td>
             <td><span class="tag tag-fno">${esc(r.parent_sector)}</span></td>
-            <td class="num">${fmtNum(r.score, 2)}</td>
-            <td>${esc(r.near_52w || "-")}</td>
+            <td class="num">${fmtScore(r.score, 2)}</td>
+            <td>${esc(r.near_52w || "\u2014")}</td>
             <td class="num">${fmtPct(r.ret_1d_pct)}</td>
             <td class="num">${fmtPct(r.ret_1w_pct)}</td>
             <td class="num">${fmtPct(r.ret_1m_pct)}</td>
             <td class="num">${fmtPct(r.ret_1y_pct)}</td>
-            <td class="num">${r.under_high_pct != null ? `${fmtNum(r.under_high_pct, 1)}%` : "-"}</td>
-            <td>${esc(r.up_down || "-")}</td>
+            <td class="num">${window.TightCoilFormatters ? window.TightCoilFormatters.fmtPct(r.under_high_pct, 1, { plus: false }) : (r.under_high_pct != null ? `${fmtNum(r.under_high_pct, 1)}%` : "\u2014")}</td>
+            <td>${esc(r.up_down || "\u2014")}</td>
           </tr>`;
         }).join("") : `<tr><td colspan="11" class="empty-row"><div class="empty-state-box">No indices match your filter.</div></td></tr>`}
       </tbody>`;

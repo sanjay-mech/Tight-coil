@@ -66,10 +66,12 @@
                 const w3 = Math.min(100, Math.max(0, Number(r.h3m_pct) || 0));
                 const w1 = Math.min(100, Math.max(0, Number(r.h1m_pct) || 0));
                 const top5Badge = idx < 5 && r.h3m_count > 0 ? `<span class="tag tag-tight">Top ${idx + 1}</span>` : "";
+                const h3PctStr = root.TightCoilFormatters ? root.TightCoilFormatters.fmtPct(r.h3m_pct, 1, { plus: false }) : `${Number(r.h3m_pct || 0).toFixed(1)}%`;
+                const h1PctStr = root.TightCoilFormatters ? root.TightCoilFormatters.fmtPct(r.h1m_pct, 1, { plus: false }) : `${Number(r.h1m_pct || 0).toFixed(1)}%`;
                 const h3Text = r.h3m_count > 0
-                  ? `<strong>${r.h3m_count} of ${r.total}</strong> (${Number(r.h3m_pct).toFixed(1)}%) at 3M high`
+                  ? `<strong>${r.h3m_count} of ${r.total}</strong> (${h3PctStr}) at 3M high`
                   : `<span class="muted">none at 3M</span>`;
-                const h1Text = `${r.h1m_count} of ${r.total} (${Number(r.h1m_pct).toFixed(1)}%) at 1M`;
+                const h1Text = `${r.h1m_count} of ${r.total} (${h1PctStr}) at 1M`;
                 return `
                   <article class="tc-cluster-card">
                     <div class="tc-cluster-head">
