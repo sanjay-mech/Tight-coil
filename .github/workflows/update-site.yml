@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: update-tight-coil-site
@@ -61,6 +62,8 @@ jobs:
 
       - name: Run test suite
         if: steps.check_active.outputs.skip != 'true'
+        env:
+          GITHUB_STEP_SUMMARY: /dev/null
         run: python -m pytest -q
 
       - name: Set up Node.js
@@ -71,6 +74,8 @@ jobs:
 
       - name: Run JS test suite
         if: steps.check_active.outputs.skip != 'true'
+        env:
+          GITHUB_STEP_SUMMARY: /dev/null
         run: node --test tests/js/*.test.js
 
       - name: Restore OHLCV parquet cache
@@ -171,6 +176,12 @@ jobs:
           fi
           t_end=$(date +%s)
           echo "- **Commit & Push ($TARGET_BRANCH)**: $((t_end - t_start))s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Trigger Cloudflare Pages deploy
+        if: success() && steps.check_active.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-pages.yml --ref main
 
       - name: Mark scan failed in summary.json
         if: failure() && steps.check_active.outputs.skip != 'true'

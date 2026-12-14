@@ -4,14 +4,13 @@ on:
   push:
     branches:
       - main
-      - data
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages-deploy
+  group: deploy
   cancel-in-progress: true
 
 jobs:
@@ -22,19 +21,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          path: src_main
 
-      - name: Checkout generated data from data branch (fallback to main if unseeded)
+      - name: Overlay docs/data from data branch
         shell: bash
         run: |
-          mkdir -p _pages_dist
-          cp -a src_main/docs/. _pages_dist/
-          if git -C src_main ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
-            git -C src_main fetch --depth=1 origin data
-            git -C src_main archive origin/data docs/data | tar -x -C _pages_dist --strip-components=1
-            echo "Merged docs/data from origin/data."
-          else
-            echo "origin/data branch not found yet; using docs/data from main."
+          if ! git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            echo "::error::origin/data branch is missing"
+            exit 1
+          fi
+          git fetch --depth=1 origin data
+          git checkout origin/data -- docs/data
+          if [ ! -f docs/data/summary.json ]; then
+            echo "::error::docs/data/summary.json is missing after checkout from origin/data"
+            exit 1
           fi
 
       - name: Deploy to Cloudflare Pages
@@ -42,4 +41,36 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy _pages_dist --project-name=trade-matrix --branch=main
+          command: pages deploy docs --project-name=trade-matrix --branch=main
+
+      - name: Verify live summary.json freshness
+        shell: bash
+        run: |
+          sleep 5
+          python - << 'PY'
+          import datetime as dt, json, sys, urllib.request
+
+          url = f"https://trade-matrix.pages.dev/data/summary.json?t={int(dt.datetime.now().timestamp())}"
+          with urllib.request.urlopen(url, timeout=20) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          ist_str = data.get("generated_at_ist", "")
+          utc_str = data.get("generated_at_utc", "")
+          print(f"Live summary.json scan time: {ist_str} (UTC: {utc_str})")
+          if not utc_str:
+              print("::error::Live summary.json is missing generated_at_utc", file=sys.stderr)
+              sys.exit(1)
+
+          scan_utc = dt.datetime.strptime(utc_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+          now_utc = dt.datetime.now(dt.timezone.utc)
+          age_sec = (now_utc - scan_utc).total_seconds()
+
+          ist_tz = dt.timezone(dt.timedelta(hours=5, minutes=30))
+          now_ist = now_utc.astimezone(ist_tz)
+          mins = now_ist.hour * 60 + now_ist.minute
+          is_market_window = now_ist.weekday() < 5 and (9 * 60 + 15) <= mins <= (16 * 60)
+
+          if is_market_window and age_sec > 3 * 3600:
+              print(f"::error::Live summary.json is stale ({age_sec / 3600:.2f}h old during market hours)", file=sys.stderr)
+              sys.exit(1)
+          PY

@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: update-tight-coil-sector-data
@@ -46,6 +47,8 @@ jobs:
 
       - name: Run test suite
         if: steps.holiday_check.outputs.skip != 'true'
+        env:
+          GITHUB_STEP_SUMMARY: /dev/null
         run: python -m pytest -q
 
       - name: Set up Node.js
@@ -56,6 +59,8 @@ jobs:
 
       - name: Run JS test suite
         if: steps.holiday_check.outputs.skip != 'true'
+        env:
+          GITHUB_STEP_SUMMARY: /dev/null
         run: node --test tests/js/*.test.js
 
       - name: Restore sector 1D close cache
@@ -128,3 +133,9 @@ jobs:
               exit 1
             fi
           fi
+
+      - name: Trigger Cloudflare Pages deploy
+        if: success() && steps.holiday_check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-pages.yml --ref main
