@@ -15,10 +15,10 @@
   const VISITOR_ID_KEY = "tightcoil-vid";
   const SECTOR_ASSET_VER = "20261211j";
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer", "faq"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "rotation", "journal", "tools"]);
+  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "rotation", "journal", "tools", "faq"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -2970,6 +2970,7 @@
       swing: "swingView",
       journal: "journalView",
       tools: "toolsView",
+      faq: "faqView",
     };
     Object.entries(viewIds).forEach(([k, id]) => {
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
@@ -2983,6 +2984,7 @@
     document.querySelector(".mobile-filters")?.classList.toggle("hidden", !isScanner);
     document.getElementById("statusPills")?.classList.toggle("hidden", isScanner);
     document.getElementById("breadcrumbTf")?.classList.toggle("hidden", !isScanner);
+    document.getElementById("chartInspectorSection")?.classList.toggle("hidden", view === "faq");
 
     const crumbGroup = document.getElementById("breadcrumbGroup");
     const crumbSection = document.getElementById("breadcrumbSection");
@@ -3001,6 +3003,7 @@
         swing: "Trading",
         journal: "Trading",
         tools: "Trading",
+        faq: "Help",
       };
       const labelMap = {
         scanner: "Breakouts",
@@ -3016,6 +3019,7 @@
         swing: "Swing setups",
         journal: "Journal",
         tools: "Tools",
+        faq: "FAQ",
       };
       const key = scrollTargetId || view;
       if (crumbGroup) crumbGroup.textContent = groupMap[key] || "Scanner";
@@ -3024,6 +3028,10 @@
 
     if (view === "outcomes" && !window.TightCoilSector) {
       ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
+    }
+
+    if (view === "faq") {
+      ensureFaqLoadedAndRender(opts && opts.faqId);
     }
 
     if (ANALYTICS_TOOL_VIEWS.has(view)) {
@@ -3082,7 +3090,7 @@
   }
 
   function setNavActive(nav) {
-    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #sidebarNavTrading .nav-item, #mobileBottomNav .mnav-item[data-nav], #mobileMoreSheet [data-more-nav]").forEach((n) => {
+    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #sidebarNavTrading .nav-item, #sidebarNavHelp .nav-item, #mobileBottomNav .mnav-item[data-nav], #mobileMoreSheet [data-more-nav]").forEach((n) => {
       const target = n.getAttribute("data-nav") || n.getAttribute("data-more-nav");
       const isAct = target === nav;
       n.classList.toggle("active", isAct);
@@ -3321,13 +3329,19 @@
       }
     });
 
-    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #sidebarNavTrading .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
+    document.querySelectorAll("#sidebarNav .nav-item, #sidebarNavMarket .nav-item, #sidebarNavTrading .nav-item, #sidebarNavHelp .nav-item, #mobileBottomNav .mnav-item[data-nav]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (typeof e.button === "number" && e.button !== 0)) return;
         e.preventDefault();
         closeSidebarDrawer();
         goTo(btn.getAttribute("data-nav"));
       });
+    });
+
+    document.getElementById("footerFaqLink")?.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (typeof e.button === "number" && e.button !== 0)) return;
+      e.preventDefault();
+      goTo("faq");
     });
 
     document.querySelectorAll("#mobileMoreSheet [data-more-nav]").forEach((btn) => {
@@ -3506,7 +3520,10 @@
       const q = (window.TightCoilAlerts && typeof window.TightCoilAlerts.buildDeepLinkSearch === "function")
         ? window.TightCoilAlerts.buildDeepLinkSearch(state)
         : "";
-      const target = q ? `${window.location.pathname}?${q}` : window.location.pathname;
+      const hash = state.activeView === "faq" && window.location.hash && window.location.hash.startsWith("#faq-")
+        ? window.location.hash
+        : "";
+      const target = (q ? `${window.location.pathname}?${q}` : window.location.pathname) + hash;
       if (push && window.location.search !== (q ? `?${q}` : "")) {
         window.history.pushState({ view: state.activeView, nav: state.activeNav }, "", target);
       } else {
@@ -3572,13 +3589,16 @@
       syncBtn("leadingSectorsToggle", state.leadingOnly);
       syncBtn("bestSetupsBtn", state.bestSetups);
 
-      const view = parsed.view || (fromPopstate ? "scanner" : "");
+      const hashFaqId = window.location.hash && window.location.hash.startsWith("#faq-")
+        ? window.location.hash.slice(5)
+        : "";
+      const view = parsed.view || (hashFaqId ? "faq" : fromPopstate ? "scanner" : "");
       if (view && (ALL_VIEWS.has(view) || view === "watchlist" || view === "nearmisses")) {
         setNavActive(view);
         if (view === "watchlist" || view === "nearmisses") {
           switchView("scanner", view, { fromPopstate });
         } else {
-          switchView(view, null, { fromPopstate });
+          switchView(view, null, { fromPopstate, faqId: hashFaqId || undefined });
         }
       }
     } catch (e) {}
@@ -3928,6 +3948,275 @@
       } catch (e) {}
     },
   };
+
+  // ---- FAQ View & JSON-LD ----
+  const faqState = {
+    loaded: false,
+    loading: false,
+    error: "",
+    data: null,
+    category: "All",
+    query: "",
+    openId: "",
+  };
+
+  function injectFaqJsonLd(data) {
+    if (!data || !Array.isArray(data.items) || !data.items.length) return;
+    let el = document.getElementById("faqJsonLd");
+    if (!el) {
+      el = document.createElement("script");
+      el.type = "application/ld+json";
+      el.id = "faqJsonLd";
+      document.head.appendChild(el);
+    }
+    const ld = {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: data.items.map((item) => ({
+        "@type": "Question",
+        name: String(item.question || ""),
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: String(item.answer || ""),
+        },
+      })),
+    };
+    el.textContent = JSON.stringify(ld);
+  }
+
+  function scrollToFaqItem(id) {
+    if (!id) return;
+    const row = document.getElementById(`faq-${id}`);
+    if (!row) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  }
+
+  async function ensureFaqLoadedAndRender(targetId) {
+    const host = document.getElementById("faqView");
+    if (!host) return;
+    if (targetId) {
+      faqState.openId = targetId;
+      faqState.category = "All";
+      faqState.query = "";
+    }
+    if (faqState.loaded && faqState.data) {
+      renderFaqView();
+      if (targetId) scrollToFaqItem(targetId);
+      return;
+    }
+    if (faqState.loading) return;
+    faqState.loading = true;
+    faqState.error = "";
+    host.innerHTML = `<div class="sec-block"><div class="skeleton skeleton-line-lg"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>`;
+    try {
+      const resp = await fetch("data/faq.json?v=20261214a", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      faqState.data = data;
+      faqState.loaded = true;
+      injectFaqJsonLd(data);
+      if (!faqState.openId && window.location.hash && window.location.hash.startsWith("#faq-")) {
+        faqState.openId = window.location.hash.slice(5);
+      }
+      renderFaqView();
+      if (faqState.openId) scrollToFaqItem(faqState.openId);
+    } catch (err) {
+      faqState.error = err.message || "Failed to load FAQ";
+      host.innerHTML = `<div class="sec-block"><div class="empty-state-box"><strong>Could not load FAQ (${esc(faqState.error)})</strong><div style="margin-top:8px;"><button type="button" class="press btn-sm" id="retryFaqBtn">Retry</button></div></div></div>`;
+      host.querySelector("#retryFaqBtn")?.addEventListener("click", () => {
+        faqState.loaded = false;
+        ensureFaqLoadedAndRender(targetId);
+      });
+    } finally {
+      faqState.loading = false;
+    }
+  }
+
+  function renderFaqView() {
+    const host = document.getElementById("faqView");
+    if (!host || !faqState.data) return;
+    const items = Array.isArray(faqState.data.items) ? faqState.data.items : [];
+    const reviewed = faqState.data.reviewed || "";
+    const categories = ["All", "Getting started", "Setups", "Data", "Alerts", "Risk"];
+    const q = faqState.query.trim().toLowerCase();
+    const filtered = items.filter((item) => {
+      if (faqState.category !== "All" && item.category !== faqState.category) return false;
+      if (!q) return true;
+      return (
+        String(item.question || "").toLowerCase().includes(q) ||
+        String(item.answer || "").toLowerCase().includes(q) ||
+        String(item.category || "").toLowerCase().includes(q)
+      );
+    });
+
+    const tgUrl = (state.lastPromotions && state.lastPromotions.telegram && state.lastPromotions.telegram.url) || "https://t.me/tradematricx";
+
+    host.innerHTML = `
+      <section class="faq-layout" aria-label="Frequently Asked Questions">
+        <div class="faq-main">
+          <div class="faq-header">
+            <span class="faq-help-tag">HELP</span>
+            <h1 class="faq-title">Questions, <span class="faq-highlight">answered.</span></h1>
+            <p class="faq-subtitle">Plain-English answers on Tight-Coil setups, delayed NSE data, alerts, and risk.</p>
+          </div>
+
+          <div class="faq-search-bar">
+            <label class="sr-only" for="faqSearchInput">Search FAQ questions and answers</label>
+            <div class="search-field faq-search-field">
+              <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.34-4.34"/></svg>
+              <input type="search" id="faqSearchInput" placeholder="Search questions or keywords..." value="${esc(faqState.query)}" autocomplete="off" />
+              ${faqState.query ? `<button type="button" class="faq-search-clear" id="faqSearchClearBtn" aria-label="Clear FAQ search">&times;</button>` : ""}
+            </div>
+          </div>
+
+          <div class="faq-cats" role="group" aria-label="FAQ categories">
+            ${categories.map((cat) => {
+              const active = faqState.category === cat;
+              return `<button type="button" class="press faq-cat-btn${active ? " active" : ""}" data-faq-cat="${esc(cat)}" aria-pressed="${active ? "true" : "false"}">${esc(cat)}</button>`;
+            }).join("")}
+          </div>
+
+          <div class="faq-accordion-card">
+            ${filtered.length ? filtered.map((item) => {
+              const isOpen = faqState.openId === item.id;
+              const btnId = `faqBtn-${item.id}`;
+              const panelId = `faqPanel-${item.id}`;
+              return `
+                <div class="faq-item${isOpen ? " is-open" : ""}" id="faq-${esc(item.id)}">
+                  <button type="button" class="faq-q-btn" id="${esc(btnId)}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${esc(panelId)}" data-faq-id="${esc(item.id)}">
+                    <span class="faq-q-meta">
+                      <span class="faq-q-cat">${esc(item.category)}</span>
+                      <span class="faq-q-text">${esc(item.question)}</span>
+                    </span>
+                    <span class="faq-plus-box" aria-hidden="true">${isOpen ? "&minus;" : "+"}</span>
+                  </button>
+                  <div class="faq-a-panel${isOpen ? "" : " hidden"}" id="${esc(panelId)}" role="region" aria-labelledby="${esc(btnId)}">
+                    <p class="faq-a-text">${esc(item.answer)}</p>
+                    <div class="faq-a-foot">
+                      <button type="button" class="press btn-sm faq-copy-btn" data-faq-copy="${esc(item.id)}">Copy link</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join("") : `
+              <div class="faq-empty">
+                <p>No matches found${faqState.query ? ` for "${esc(faqState.query)}"` : ""}.</p>
+                <button type="button" class="press btn-sm" id="faqClearFiltersBtn">Clear search &amp; filters</button>
+              </div>
+            `}
+          </div>
+
+          ${reviewed ? `<p class="faq-reviewed">Last reviewed ${esc(reviewed)}</p>` : ""}
+        </div>
+
+        <aside class="faq-aside" aria-label="Help resources and data status key">
+          <div class="faq-side-card">
+            <h2 class="faq-side-title">Still stuck?</h2>
+            <p class="faq-side-text">Get breakout alerts, pre-market digests, and daily wraps on Telegram.</p>
+            <a href="${esc(tgUrl)}" target="_blank" rel="noopener noreferrer" class="press tg-join-btn faq-tg-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+              <span>Join the channel</span>
+            </a>
+          </div>
+
+          <div class="faq-side-card faq-advice-box">
+            <h2 class="faq-side-title">Not investment advice</h2>
+            <p class="faq-side-text">Tight-Coil is strictly an educational screener, not a SEBI-registered adviser. Always verify live prices on your broker or NSE.</p>
+          </div>
+
+          <div class="faq-side-card">
+            <h2 class="faq-side-title">Data status key</h2>
+            <ul class="faq-status-list">
+              <li><span class="faq-st-chip is-delayed">DELAYED</span><span>Yahoo Finance bars refreshed every 30m in market hours.</span></li>
+              <li><span class="faq-st-chip is-static">STATIC</span><span>Pre-built JSON snapshot served from edge CDN.</span></li>
+              <li><span class="faq-st-chip is-stale">STALE</span><span>Snapshot older than expected or last scan failed.</span></li>
+            </ul>
+          </div>
+        </aside>
+      </section>
+    `;
+
+    const searchInput = host.querySelector("#faqSearchInput");
+    if (searchInput) {
+      searchInput.addEventListener("input", (e) => {
+        const val = e.target.value;
+        const pos = e.target.selectionStart;
+        faqState.query = val;
+        renderFaqView();
+        const nextInput = document.getElementById("faqSearchInput");
+        if (nextInput) {
+          nextInput.focus();
+          try { nextInput.setSelectionRange(pos, pos); } catch (err) {}
+        }
+      });
+    }
+
+    host.querySelector("#faqSearchClearBtn")?.addEventListener("click", () => {
+      faqState.query = "";
+      renderFaqView();
+      document.getElementById("faqSearchInput")?.focus();
+    });
+
+    host.querySelector("#faqClearFiltersBtn")?.addEventListener("click", () => {
+      faqState.query = "";
+      faqState.category = "All";
+      renderFaqView();
+      document.getElementById("faqSearchInput")?.focus();
+    });
+
+    host.querySelectorAll("[data-faq-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        faqState.category = btn.getAttribute("data-faq-cat") || "All";
+        renderFaqView();
+      });
+    });
+
+    host.querySelectorAll(".faq-q-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-faq-id") || "";
+        const nextOpen = faqState.openId === id ? "" : id;
+        faqState.openId = nextOpen;
+        const nextHash = nextOpen ? `#faq-${nextOpen}` : "";
+        try {
+          const base = `${window.location.pathname}${window.location.search}`;
+          window.history.replaceState(window.history.state, "", base + nextHash);
+        } catch (err) {}
+        renderFaqView();
+        document.getElementById(`faqBtn-${id}`)?.focus();
+      });
+    });
+
+    host.querySelectorAll("[data-faq-copy]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-faq-copy") || "";
+        const url = `${window.location.origin}${window.location.pathname}?view=faq#faq-${id}`;
+        try {
+          await navigator.clipboard.writeText(url);
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = "Copy link"; }, 1400);
+        } catch (err) {
+          btn.textContent = "Copy failed";
+          setTimeout(() => { btn.textContent = "Copy link"; }, 1400);
+        }
+      });
+    });
+  }
+
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash && window.location.hash.startsWith("#faq-")) {
+      const id = window.location.hash.slice(5);
+      if (state.activeView !== "faq") {
+        goTo("faq", { faqId: id, pushHistory: false });
+      } else {
+        faqState.openId = id;
+        faqState.category = "All";
+        faqState.query = "";
+        renderFaqView();
+        scrollToFaqItem(id);
+      }
+    }
+  });
 
   async function init() {
     window.TightCoilAlerts?.migrateSectorDeskStorage?.();

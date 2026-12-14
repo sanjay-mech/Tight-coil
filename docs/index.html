@@ -143,6 +143,14 @@
           </a>
         </div>
 
+        <p class="side-section-label">Help</p>
+        <div class="nav-group" id="sidebarNavHelp">
+          <a href="?view=faq" class="nav-item" data-nav="faq">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.6-2.4 2.3-2.4 2.3"/><path d="M12 15h.01"/></svg>
+            <span>FAQ</span>
+          </a>
+        </div>
+
         <p class="side-section-label">Universes</p>
         <div class="univ-list" id="univTabs" role="group" aria-label="Universe filter">
           <button type="button" class="univ-item active" data-univ="ALL" title="All tracked liquid NSE equities (MCap &gt; Rs 300 Cr, &gt;= Rs 1 Cr/day), F&amp;O, and Young IPOs">
@@ -590,6 +598,7 @@
           <div id="swingView" class="sections-stack hidden"></div>
           <div id="journalView" class="sections-stack hidden"></div>
           <div id="toolsView" class="sections-stack hidden"></div>
+          <div id="faqView" class="sections-stack hidden"></div>
 
           <!-- 04 CHART INSPECTOR -->
           <section class="sec-block inspector-pane" id="chartInspectorSection" aria-label="Chart inspector">
@@ -686,7 +695,7 @@
 
           <footer class="site-footer">
             <p class="footer-brand">Tight-Coil.</p>
-            <p class="footer-note">&copy; 2026 TradeMatrix. All rights reserved. &middot; <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="footer-link">Telegram: @tradematricx</a> &middot; Education only, not investment advice, not SEBI-registered.</p>
+            <p class="footer-note">&copy; 2026 TradeMatrix. All rights reserved. &middot; <a href="?view=faq" class="footer-link" id="footerFaqLink">FAQ</a> &middot; <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="footer-link">Telegram: @tradematricx</a> &middot; Education only, not investment advice, not SEBI-registered.</p>
           </footer>
         </div>
       </main>
@@ -734,6 +743,7 @@
       <button type="button" class="press sd-more-item" data-more-nav="rotation">Rotation</button>
       <button type="button" class="press sd-more-item" data-more-nav="journal">Journal</button>
       <button type="button" class="press sd-more-item" data-more-nav="tools">Tools</button>
+      <button type="button" class="press sd-more-item" data-more-nav="faq">FAQ</button>
       <button type="button" class="press sd-more-item" id="mobMoreHowItWorks">How it works</button>
       <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="press sd-more-item">Telegram &rarr;</a>
       <button type="button" class="press sd-more-item" id="mobSearchJump">Search Stocks (Ctrl+K)</button>

@@ -1,0 +1,89 @@
+{
+  "reviewed": "2026-12-14",
+  "items": [
+    {
+      "id": "what-is-tight-coil",
+      "category": "Getting started",
+      "question": "What is Tight-Coil?",
+      "answer": "Tight-Coil is an educational NSE stock screener that finds uptrending stocks whose price ranges have tightened into a low-volatility coil and flags the ones that break out on 1W, 1D, 1H, and 15M charts."
+    },
+    {
+      "id": "which-stocks",
+      "category": "Getting started",
+      "question": "Which stocks does it cover?",
+      "answer": "The default Liquid >300Cr universe tracks 2,615 liquid NSE equities (market cap above Rs 300 Cr and average daily turnover of at least Rs 1 Cr). You can switch the Universe filter to NSE F&O (218 stocks) or Young IPOs listed under one year (395 stocks)."
+    },
+    {
+      "id": "four-cards",
+      "category": "Getting started",
+      "question": "How do I read the four cards?",
+      "answer": "Breakouts shows stocks that triggered a fresh breakout; Coiling watchlist lists pre-breakout setups approaching their trigger level; Tight coils counts watchlist stocks in the strictest narrow boxes; Ready 4 of 4 counts watchlist setups passing all four pre-breakout tightness checks (contraction ratio <= 0.85, compact box <= 80% of max coil width, DryVol, and EMA9 hug). Click any card to jump to its table."
+    },
+    {
+      "id": "trigger-coil-tight",
+      "category": "Setups",
+      "question": "What do TRIGGER, COIL and TIGHT mean?",
+      "answer": "TRIGGER means price broke out above resistance or a converging wedge with required trend, volume, and range checks passing (Forming during market hours, Confirmed after the bar closes). COIL means the stock is building a pre-breakout consolidation below its trigger level. TIGHT means the consolidation box width and contraction pass the strictest narrow-range thresholds."
+    },
+    {
+      "id": "entry-stop-target-rs",
+      "category": "Setups",
+      "question": "What are Entry, Stop, Target and RS?",
+      "answer": "Entry is the rule-based breakout trigger level, Stop is the consolidation coil low, and Target is the projected 2R level (Entry + 2 x (Entry - Stop)). RS (RS Nifty) measures the stock's 20-bar percentage outperformance relative to Nifty 50 (^NSEI). These are rule-based reference levels, not recommendations—you decide whether to act and how much to risk."
+    },
+    {
+      "id": "leading-industries",
+      "category": "Setups",
+      "question": "What is the Leading industries score?",
+      "answer": "Industries are ranked by the Tight-Coil sector score (based on group breadth, trend strength, 52-week highs proximity, and setups). Turning on 'Leading sectors only' filters the tables to stocks belonging to the current Top 7 industries."
+    },
+    {
+      "id": "data-freshness",
+      "category": "Data",
+      "question": "How fresh is the data?",
+      "answer": "Data is delayed, not real-time—quotes and OHLCV bars come from Yahoo Finance (yfinance) and are served as pre-built static JSON snapshots with an IST scan timestamp. During NSE market hours (09:15-15:30 IST, Mon-Fri), scheduled scans refresh every 30 minutes; outside market hours or on NSE holidays, the latest completed session snapshot is shown."
+    },
+    {
+      "id": "why-stale",
+      "category": "Data",
+      "question": "Why does a page say STALE?",
+      "answer": "During NSE market hours, the status chip flags a warning if the snapshot is older than the expected update cycle (and turns red if over 2 hours old or if the last scheduled scan failed). The last good snapshot stays visible with its exact IST timestamp so you always know how old it is."
+    },
+    {
+      "id": "data-accuracy",
+      "category": "Data",
+      "question": "Can the data be wrong?",
+      "answer": "Yes. Prices and volumes come from a third-party market data provider (Yahoo Finance) and can have gaps, delayed updates, corporate-action adjustments, or missing bars. Always verify live prices, splits, and corporate actions on your broker terminal or NSE before placing any trade."
+    },
+    {
+      "id": "how-to-get-alerts",
+      "category": "Alerts",
+      "question": "How do I get alerts?",
+      "answer": "Join the @tradematricx Telegram channel for breakout alerts across 1W, 1D, 1H, and 15M charts, a pre-market digest at 08:55 IST, and a daily close wrap. You can also enable browser notifications and per-stock bell alerts in the Watchlist and Chart Inspector."
+    },
+    {
+      "id": "alerts-realtime",
+      "category": "Alerts",
+      "question": "Are alerts real-time?",
+      "answer": "No. Public Telegram alerts are sent by the same scheduled scanner using delayed Yahoo Finance data, so alerts typically arrive a few minutes to one scan cycle after the move."
+    },
+    {
+      "id": "watchlist-saved",
+      "category": "Alerts",
+      "question": "Is my watchlist saved?",
+      "answer": "Yes, locally in your browser. Starred stocks (tightcoil-starred), holdings (tightcoil-holdings), and per-stock alerts (tightcoil-alerts) are saved in your browser's localStorage. Clearing site data or switching browsers or devices removes them unless you export your list."
+    },
+    {
+      "id": "investment-advice",
+      "category": "Risk",
+      "question": "Is this investment advice?",
+      "answer": "No. Tight-Coil is strictly an educational screening and charting tool. We are not SEBI-registered investment advisers. Always do your own research or consult a SEBI-registered adviser before making financial decisions."
+    },
+    {
+      "id": "guarantee-profit",
+      "category": "Risk",
+      "question": "Does a breakout guarantee a profit?",
+      "answer": "No. Many breakouts fail, reverse, or hit their stop level. The Track Record page logs historical signal follow-through and 7-day forward outcomes, including stop-loss hits, so you can inspect real performance rather than cherry-picked wins."
+    }
+  ]
+}

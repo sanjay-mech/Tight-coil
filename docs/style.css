@@ -6150,3 +6150,357 @@ a.sd-more-item {
   background: var(--down-bg);
   color: var(--down);
 }
+
+/* ==========================================================================
+   FAQ VIEW (Desktop 2-Column + Mobile Compact)
+   ========================================================================== */
+.faq-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 22px;
+  align-items: start;
+}
+
+.faq-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.faq-help-tag {
+  display: inline-block;
+  padding: 3px 10px;
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+  background: var(--yellow);
+  color: #15130F;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-bottom: 8px;
+}
+
+.faq-title {
+  margin: 0 0 8px;
+  font-size: 56px;
+  line-height: 1.04;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.faq-highlight {
+  display: inline-block;
+  padding: 2px 12px;
+  border: 2px solid var(--edge);
+  border-radius: 8px;
+  background: var(--yellow);
+  color: #15130F;
+  box-shadow: var(--sh);
+}
+
+.faq-subtitle {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink-3);
+  max-width: 58ch;
+}
+
+.faq-search-field {
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--sh-sm);
+  min-height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.faq-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 14px;
+}
+
+.faq-search-clear {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.faq-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.faq-cat-btn {
+  border-radius: 999px;
+  padding: 6px 14px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--surface);
+}
+
+.faq-cat-btn.active {
+  background: var(--yellow);
+  color: #15130F;
+}
+
+.faq-accordion-card {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  overflow: hidden;
+}
+
+.faq-item + .faq-item {
+  border-top: 2px solid var(--divider);
+}
+
+.faq-q-btn {
+  width: 100%;
+  min-height: 54px;
+  padding: 14px 16px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  transition: background 110ms ease;
+}
+
+.faq-q-btn:hover {
+  background: var(--hover-row);
+}
+
+.faq-q-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.faq-q-cat {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+}
+
+.faq-q-text {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.faq-plus-box {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.faq-item.is-open .faq-plus-box {
+  background: var(--yellow);
+  color: #15130F;
+}
+
+.faq-a-panel {
+  padding: 2px 16px 16px;
+}
+
+.faq-a-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.faq-a-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.faq-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--ink-3);
+}
+
+.faq-empty p {
+  margin: 0 0 10px;
+}
+
+.faq-reviewed {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.faq-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.faq-side-card {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.faq-advice-box {
+  background: var(--promo-bg);
+}
+
+.faq-side-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.faq-side-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.faq-tg-btn {
+  width: 100%;
+}
+
+.faq-status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.faq-status-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.faq-st-chip {
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--edge);
+}
+
+.faq-st-chip.is-delayed {
+  background: var(--yellow);
+  color: #15130F;
+}
+
+.faq-st-chip.is-static {
+  background: var(--neutral-tag);
+  color: var(--ink-2);
+}
+
+.faq-st-chip.is-stale {
+  background: var(--coral);
+  color: #15130F;
+}
+
+@media (max-width: 960px) {
+  .faq-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .faq-title {
+    font-size: 34px;
+  }
+
+  .faq-cats {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .faq-cats::-webkit-scrollbar {
+    display: none;
+  }
+
+  .faq-cat-btn {
+    flex-shrink: 0;
+    min-height: 36px;
+    position: relative;
+  }
+
+  .faq-cat-btn::before {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  .faq-q-btn {
+    min-height: 44px;
+    padding: 12px;
+  }
+
+  .faq-tg-btn {
+    height: 44px !important;
+  }
+
+  .faq-tg-btn .tg-join-full {
+    display: inline !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faq-q-btn {
+    transition: none;
+  }
+}
