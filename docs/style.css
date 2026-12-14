@@ -4173,7 +4173,7 @@ a.sd-more-item {
     top: 0;
     left: 0;
     bottom: 0;
-    z-index: 120;
+    z-index: 150;
     width: 248px;
     transform: translateX(-105%);
     transition: transform 0.2s ease;
