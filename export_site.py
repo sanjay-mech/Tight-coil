@@ -42,6 +42,12 @@ from providers import (
     format_yf_ticker,
     now_ist,
 )
+from snapshot_pipeline import (
+    load_snapshot_config,
+    publish_snapshots_to_r2,
+    resolve_tier_symbols,
+    write_snapshot_files,
+)
 from screener import (
     CONFIG,
     DEFAULT_SYMBOLS,
@@ -1119,13 +1125,28 @@ def run_export(
     near_miss_limit: int = DEFAULT_NEAR_MISS_LIMIT,
     provider: Optional[Any] = None,
     include_sector: bool = False,
+    snapshot_only: bool = False,
+    tier: Optional[str] = None,
+    two_pass_15m: bool = False,
 ) -> Dict[str, Any]:
-    """Execute scan and write ``summary.json`` + ``charts/<SYMBOL>.json`` into ``output_dir``."""
+    """Execute scan and write ``summary.json`` + ``charts/<SYMBOL>.json`` (or snapshot files) into ``output_dir``."""
     root = base_dir or Path(__file__).resolve().parent
     output_dir = Path(output_dir)
     charts_dir = output_dir / "charts"
     output_dir.mkdir(parents=True, exist_ok=True)
-    charts_dir.mkdir(parents=True, exist_ok=True)
+    if not snapshot_only:
+        charts_dir.mkdir(parents=True, exist_ok=True)
+
+    snap_cfg = load_snapshot_config(root / "snapshot_config.json")
+    if tier and explicit_symbols is None:
+        tier_syms = resolve_tier_symbols(tier, base_dir=root, cfg=snap_cfg)
+        if tier_syms:
+            explicit_symbols = tier_syms
+        tier_tfs = ((snap_cfg.get("tiers") or {}).get(tier) or {}).get("timeframes")
+        if tier_tfs and list(timeframes) == list(DEFAULT_TIMEFRAMES):
+            timeframes = list(tier_tfs)
+        if not two_pass_15m:
+            two_pass_15m = bool(((snap_cfg.get("tiers") or {}).get(tier) or {}).get("two_pass_15m", False))
 
     symbols, universe_tags, universe_counts = resolve_export_universe(
         base_dir=root,
@@ -1158,16 +1179,54 @@ def run_export(
     tf_list = [tf for tf in timeframes if tf in ("1w", "1d", "1h", "15m")] or list(DEFAULT_TIMEFRAMES)
     scan_stats: Dict[str, Any] = {}
     t0 = time.monotonic()
-    results_by_tf, no_data_symbols, skipped_short, invalid_symbols, saw_today_bar = run_scan_once(
-        provider=provider,
-        symbols=symbols,
-        timeframes=tf_list,
-        cfg=cfg,
-        refresh_cache=refresh_cache,
-        closed_only=closed_only,
-        volume_mode=False,
-        stats_out=scan_stats,
-    )
+    if two_pass_15m and "15m" in tf_list and len(tf_list) > 1:
+        base_tfs = [tf for tf in tf_list if tf != "15m"]
+        results_by_tf, no_data_symbols, skipped_short, invalid_symbols, saw_today_bar = run_scan_once(
+            provider=provider,
+            symbols=symbols,
+            timeframes=base_tfs,
+            cfg=cfg,
+            refresh_cache=refresh_cache,
+            closed_only=closed_only,
+            volume_mode=False,
+            stats_out=scan_stats,
+        )
+        cand_15m = sorted({
+            ev.symbol
+            for tf in base_tfs
+            for ev in results_by_tf.get(tf, [])
+            if ev.passed_required or ev.is_coiling_watchlist
+        })
+        if cand_15m:
+            stats_15: Dict[str, Any] = {}
+            res_15, nd_15, ss_15, inv_15, saw_15 = run_scan_once(
+                provider=provider,
+                symbols=cand_15m,
+                timeframes=["15m"],
+                cfg=cfg,
+                refresh_cache=refresh_cache,
+                closed_only=closed_only,
+                volume_mode=False,
+                stats_out=stats_15,
+            )
+            results_by_tf["15m"] = res_15.get("15m", [])
+            saw_today_bar = bool(saw_today_bar or saw_15)
+            for k in ("fetch_successes", "fetch_errors", "rest_calls", "throttle_events"):
+                if k in stats_15 or k in scan_stats:
+                    scan_stats[k] = int(scan_stats.get(k, 0)) + int(stats_15.get(k, 0))
+        else:
+            results_by_tf["15m"] = []
+    else:
+        results_by_tf, no_data_symbols, skipped_short, invalid_symbols, saw_today_bar = run_scan_once(
+            provider=provider,
+            symbols=symbols,
+            timeframes=tf_list,
+            cfg=cfg,
+            refresh_cache=refresh_cache,
+            closed_only=closed_only,
+            volume_mode=False,
+            stats_out=scan_stats,
+        )
     elapsed_s = time.monotonic() - t0
 
     now = now_ist()
@@ -1370,76 +1429,80 @@ def run_export(
         daily_summary_date = today_iso
 
     signals_tail = _read_recent_signals(signals_csv)
-    signal_outcomes = compute_signal_outcomes(signals_csv, signals_tail, provider, lookback_map, cfg=cfg)
-    for row in signals_tail:
-        s_sym = str(row.get("symbol") or "").strip().upper()
-        if s_sym:
-            chart_targets.add(s_sym)
-    for ft_row in signal_outcomes.get("forward_trades") or []:
-        f_sym = str(ft_row.get("symbol") or "").strip().upper()
-        if f_sym:
-            chart_targets.add(f_sym)
+    if snapshot_only:
+        signal_outcomes = {"summary": {}, "forward_trades": []}
+        exported_charts = 0
+    else:
+        signal_outcomes = compute_signal_outcomes(signals_csv, signals_tail, provider, lookback_map, cfg=cfg)
+        for row in signals_tail:
+            s_sym = str(row.get("symbol") or "").strip().upper()
+            if s_sym:
+                chart_targets.add(s_sym)
+        for ft_row in signal_outcomes.get("forward_trades") or []:
+            f_sym = str(ft_row.get("symbol") or "").strip().upper()
+            if f_sym:
+                chart_targets.add(f_sym)
 
-    swing_only_targets: Set[str] = set()
-    for setup_fn in ("setups-daily.json", "setups-weekly.json"):
-        sp = output_dir / "sector" / setup_fn
-        if sp.exists():
-            try:
-                sd = json.loads(sp.read_text(encoding="utf-8"))
-                for sym_k in (sd.get("by_symbol") or {}).keys():
-                    sk = str(sym_k).strip().upper()
-                    if sk and sk not in chart_targets:
-                        swing_only_targets.add(sk)
-            except Exception:
-                pass
-    chart_targets.update(swing_only_targets)
+        swing_only_targets: Set[str] = set()
+        for setup_fn in ("setups-daily.json", "setups-weekly.json"):
+            sp = output_dir / "sector" / setup_fn
+            if sp.exists():
+                try:
+                    sd = json.loads(sp.read_text(encoding="utf-8"))
+                    for sym_k in (sd.get("by_symbol") or {}).keys():
+                        sk = str(sym_k).strip().upper()
+                        if sk and sk not in chart_targets:
+                            swing_only_targets.add(sk)
+                except Exception:
+                    pass
+        chart_targets.update(swing_only_targets)
 
-    # Prune old chart JSONs so repo stays small over repeated daily CI commits
-    wanted_files = {f"{_safe_filename(sym)}.json" for sym in chart_targets}
-    for existing in charts_dir.glob("*.json"):
-        if existing.name not in wanted_files:
-            try:
-                existing.unlink()
-            except OSError:
-                pass
+        # Prune old chart JSONs so repo stays small over repeated daily CI commits
+        wanted_files = {f"{_safe_filename(sym)}.json" for sym in chart_targets}
+        for existing in charts_dir.glob("*.json"):
+            if existing.name not in wanted_files:
+                try:
+                    existing.unlink()
+                except OSError:
+                    pass
 
-    exported_charts = 0
-    for sym in sorted(chart_targets):
-        bars_for_sym: Dict[str, pd.DataFrame] = {}
-        sym_tfs = [tf for tf in tf_list if tf in ("1d", "1w")] if sym in swing_only_targets else tf_list
-        if not sym_tfs:
-            sym_tfs = tf_list
-        for tf in sym_tfs:
-            try:
-                df_fb = provider.fetch_ohlcv(
-                    sym, tf, lookback_days=int(lookback_map.get(tf, 180)), refresh_cache=False
-                )
-                if df_fb is not None and not df_fb.empty:
-                    bars_for_sym[tf] = df_fb
-            except Exception:
-                pass
+        exported_charts = 0
+        for sym in sorted(chart_targets):
+            bars_for_sym: Dict[str, pd.DataFrame] = {}
+            sym_tfs = [tf for tf in tf_list if tf in ("1d", "1w")] if sym in swing_only_targets else tf_list
+            if not sym_tfs:
+                sym_tfs = tf_list
+            for tf in sym_tfs:
+                try:
+                    df_fb = provider.fetch_ohlcv(
+                        sym, tf, lookback_days=int(lookback_map.get(tf, 180)), refresh_cache=False
+                    )
+                    if df_fb is not None and not df_fb.empty:
+                        bars_for_sym[tf] = df_fb
+                except Exception:
+                    pass
 
-        if not bars_for_sym:
-            continue
+            if not bars_for_sym:
+                continue
 
-        chart_payload = build_symbol_chart_json(
-            symbol=sym,
-            universe_tag=universe_tags.get(sym, "NSE"),
-            bars_by_tf=bars_for_sym,
-            evals_by_tf=eval_lookup.get(sym, {}),
-            confluence_by_tf=confluence_by_tf,
-            cfg=cfg,
-            generated_at=generated_at,
-            bars_to_show=bars_to_show,
-            rs_by_tf=rs_by_tf,
-            sector_map=sector_map,
-            high_52w_map=high_52w_map,
-            earnings_map=earnings_map,
-            early_entry_map=early_entry_map,
-        )
-        chart_path = charts_dir / f"{_safe_filename(sym)}.json"
-        _safe_write_text(chart_path, json.dumps(chart_payload, separators=(",", ":")))
-        exported_charts += 1
+            chart_payload = build_symbol_chart_json(
+                symbol=sym,
+                universe_tag=universe_tags.get(sym, "NSE"),
+                bars_by_tf=bars_for_sym,
+                evals_by_tf=eval_lookup.get(sym, {}),
+                confluence_by_tf=confluence_by_tf,
+                cfg=cfg,
+                generated_at=generated_at,
+                bars_to_show=bars_to_show,
+                rs_by_tf=rs_by_tf,
+                sector_map=sector_map,
+                high_52w_map=high_52w_map,
+                earnings_map=earnings_map,
+                early_entry_map=early_entry_map,
+            )
+            chart_path = charts_dir / f"{_safe_filename(sym)}.json"
+            _safe_write_text(chart_path, json.dumps(chart_payload, separators=(",", ":")))
+            exported_charts += 1
 
     sector_counts = [
         {"sector": sec, "count": cnt}
@@ -1491,7 +1554,15 @@ def run_export(
         "results": tf_summary,
         "recent_signals": signals_tail,
     }
-    _safe_write_text(summary_path, json.dumps(summary_payload, separators=(",", ":")))
+    if snapshot_only:
+        write_snapshot_files(
+            output_dir=output_dir,
+            summary_payload=summary_payload,
+            tier_name=(tier or "tier_1b"),
+            cfg=snap_cfg,
+        )
+    else:
+        _safe_write_text(summary_path, json.dumps(summary_payload, separators=(",", ":")))
 
     step_summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if step_summary_path:
@@ -1680,6 +1751,10 @@ def main() -> int:
     parser.add_argument("--sector-only", action="store_true", help="Only refresh sector JSONs without running OHLCV scan")
     parser.add_argument("--trim-existing", action="store_true", help="Compact existing summary.json and charts/*.json in output-dir")
     parser.add_argument("--premarket-digest", action="store_true", help="Send 08:55 IST pre-market Telegram digest and exit")
+    parser.add_argument("--tier", choices=["tier_1a", "tier_1b", "tier_2"], default=None, help="Configured scan tier from snapshot_config.json")
+    parser.add_argument("--snapshot-only", action="store_true", help="Write only small snapshot_summary.json and snapshot_priority.json (skip charts & signal outcomes)")
+    parser.add_argument("--two-pass-15m", action="store_true", help="Fetch 15m only for symbols in 1w/1d/1h watchlist or breakouts")
+    parser.add_argument("--publish-r2", action="store_true", help="Publish snapshot files to Cloudflare R2 when PUBLIC_DELAYED_ENABLED is true")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -1709,7 +1784,14 @@ def main() -> int:
         refresh_cache=args.refresh_cache,
         bars_to_show=args.bars,
         include_sector=args.include_sector,
+        snapshot_only=bool(args.snapshot_only),
+        tier=args.tier,
+        two_pass_15m=bool(args.two_pass_15m or args.snapshot_only),
     )
+    if args.publish_r2:
+        snap_cfg = load_snapshot_config()
+        pub_res = publish_snapshots_to_r2(Path(args.output_dir), cfg=snap_cfg)
+        log.info("Snapshot R2 publish result: %s", pub_res)
     return 0
 
 

@@ -1,0 +1,7 @@
+{
+  "PUBLIC_DELAYED_ENABLED": false,
+  "delay_seconds": 360,
+  "stale_after_seconds": 2700,
+  "poll_interval_seconds": 60,
+  "snapshot_base_url": ""
+}

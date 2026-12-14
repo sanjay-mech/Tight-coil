@@ -224,3 +224,103 @@ test("Breadth Explorer filter computes gainers, excludes short IPOs, and ranks i
   assert.equal(res.ranking[0].name, "Defence");
   assert.equal(res.ranking[0].pct, 66.7);
 });
+
+const snapshotPoller = require(path.join(rootDir, "docs", "snapshot-poller.js"));
+
+test("Snapshot poller: PUBLIC_DELAYED_ENABLED OFF equals current static behavior (no-op)", async () => {
+  let fetchCalled = false;
+  const poller = snapshotPoller.createSnapshotPoller({
+    config: { PUBLIC_DELAYED_ENABLED: false, snapshot_base_url: "https://example.r2.dev/public" },
+    fetchImpl: async () => {
+      fetchCalled = true;
+      throw new Error("should not fetch when disabled");
+    },
+  });
+  assert.equal(poller.isEnabled(), false);
+  const r = await poller.pollOnce();
+  assert.deepEqual(r, { skipped: true, reason: "disabled" });
+  assert.equal(poller.start(), false);
+  assert.equal(fetchCalled, false);
+});
+
+test("Snapshot poller: ETag / If-None-Match 304, row-level diffing, and stale fallback", async () => {
+  const initialSummary = {
+    scan_status: "ok",
+    data_as_of_utc: "2026-12-14T04:30:00Z",
+    results: {
+      "1d": {
+        breakouts: [{ symbol: "RELIANCE", timestamp: "2026-12-14 10:00", close: 1300 }],
+        watchlist: [{ symbol: "TCS", timestamp: "2026-12-14 10:00", close: 4100 }],
+        near_misses: [],
+      },
+    },
+  };
+
+  let callNum = 0;
+  const seenHeaders = [];
+  const updates = [];
+  const errors = [];
+  let fakeNowMs = Date.parse("2026-12-14T04:40:00Z");
+
+  const poller = snapshotPoller.createSnapshotPoller({
+    config: {
+      PUBLIC_DELAYED_ENABLED: true,
+      snapshot_base_url: "https://example.r2.dev/public",
+      stale_after_seconds: 2700,
+    },
+    initialSummary,
+    nowFn: () => fakeNowMs,
+    fetchImpl: async (_url, opts) => {
+      callNum += 1;
+      seenHeaders.push(opts.headers || {});
+      if (callNum === 1) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (h) => (h.toLowerCase() === "etag" ? '"v1"' : null) },
+          json: async () => ({
+            scan_status: "ok",
+            data_as_of_utc: "2026-12-14T04:34:00Z",
+            results: {
+              "1d": {
+                breakouts: [{ symbol: "RELIANCE", timestamp: "2026-12-14 10:00", close: 1305 }],
+                watchlist: [{ symbol: "TCS", timestamp: "2026-12-14 10:00", close: 4100 }],
+                near_misses: [],
+              },
+            },
+          }),
+        };
+      }
+      if (callNum === 2) {
+        return { ok: false, status: 304, headers: { get: () => '"v1"' } };
+      }
+      throw new Error("network down");
+    },
+    onUpdate: (merged, meta) => updates.push({ merged, meta }),
+    onError: (err, meta) => errors.push({ err, meta }),
+  });
+
+  // Poll 1: 200 OK -> only RELIANCE changed (changedCount === 1), status DELAYED (never LIVE)
+  const r1 = await poller.pollOnce();
+  assert.equal(r1.status, 200);
+  assert.equal(r1.changedCount, 1);
+  assert.equal(r1.etag, '"v1"');
+  assert.equal(r1.snapshotStatus, "DELAYED");
+  assert.deepEqual(updates[0].meta.changedSymbols, ["RELIANCE"]);
+
+  // Poll 2: sends If-None-Match: "v1" and receives 304 -> no update emitted
+  const r2 = await poller.pollOnce();
+  assert.equal(seenHeaders[1]["If-None-Match"], '"v1"');
+  assert.equal(r2.status, 304);
+  assert.equal(r2.changed, false);
+  assert.equal(updates.length, 1);
+
+  // Poll 3: failure after stale_after_seconds -> keeps lastGood and marks STALE
+  fakeNowMs = Date.parse("2026-12-14T06:00:00Z");
+  const r3 = await poller.pollOnce();
+  assert.equal(r3.fallbackKept, true);
+  assert.equal(r3.snapshotStatus, "STALE");
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].meta.snapshotStatus, "STALE");
+  assert.equal(poller.getLastGood().results["1d"].breakouts[0].close, 1305);
+});

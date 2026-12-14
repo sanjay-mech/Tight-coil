@@ -1,0 +1,40 @@
+{
+  "PUBLIC_DELAYED_ENABLED": false,
+  "delay_seconds": 360,
+  "stale_after_seconds": 2700,
+  "poll_interval_seconds": 60,
+  "snapshot_base_url": "",
+  "r2_bucket": "tight-coil-snapshots",
+  "r2_public_prefix": "public",
+  "r2_staging_prefix": "staging",
+  "holidays_file": "nse_holidays.json",
+  "tiers": {
+    "tier_1a": {
+      "name": "F&O + Young IPOs",
+      "universes": ["F&O", "YoungIPO"],
+      "timeframes": ["1d", "1h", "15m"],
+      "two_pass_15m": true,
+      "interval_minutes": 30,
+      "snapshot_only": true,
+      "schedule_note": "Apps Script trigger (30m) during NSE hours"
+    },
+    "tier_1b": {
+      "name": "Priority (F&O + Liquid >300Cr + Young IPOs)",
+      "universes": ["F&O", "Liquid300", "YoungIPO"],
+      "timeframes": ["1w", "1d", "1h", "15m"],
+      "two_pass_15m": true,
+      "interval_minutes": 60,
+      "snapshot_only": true,
+      "schedule_note": "Hourly during NSE hours"
+    },
+    "tier_2": {
+      "name": "Full NSE + Charts + Outcomes",
+      "universes": ["ALL"],
+      "timeframes": ["1w", "1d", "1h", "15m"],
+      "two_pass_15m": true,
+      "interval_minutes": 1440,
+      "snapshot_only": false,
+      "schedule_note": "End of day (EOD) after NSE close"
+    }
+  }
+}

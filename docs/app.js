@@ -3684,6 +3684,9 @@
         notifyEnabled: state.notifyEnabled,
         onInspect: (sym, tf) => selectSymbol(sym, tf || state.tf, true),
       });
+      if (!isPoll) {
+        initDelayedSnapshotPoller();
+      }
     } catch (err) {
       let lastGood = "";
       try { lastGood = localStorage.getItem(LAST_GOOD_KEY) || ""; } catch (e) {}
@@ -3732,6 +3735,52 @@
         document.getElementById("retryLoadBtn")?.addEventListener("click", () => loadSummary(false));
       }
       announce(`Failed to load summary.json: ${err.message}`);
+    }
+  }
+
+  let _delayedPoller = null;
+  let _delayedPollerInitStarted = false;
+
+  async function initDelayedSnapshotPoller() {
+    if (_delayedPollerInitStarted || !window.TightCoilSnapshotPoller) return;
+    _delayedPollerInitStarted = true;
+    try {
+      const resp = await fetch("data/snapshot_config.json", { cache: "no-store", credentials: "omit" });
+      if (!resp.ok) return;
+      const cfg = await resp.json();
+      if (!cfg || !cfg.PUBLIC_DELAYED_ENABLED || !String(cfg.snapshot_base_url || "").trim()) {
+        return; // Flag OFF: keep exact current static behavior
+      }
+      _delayedPoller = window.TightCoilSnapshotPoller.createSnapshotPoller({
+        config: cfg,
+        initialSummary: state.summary,
+        onUpdate: (merged, meta) => {
+          state.summary = merged;
+          const liveTag = document.querySelector(".live-chip");
+          if (liveTag) {
+            liveTag.textContent = meta.snapshotStatus === "STALE" ? "STALE" : "DELAYED";
+          }
+          renderTopAndHero();
+          if (meta.changedCount > 0) {
+            renderTables();
+            renderSignalsLog();
+          }
+        },
+        onError: (_err, meta) => {
+          if (meta && meta.lastGood) {
+            state.summary = meta.lastGood;
+            state.summary.status = meta.snapshotStatus || "STALE";
+            const liveTag = document.querySelector(".live-chip");
+            if (liveTag && meta.snapshotStatus === "STALE") {
+              liveTag.textContent = "STALE";
+            }
+          }
+        },
+      });
+      await _delayedPoller.pollOnce();
+      _delayedPoller.start();
+    } catch (e) {
+      // Non-blocking fallback to static summary.json
     }
   }
 
