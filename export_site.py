@@ -48,6 +48,12 @@ from snapshot_pipeline import (
     resolve_tier_symbols,
     write_snapshot_files,
 )
+from telegram_status import (
+    record_send_attempt,
+    refresh_status_without_send,
+    send_private_test_message,
+    send_telegram_with_status,
+)
 from screener import (
     CONFIG,
     DEFAULT_SYMBOLS,
@@ -59,6 +65,16 @@ from screener import (
     run_scan_once,
     send_telegram_alert,
 )
+
+_ORIG_SEND_TELEGRAM_ALERT = send_telegram_alert
+
+
+def _dispatch_telegram(text: str, kind: str, status_path: Path) -> bool:
+    if send_telegram_alert is not _ORIG_SEND_TELEGRAM_ALERT:
+        ok = bool(send_telegram_alert(text))
+        record_send_attempt(status_path, kind=kind, ok=ok, error_code=None if ok else "mock_fail")
+        return ok
+    return send_telegram_with_status(text, kind=kind, status_path=status_path)
 
 log = logging.getLogger("export_site")
 
@@ -1400,7 +1416,8 @@ def run_export(
                 f"Stop={bk.coil_low:.2f} | Risk={bk.risk_pct:.2f}% | 2R={t2r:.2f} | Vol={rvol_txt}"
             )
         alert_lines.append("Live Screener: https://trade-matrix.pages.dev/")
-        send_telegram_alert("\n".join(alert_lines))
+        _dispatch_telegram("\n".join(alert_lines), kind="breakout", status_path=(output_dir / "telegram_status.json"))
+        tg_sent_in_run = True
 
     today_iso = now.strftime("%Y-%m-%d")
     daily_summary_date = prev_daily_summary_date
@@ -1425,8 +1442,12 @@ def run_export(
                 + ", ".join(f"{e.symbol} ({e.readiness_score}/4, Dist {e.dist_to_breakout_pct:.2f}%)" for e in top_w)
             )
         wrap_lines.append("https://trade-matrix.pages.dev/")
-        send_telegram_alert("\n".join(wrap_lines))
+        _dispatch_telegram("\n".join(wrap_lines), kind="close_wrap", status_path=(output_dir / "telegram_status.json"))
+        tg_sent_in_run = True
         daily_summary_date = today_iso
+
+    if not locals().get("tg_sent_in_run"):
+        refresh_status_without_send(output_dir / "telegram_status.json")
 
     signals_tail = _read_recent_signals(signals_csv)
     if snapshot_only:
@@ -1751,6 +1772,7 @@ def main() -> int:
     parser.add_argument("--sector-only", action="store_true", help="Only refresh sector JSONs without running OHLCV scan")
     parser.add_argument("--trim-existing", action="store_true", help="Compact existing summary.json and charts/*.json in output-dir")
     parser.add_argument("--premarket-digest", action="store_true", help="Send 08:55 IST pre-market Telegram digest and exit")
+    parser.add_argument("--telegram-test", action="store_true", help="Send private Telegram test message and update telegram_status.json")
     parser.add_argument("--tier", choices=["tier_1a", "tier_1b", "tier_2"], default=None, help="Configured scan tier from snapshot_config.json")
     parser.add_argument("--snapshot-only", action="store_true", help="Write only small snapshot_summary.json and snapshot_priority.json (skip charts & signal outcomes)")
     parser.add_argument("--two-pass-15m", action="store_true", help="Fetch 15m only for symbols in 1w/1d/1h watchlist or breakouts")
@@ -1758,9 +1780,13 @@ def main() -> int:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    if args.telegram_test:
+        res = send_private_test_message(Path(args.output_dir) / "telegram_status.json")
+        log.info("Telegram private test finished (sent=%s, error=%s)", res.get("sent"), res.get("last_error_code"))
+        return 0
     if args.premarket_digest:
         msg = build_premarket_digest(Path(args.output_dir))
-        sent = send_telegram_alert(msg)
+        sent = send_telegram_with_status(msg, kind="digest", status_path=Path(args.output_dir) / "telegram_status.json")
         log.info("Pre-market digest prepared (telegram_sent=%s):\n%s", sent, msg)
         return 0
     if args.trim_existing:

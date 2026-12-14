@@ -84,8 +84,9 @@ class SecretRedactionFilter(logging.Filter):
 
     _BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9\-_\.=+/]+")
     _TELEGRAM_RE = re.compile(r"\bbot\d+:[A-Za-z0-9_-]{16,}\b")
+    _TELEGRAM_URL_RE = re.compile(r"https?://api\.telegram\.org/bot[^\s\"'<>]+", re.IGNORECASE)
     _KV_RE = re.compile(
-        r"""(?i)(['"]?(?:x-api-key|x-feed-token|x-client-code|api_key|apiKey|feed_token|feedToken|access_token|refresh_token|jwtToken|totp(?:_code|_secret)?|pin|mpin|consumer_key|consumer_secret|neo_fin_key|view_token|session_token|sid|mobilenumber|ucc|secret_access_key|access_key_id)['"]?\s*[:=]\s*['"]?)([^'"\s,}]+)"""
+        r"""(?i)(['"]?(?:x-api-key|x-feed-token|x-client-code|api_key|apiKey|feed_token|feedToken|access_token|refresh_token|jwtToken|totp(?:_code|_secret)?|pin|mpin|consumer_key|consumer_secret|neo_fin_key|view_token|session_token|sid|mobilenumber|ucc|secret_access_key|access_key_id|chat_id|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|TELEGRAM_ADMIN_CHAT_ID)['"]?\s*[:=]\s*['"]?)([^'"\s,}]+)"""
     )
     _SENSITIVE_ENV_VARS = (
         "ANGEL_API_KEY",
@@ -101,6 +102,8 @@ class SecretRedactionFilter(logging.Filter):
         "R2_ACCESS_KEY_ID",
         "R2_SECRET_ACCESS_KEY",
         "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID",
+        "TELEGRAM_ADMIN_CHAT_ID",
     )
 
     @classmethod
@@ -108,6 +111,7 @@ class SecretRedactionFilter(logging.Filter):
         if not text:
             return text
         out = cls._BEARER_RE.sub("Bearer [REDACTED]", text)
+        out = cls._TELEGRAM_URL_RE.sub("https://api.telegram.org/bot[REDACTED]", out)
         out = cls._TELEGRAM_RE.sub("bot[REDACTED]", out)
         out = cls._KV_RE.sub(r"\1[REDACTED]", out)
         secrets_to_mask: List[str] = []

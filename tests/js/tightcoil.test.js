@@ -10,6 +10,7 @@ const alerts = require(path.join(rootDir, "docs", "alerts.js"));
 const exportsMod = require(path.join(rootDir, "docs", "exports.js"));
 const sectorUtils = require(path.join(rootDir, "docs", "sector-utils.js"));
 const { computeBreadthScan } = require(path.join(rootDir, "docs", "breadth-worker.js"));
+const adminMod = require(path.join(rootDir, "docs", "admin.js"));
 
 test("A4 formatters: null, undefined, NaN, empty -> em-dash, finite -> formatted", () => {
   assert.equal(formatters.fmtNum(null), "\u2014");
@@ -449,4 +450,46 @@ test("FAQ accuracy: live universe_counts, Target formula from latest close, no p
   assert.ok(whichStocks.answer.includes("218"));
   assert.ok(whichStocks.answer.includes("395"));
   assert.ok(whichStocks.answer.includes("30-day average daily turnover"));
+});
+
+test("Telegram bot status formatting handles missing, OK today, failed with date, and stale >24h", () => {
+  const missing = adminMod.formatTelegramStatusView(null, Date.parse("2026-12-14T10:00:00Z"));
+  assert.equal(missing.available, false);
+  assert.equal(missing.unavailableText, "Status unavailable");
+
+  const nowToday = Date.parse("2026-12-14T16:00:00+05:30");
+  const okToday = adminMod.formatTelegramStatusView({
+    public_channel_configured: true,
+    private_chat_configured: false,
+    last_send_at: "2026-12-14T15:15:00+05:30",
+    last_send_kind: "breakout",
+    last_send_ok: true,
+    last_error_code: null,
+    sent_today: 3,
+    failed_today: 0,
+    generated_at: "2026-12-14T15:30:00+05:30",
+  }, nowToday);
+  assert.equal(okToday.available, true);
+  assert.equal(okToday.publicConfigured, true);
+  assert.equal(okToday.privateConfigured, false);
+  assert.equal(okToday.lastSendTone, "ok");
+  assert.equal(okToday.lastSendText, "OK \u00b7 breakout \u00b7 15:15 IST");
+  assert.equal(okToday.countsText, "Sent today 3 \u00b7 Failed today 0");
+  assert.equal(okToday.isStale, false);
+
+  const failedOld = adminMod.formatTelegramStatusView({
+    public_channel_configured: true,
+    private_chat_configured: true,
+    last_send_at: "2026-12-11T09:15:00+05:30",
+    last_send_kind: "test",
+    last_send_ok: false,
+    last_error_code: "401",
+    sent_today: 0,
+    failed_today: 2,
+    generated_at: "2026-12-12T09:00:00+05:30",
+  }, nowToday);
+  assert.equal(failedOld.lastSendTone, "fail");
+  assert.equal(failedOld.lastSendText, "Failed \u00b7 code 401 \u00b7 11 Dec 09:15 IST");
+  assert.equal(failedOld.countsText, "Sent today 0 \u00b7 Failed today 2");
+  assert.equal(failedOld.isStale, true);
 });

@@ -320,6 +320,7 @@
     renderAnalytics();
     populateTelegramForm();
     renderSponsorsEditor();
+    loadTelegramStatus();
   }
 
   function encodeUtf8Base64(text) {
@@ -556,6 +557,195 @@
     }
   }
 
+  const IST_OFFSET_MS = 330 * 60 * 1000;
+  const IST_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function formatIstStatusTime(isoString, nowMs) {
+    const parsed = Date.parse(String(isoString || ""));
+    if (!Number.isFinite(parsed)) return "unknown time";
+    const refNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const istDt = new Date(parsed + IST_OFFSET_MS);
+    const nowIstDt = new Date(refNow + IST_OFFSET_MS);
+    const dateKey = istDt.toISOString().slice(0, 10);
+    const todayKey = nowIstDt.toISOString().slice(0, 10);
+    const hhmm = istDt.toISOString().slice(11, 16);
+    if (dateKey === todayKey) return `${hhmm} IST`;
+    const day = istDt.getUTCDate();
+    const mon = IST_MONTHS[istDt.getUTCMonth()] || "";
+    return `${day} ${mon} ${hhmm} IST`;
+  }
+
+  function formatTelegramStatusView(statusData, nowMs) {
+    if (!statusData || typeof statusData !== "object") {
+      return {
+        available: false,
+        unavailableText: "Status unavailable",
+        publicConfigured: false,
+        privateConfigured: false,
+        lastSendText: null,
+        lastSendTone: "neutral",
+        countsText: null,
+        isStale: false,
+        staleText: "",
+      };
+    }
+    const refNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const publicConfigured = Boolean(statusData.public_channel_configured);
+    const privateConfigured = Boolean(statusData.private_chat_configured);
+
+    let lastSendText = "No sends recorded";
+    let lastSendTone = "neutral";
+    if (statusData.last_send_at) {
+      const kind = String(statusData.last_send_kind || "unknown");
+      const when = formatIstStatusTime(statusData.last_send_at, refNow);
+      if (statusData.last_send_ok === true) {
+        lastSendText = `OK \u00b7 ${kind} \u00b7 ${when}`;
+        lastSendTone = "ok";
+      } else {
+        const code = statusData.last_error_code != null && statusData.last_error_code !== ""
+          ? String(statusData.last_error_code)
+          : "error";
+        lastSendText = `Failed \u00b7 code ${code} \u00b7 ${when}`;
+        lastSendTone = "fail";
+      }
+    }
+
+    const sentToday = Number.isFinite(Number(statusData.sent_today)) ? Number(statusData.sent_today) : 0;
+    const failedToday = Number.isFinite(Number(statusData.failed_today)) ? Number(statusData.failed_today) : 0;
+    const countsText = `Sent today ${sentToday} \u00b7 Failed today ${failedToday}`;
+
+    let isStale = false;
+    let staleText = "";
+    const genMs = Date.parse(String(statusData.generated_at || ""));
+    if (Number.isFinite(genMs) && (refNow - genMs) > 24 * 60 * 60 * 1000) {
+      isStale = true;
+      staleText = "Status is stale (last updated over 24 hours ago).";
+    }
+
+    return {
+      available: true,
+      unavailableText: "",
+      publicConfigured,
+      privateConfigured,
+      lastSendText,
+      lastSendTone,
+      countsText,
+      isStale,
+      staleText,
+    };
+  }
+
+  function renderTelegramBotStatus(statusData) {
+    const chipsEl = document.getElementById("tgBotStatusChips");
+    const staleEl = document.getElementById("tgBotStaleNote");
+    if (!chipsEl) return;
+    const view = formatTelegramStatusView(statusData, Date.now());
+    if (!view.available) {
+      chipsEl.innerHTML = `<span class="tg-st-chip tg-st-neutral">${esc(view.unavailableText)}</span>`;
+      if (staleEl) {
+        staleEl.textContent = "";
+        staleEl.classList.add("hidden");
+      }
+      return;
+    }
+    const pubCls = view.publicConfigured ? "tg-st-ok" : "tg-st-neutral";
+    const pubTxt = view.publicConfigured ? "Configured" : "Not configured";
+    const privCls = view.privateConfigured ? "tg-st-ok" : "tg-st-neutral";
+    const privTxt = view.privateConfigured ? "Configured" : "Not configured";
+    const lastCls = view.lastSendTone === "ok" ? "tg-st-ok" : (view.lastSendTone === "fail" ? "tg-st-fail" : "tg-st-neutral");
+
+    chipsEl.innerHTML = `
+      <span class="tg-st-chip ${pubCls}"><span class="tg-st-label">Public channel:</span> ${esc(pubTxt)}</span>
+      <span class="tg-st-chip ${privCls}"><span class="tg-st-label">Private chat:</span> ${esc(privTxt)}</span>
+      <span class="tg-st-chip ${lastCls}"><span class="tg-st-label">Last send:</span> ${esc(view.lastSendText)}</span>
+      <span class="tg-st-chip tg-st-neutral">${esc(view.countsText)}</span>
+    `;
+    if (staleEl) {
+      if (view.isStale) {
+        staleEl.textContent = view.staleText;
+        staleEl.classList.remove("hidden");
+      } else {
+        staleEl.textContent = "";
+        staleEl.classList.add("hidden");
+      }
+    }
+  }
+
+  async function loadTelegramStatus() {
+    const chipsEl = document.getElementById("tgBotStatusChips");
+    if (chipsEl) chipsEl.innerHTML = `<span class="tg-st-chip tg-st-neutral">Refreshing status…</span>`;
+    try {
+      const resp = await fetch(`data/telegram_status.json?_=${Date.now()}`, { cache: "no-store" });
+      if (!resp.ok) {
+        renderTelegramBotStatus(null);
+        return;
+      }
+      const data = await resp.json();
+      renderTelegramBotStatus(data);
+    } catch (err) {
+      renderTelegramBotStatus(null);
+    }
+  }
+
+  let tgTestCooldownTimer = null;
+
+  function startTgTestCooldown(btn, seconds) {
+    if (!btn) return;
+    if (tgTestCooldownTimer) {
+      clearInterval(tgTestCooldownTimer);
+      tgTestCooldownTimer = null;
+    }
+    let remaining = seconds;
+    btn.disabled = true;
+    btn.textContent = `Send test message (${remaining}s)`;
+    tgTestCooldownTimer = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearInterval(tgTestCooldownTimer);
+        tgTestCooldownTimer = null;
+        btn.disabled = false;
+        btn.textContent = "Send test message";
+      } else {
+        btn.textContent = `Send test message (${remaining}s)`;
+      }
+    }, 1000);
+  }
+
+  async function sendTelegramTestMessage() {
+    const btn = document.getElementById("tgSendTestBtn");
+    const msgEl = document.getElementById("tgBotActionMsg");
+    if (!state.ghToken) {
+      if (msgEl) msgEl.textContent = "Sign in with a GitHub token to dispatch a private test message.";
+      return;
+    }
+    const repo = state.ghRepo || "sanjay-mech/Tight-coil";
+    if (btn) btn.disabled = true;
+    if (msgEl) msgEl.textContent = "Dispatching private test workflow…";
+    try {
+      const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/update-site.yml/dispatches`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${state.ghToken}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ref: "main",
+          inputs: { telegram_test: true },
+        }),
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.message || `HTTP ${resp.status}`);
+      }
+      if (msgEl) msgEl.textContent = "Test requested, refresh in about a minute";
+      startTgTestCooldown(btn, 60);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = `Test request failed: ${err.message}`;
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function wire() {
     const savedTheme = (() => {
       try { return localStorage.getItem(THEME_KEY) || "dark"; } catch (e) { return "dark"; }
@@ -563,6 +753,8 @@
     applyTheme(savedTheme);
 
     document.getElementById("refreshRealtimeBtn")?.addEventListener("click", refreshAdminRealtime);
+    document.getElementById("tgStatusRefreshBtn")?.addEventListener("click", loadTelegramStatus);
+    document.getElementById("tgSendTestBtn")?.addEventListener("click", sendTelegramTestMessage);
     document.getElementById("adminThemeToggle")?.addEventListener("click", () => {
       const cur = document.documentElement.getAttribute("data-theme") || "dark";
       applyTheme(cur === "dark" ? "light" : "dark");
@@ -697,5 +889,10 @@
     });
   }
 
-  wire();
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    wire();
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { formatTelegramStatusView };
+  }
 })();

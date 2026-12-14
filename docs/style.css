@@ -2812,6 +2812,158 @@ th.sortable:hover {
   color: var(--ink-2);
 }
 
+.tg-bot-status-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tg-bot-eyebrow {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.tg-bot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tg-st-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 2px solid var(--edge);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+  background: var(--card);
+}
+
+.tg-st-label {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.tg-st-ok {
+  background: var(--lime);
+  color: #15130F;
+}
+
+.tg-st-ok .tg-st-label {
+  color: #15130F;
+}
+
+.tg-st-neutral {
+  background: var(--neutral-tag, #E4DECC);
+  color: var(--ink);
+}
+
+.tg-st-fail {
+  background: #FDE2DF;
+  color: #8B1D13;
+  border-color: #C0392B;
+}
+
+.tg-st-fail .tg-st-label {
+  color: #8B1D13;
+}
+
+[data-theme="dark"] .tg-st-neutral {
+  background: #2C2923;
+  color: var(--ink);
+}
+
+[data-theme="dark"] .tg-st-fail {
+  background: #471D1A;
+  color: #FFD2CD;
+  border-color: #E06C60;
+}
+
+[data-theme="dark"] .tg-st-fail .tg-st-label {
+  color: #FFD2CD;
+}
+
+.tg-bot-stale {
+  margin: 10px 0 0;
+  display: inline-block;
+  padding: 4px 10px;
+  border: 2px solid var(--edge);
+  border-radius: 8px;
+  background: var(--promo-tint, #FFF1B8);
+  color: #15130F;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .tg-bot-stale {
+  background: #3B3219;
+  color: #FFE98A;
+}
+
+.tg-bot-action-msg {
+  margin: 10px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  min-height: 18px;
+}
+
+.tg-bot-help {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.tg-bot-setup {
+  margin-top: 10px;
+  border-top: 1.5px dashed var(--divider);
+  padding-top: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.tg-bot-setup summary {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  user-select: none;
+}
+
+.tg-bot-setup summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.tg-bot-setup ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  line-height: 1.55;
+}
+
+.tg-bot-setup code {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--divider);
+}
+
 .sponsors-editor-list {
   display: flex;
   flex-direction: column;

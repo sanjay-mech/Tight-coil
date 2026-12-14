@@ -191,6 +191,40 @@
           <div class="admin-preview-label">Live Banner Preview</div>
           <div id="tgLivePreview"></div>
         </div>
+
+        <div class="card-frame admin-subcard tg-bot-status-card" id="tgBotStatusCard" style="margin-top: 14px;">
+          <div class="admin-subcard-head tg-bot-status-head">
+            <div>
+              <p class="tg-bot-eyebrow">BOT STATUS</p>
+              <h3>Telegram bot status</h3>
+            </div>
+            <div class="card-actions">
+              <button type="button" class="press btn-sm" id="tgStatusRefreshBtn">Refresh status</button>
+              <button type="button" class="press btn-sm btn-primary-cta" id="tgSendTestBtn">Send test message</button>
+            </div>
+          </div>
+
+          <div id="tgBotStatusChips" class="tg-bot-chips" aria-live="polite">
+            <span class="tg-st-chip tg-st-neutral">Loading status…</span>
+          </div>
+
+          <p id="tgBotStaleNote" class="tg-bot-stale hidden" aria-live="polite"></p>
+          <p id="tgBotActionMsg" class="tg-bot-action-msg" aria-live="polite"></p>
+
+          <p class="tg-bot-help">
+            Credentials are stored as GitHub Actions secrets and are never shown here.
+          </p>
+
+          <details class="tg-bot-setup">
+            <summary>How to set up</summary>
+            <ol>
+              <li>Create a bot with <code>@BotFather</code> on Telegram.</li>
+              <li>Add the bot to your channel as an administrator (with permission to post messages).</li>
+              <li>In your GitHub repository, open <strong>Settings &gt; Secrets and variables &gt; Actions</strong> and add <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code> (plus <code>TELEGRAM_ADMIN_CHAT_ID</code> for private alerts).</li>
+              <li>Run the <strong>Update Tight-Coil Screener Site</strong> workflow (or click <strong>Send test message</strong> once signed in with GitHub).</li>
+            </ol>
+          </details>
+        </div>
       </section>
 
       <!-- 03 Sponsors Manager -->
