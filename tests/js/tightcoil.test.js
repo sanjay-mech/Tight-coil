@@ -370,3 +370,49 @@ test("Public pages and data labels never contain LIVE or pill-live or live-chip"
     assert.equal(content.includes("pill-live"), false, `Found .pill-live in ${path.basename(fp)}`);
   }
 });
+
+test("Slow scan shows muted SLOW SCAN pill while stale uses IST (never raw ISO/UTC)", () => {
+  const nowMs = Date.parse("2026-12-14T09:30:00Z"); // 15:00 IST
+  const slowSummary = {
+    scan_status: "slow",
+    generated_at_ist: "2026-12-14 14:50 IST",
+    generated_at_utc: "2026-12-14T09:20:00Z", // 10m ago (fresh)
+    stage_timings: { total_s: 840 }, // 14m
+  };
+  const slowStamps = alerts.getFreshnessStamps(slowSummary, null, { marketOpen: true }, nowMs);
+  assert.equal(slowStamps.scanStale, false);
+  assert.equal(slowStamps.isSlow, true);
+  assert.equal(slowStamps.scanCls, "pill-muted");
+  assert.equal(slowStamps.scanText, "SLOW SCAN");
+  assert.equal(slowStamps.scanTip, "Last scan took 14m. Data is current as of 14:50 IST.");
+
+  // Stale during NSE hours formats in IST (e.g., 08:35 UTC -> 14:05 IST), never raw UTC/ISO
+  const staleSummary = {
+    scan_status: "ok",
+    generated_at_ist: "2026-12-14 14:05 IST",
+    generated_at_utc: "2026-12-14T08:35:00Z",
+    last_ok: "2026-12-14T08:35:00Z",
+  };
+  const staleStamps = alerts.getFreshnessStamps(staleSummary, null, { marketOpen: true }, nowMs);
+  assert.equal(staleStamps.scanStale, true);
+  assert.equal(staleStamps.scanText, "STALE since 14:05 IST");
+  assert.equal(staleStamps.scanText.includes("T08:35"), false);
+  assert.equal(staleStamps.scanText.includes("Z"), false);
+});
+
+test("Telegram Last alert label includes day for earlier alerts and hides when empty", () => {
+  const nowMonMs = Date.parse("2026-12-14T10:00:00Z"); // 2026-12-14 15:30 IST (Mon)
+  assert.equal(alerts.formatLastAlertLabel(null, nowMonMs), "");
+  assert.equal(
+    alerts.formatLastAlertLabel({ timestamp: "2026-12-14 15:15:00+0530" }, nowMonMs),
+    "Last alert 15:15 IST"
+  );
+  assert.equal(
+    alerts.formatLastAlertLabel({ timestamp: "2026-12-11 15:15:00+0530" }, nowMonMs),
+    "Last alert Fri 15:15 IST"
+  );
+  assert.equal(
+    alerts.formatLastAlertLabel({ timestamp: "2026-12-11 00:00:00+0530" }, nowMonMs),
+    "Last alert Fri 15:30 IST"
+  );
+});

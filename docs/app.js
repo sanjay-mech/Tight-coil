@@ -923,30 +923,35 @@
 
     const clk = getIstClock();
     const fresh = getFreshnessInfo();
+    const stamps = fresh.stamps || {};
     const marketText = clk.isHoliday ? "NSE Market: Holiday" : clk.marketOpen ? "NSE Market: Open" : "NSE Market: Closed";
     const marketTip = "NSE trading hours 09:15–15:30 IST (market status only, not data freshness)";
     const marketCls = clk.isHoliday ? "pill-closed" : clk.marketOpen ? "pill-market-open" : "pill-closed";
     const counts = s.universe_counts || {};
 
+    const isStale = Boolean(stamps.scanStale || s.status === "STALE" || s.scan_status === "failed");
+    const isSlow = Boolean(stamps.isSlow && !isStale);
+    const dataState = isStale ? "STALE" : (s.status === "DELAYED" ? "DELAYED" : "STATIC");
+    const badgeAsOf = isStale
+      ? (stamps.staleSinceTime || s.data_as_of_ist || s.generated_at_ist || "")
+      : (s.data_as_of_ist || s.generated_at_ist || "");
+
     const setupBadge = document.getElementById("setupStatusBadge");
     if (setupBadge && window.TightCoilStatusBadge) {
-      const dataState = s.status === "STALE" || s.scan_status === "failed"
-        ? "STALE"
-        : (s.status === "DELAYED" ? "DELAYED" : "STATIC");
       window.TightCoilStatusBadge.renderStatusElement(setupBadge, {
         state: dataState,
         provider: "Yahoo Finance",
-        asOf: s.data_as_of_ist || s.generated_at_ist || "",
+        asOf: badgeAsOf,
         delayMinutes: s.delay_seconds ? Math.round(Number(s.delay_seconds) / 60) : 6,
+        title: stamps.scanTip || fresh.tip || "",
       });
     }
 
     if (pillsEl) {
-      const st = fresh.stamps || {};
-      const scanTip = st.scanTip || fresh.tip || "";
-      const secText = st.sectorsText || "";
-      const secCls = st.sectorsCls || "pill-muted";
-      const secTip = st.sectorsTip || "";
+      const scanTip = stamps.scanTip || fresh.tip || "";
+      const secText = stamps.sectorsText || "";
+      const secCls = stamps.sectorsCls || "pill-muted";
+      const secTip = stamps.sectorsTip || "";
       pillsEl.innerHTML = [
         `<span class="pill ${marketCls}" title="${esc(marketTip)}"><span class="status-dot" aria-hidden="true"></span>${esc(marketText)}</span>`,
         `<span class="pill ${fresh.cls}"${scanTip ? ` title="${esc(scanTip)}"` : ""}>${esc(fresh.text)}</span>`,
@@ -958,15 +963,19 @@
     if (heroChipsEl) {
       const scanStamp = window.TightCoilStatusBadge
         ? window.TightCoilStatusBadge.buildStatusText({
-            state: s.status === "STALE" || s.scan_status === "failed" ? "STALE" : (s.status === "DELAYED" ? "DELAYED" : "STATIC"),
+            state: dataState,
             provider: "Yahoo Finance",
-            asOf: s.data_as_of_ist || s.generated_at_ist || "",
+            asOf: badgeAsOf,
             delayMinutes: s.delay_seconds ? Math.round(Number(s.delay_seconds) / 60) : 6,
           })
-        : (s.generated_at_ist ? `STATIC as of ${s.generated_at_ist}` : fresh.text);
+        : fresh.text;
+      const slowPill = isSlow
+        ? `<span class="pill pill-muted" title="${esc(stamps.scanTip || fresh.tip || "")}">SLOW SCAN</span>`
+        : "";
       heroChipsEl.innerHTML = `
         <span class="pill pill-hero-market ${marketCls}" title="${esc(marketTip)}"><span class="ring-dot" aria-hidden="true"></span>${esc(marketText)}</span>
-        <span class="pill pill-hero-scan">${esc(scanStamp)}</span>
+        <span class="pill pill-hero-scan"${(stamps.scanTip || fresh.tip) ? ` title="${esc(stamps.scanTip || fresh.tip)}"` : ""}>${esc(scanStamp)}</span>
+        ${slowPill}
         <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="pill pill-hero-tg">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
           <span>@tradematricx</span>
@@ -3903,8 +3912,9 @@
         const subTxt = tg.subtitle || "Breakouts on 1W, 1D, 1H and 15M, plus a daily close wrap. Free on Telegram.";
         const sigs = (state.summary && Array.isArray(state.summary.recent_signals) && state.summary.recent_signals) || [];
         const newest = sigs[0];
-        const mTime = newest && String(newest.timestamp || "").match(/\b(\d{2}:\d{2})/);
-        const lastAlertTime = mTime ? (mTime[1] === "00:00" ? "15:30" : mTime[1]) : "";
+        const lastAlertLabel = window.TightCoilAlerts && typeof window.TightCoilAlerts.formatLastAlertLabel === "function"
+          ? window.TightCoilAlerts.formatLastAlertLabel(newest)
+          : "";
 
         tgSlot.className = "promo-banner-slot";
         tgSlot.innerHTML = `
@@ -3928,7 +3938,7 @@
                   <div class="tg-strip-title-row">
                     <strong class="tg-strip-title">${esc(titleTxt)}</strong>
                     <strong class="tg-mob-title">Free alerts on Telegram</strong>
-                    ${lastAlertTime ? `<span class="tg-last-pill"><span class="tg-last-dot" aria-hidden="true"></span>Last alert ${esc(lastAlertTime)} IST</span>` : ""}
+                    ${lastAlertLabel ? `<span class="tg-last-pill"><span class="tg-last-dot" aria-hidden="true"></span>${esc(lastAlertLabel)}</span>` : ""}
                   </div>
                   <p class="tg-strip-sub">${esc(subTxt)}</p>
                 </div>

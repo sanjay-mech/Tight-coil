@@ -2489,7 +2489,7 @@ def test_reliability_deep_links_migration_stamps_and_workflows():
       {{ marketOpen: true }},
       Date.parse('2026-12-10T05:10:00Z') // 40m old scan (>20m cycle) + >3 trading days old sectors
     );
-    if (!stamps.scanStale || !stamps.sectorsStale || !stamps.scanText.startsWith('STATIC as of') || !stamps.sectorsText.startsWith('Sectors:')) {{
+    if (!stamps.scanStale || !stamps.sectorsStale || !stamps.scanText.startsWith('STALE since 10:00 IST') || !stamps.sectorsText.startsWith('Sectors:')) {{
       throw new Error('Bad freshness stamps: ' + JSON.stringify(stamps));
     }}
 

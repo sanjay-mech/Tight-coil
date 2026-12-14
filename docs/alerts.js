@@ -66,6 +66,45 @@
     return count;
   }
 
+  function formatIstHhmm(rawVal) {
+    const str = String(rawVal || "").trim();
+    if (!str) return "";
+    // Already formatted IST string like "2026-12-11 19:56 IST" or "14:05 IST"
+    const istMatch = str.match(/\b(\d{2}:\d{2})\s*IST\b/i);
+    if (istMatch) return `${istMatch[1]} IST`;
+    // ISO / UTC timestamp -> convert to IST HH:MM
+    const ms = Date.parse(str);
+    if (Number.isFinite(ms)) {
+      const ist = new Date(ms + 330 * 60000);
+      const hh = String(ist.getUTCHours()).padStart(2, "0");
+      const mm = String(ist.getUTCMinutes()).padStart(2, "0");
+      return `${hh}:${mm} IST`;
+    }
+    const hm = str.match(/\b(\d{2}:\d{2})\b/);
+    return hm ? `${hm[1]} IST` : "";
+  }
+
+  function formatLastAlertLabel(newestSignal, nowMsOpt) {
+    if (!newestSignal || !newestSignal.timestamp) return "";
+    const raw = String(newestSignal.timestamp).trim();
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/);
+    if (!m) return "";
+    const sigYmd = `${m[1]}-${m[2]}-${m[3]}`;
+    const rawHm = m[4] || "00:00";
+    const hhmm = rawHm === "00:00" ? "15:30" : rawHm;
+
+    const nowMs = nowMsOpt != null ? nowMsOpt : Date.now();
+    const istNow = new Date(nowMs + 330 * 60000);
+    const todayYmd = istNow.toISOString().slice(0, 10);
+    if (sigYmd === todayYmd) {
+      return `Last alert ${hhmm} IST`;
+    }
+    const [y, mo, d] = sigYmd.split("-").map(Number);
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dow = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+    return `Last alert ${dayNames[dow]} ${hhmm} IST`;
+  }
+
   function getFreshnessStamps(summary, sectorMeta, clk, nowMsOpt) {
     const nowMs = nowMsOpt != null ? nowMsOpt : Date.now();
     const s = summary || null;
@@ -78,34 +117,43 @@
       }
     }
     const marketOpen = Boolean(clk && clk.marketOpen);
+    const asOfIstTime = formatIstHhmm((s && (s.data_as_of_ist || s.generated_at_ist || s.last_ok || s.generated_at_utc)) || "");
+    const staleSinceTime = formatIstHhmm((s && (s.last_ok || s.data_as_of_ist || s.generated_at_ist || s.generated_at_utc)) || "");
+
     let scanCls = "pill-muted";
+    let scanStale = false;
+    let isSlow = false;
+    let scanText = s && s.generated_at_ist ? `STATIC as of ${s.generated_at_ist}` : "STATIC";
     let scanTip = s && s.generated_at_ist
       ? `Intraday scanner updated at ${s.generated_at_ist}`
       : "Intraday scanner timestamp";
+
     if (!s) {
       scanTip = "Waiting for summary.json scan data";
+    } else if (s.scan_status === "failed") {
+      scanCls = "pill-stale-danger";
+      scanStale = true;
+      scanText = staleSinceTime ? `STALE since ${staleSinceTime}` : "STALE";
+      scanTip = `Warning: Last scheduled scan failed — serving last good data${staleSinceTime ? ` (${staleSinceTime})` : ""}.`;
+    } else if (ageMin != null && marketOpen && ageMin > EXPECTED_SCAN_CYCLE_MIN) {
+      scanCls = ageMin > 120 ? "pill-stale-danger" : "pill-stale-warn";
+      scanStale = true;
+      scanText = staleSinceTime ? `STALE since ${staleSinceTime}` : "STALE";
+      scanTip = ageMin > 120
+        ? `Warning: Scan is ${Math.floor(ageMin / 60)}h ${ageMin % 60}m old during NSE market hours (expected every 30 min).`
+        : `Warning: Scan is ${ageMin}m old during NSE market hours — older than the expected 30-min update cycle.`;
+    } else if (s.scan_status === "slow") {
+      scanCls = "pill-muted";
+      scanStale = false;
+      isSlow = true;
+      scanText = "SLOW SCAN";
+      const totalSec = s.stage_timings && Number(s.stage_timings.total_s);
+      const mins = Number.isFinite(totalSec) && totalSec > 0 ? Math.max(1, Math.round(totalSec / 60)) : 12;
+      scanTip = `Last scan took ${mins}m. Data is current as of ${asOfIstTime || "-"}.`;
     } else if (ageMin != null && marketOpen) {
-      if (ageMin > 120) {
-        scanCls = "pill-stale-danger";
-        scanTip = `Warning: Scan is ${Math.floor(ageMin / 60)}h ${ageMin % 60}m old during NSE market hours (expected every 30 min).`;
-      } else if (ageMin > EXPECTED_SCAN_CYCLE_MIN) {
-        scanCls = "pill-stale-warn";
-        scanTip = `Warning: Scan is ${ageMin}m old during NSE market hours — older than the expected 30-min update cycle.`;
-      } else {
-        scanTip = `Up to date (${ageMin}m ago during NSE market hours).`;
-      }
+      scanTip = `Up to date (${ageMin}m ago during NSE market hours).`;
     } else if (ageMin != null && !marketOpen) {
       scanTip = `Market closed (${s.is_holiday ? "NSE Holiday" : "outside 09:15–15:30 IST"}). Showing latest scan: ${s.generated_at_ist || "-"}.`;
-    }
-    let scanText = s && s.generated_at_ist ? `STATIC as of ${s.generated_at_ist}` : "STATIC";
-    if (s && s.scan_status === "failed") {
-      scanCls = "pill-stale-danger";
-      scanText = `STALE since ${(s.last_ok || s.generated_at_ist || "-")}`;
-      scanTip = `Warning: Last scheduled scan failed — serving last good data (${s.last_ok || s.generated_at_ist || "-"}).`;
-    } else if (s && s.scan_status === "slow") {
-      scanCls = "pill-stale-warn";
-      scanText = `STALE since ${(s.last_ok || s.generated_at_ist || "-")}`;
-      scanTip = `Warning: Last scan took >12m (slow). Last OK: ${s.last_ok || s.generated_at_ist || "-"}.`;
     }
 
     const secAsof = (sectorMeta && sectorMeta.sectors && sectorMeta.sectors.asof)
@@ -125,7 +173,10 @@
       scanText,
       scanCls,
       scanTip,
-      scanStale: scanCls !== "pill-muted",
+      scanStale,
+      isSlow,
+      staleSinceTime,
+      asOfIstTime,
       sectorsText,
       sectorsCls,
       sectorsTip,
@@ -508,6 +559,8 @@
     formatIstYmd,
     isNseHolidayYmd,
     countTradingDaysSince,
+    formatIstHhmm,
+    formatLastAlertLabel,
     getFreshnessStamps,
     parseDeepLinkParams,
     buildDeepLinkSearch,
