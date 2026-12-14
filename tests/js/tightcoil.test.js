@@ -416,3 +416,19 @@ test("Telegram Last alert label includes day for earlier alerts and hides when e
     "Last alert Fri 15:30 IST"
   );
 });
+
+test("Universe-aware counts line shows full scanned/skipped for All and universe count for F&O / YoungIPO", () => {
+  const sum = {
+    universe_counts: { "F&O": 218, YoungIPO: 395, TotalUnique: 2615 },
+    evaluated_count: 2593,
+    skipped_count: 22,
+  };
+  assert.equal(
+    alerts.formatUniverseCountsLine(sum, "ALL"),
+    "Liquid >300Cr: 2,615 stocks \u00b7 2,593 scanned \u00b7 22 skipped"
+  );
+  assert.equal(alerts.formatUniverseCountsLine(sum, "F&O"), "NSE F&O: 218 stocks");
+  assert.equal(alerts.formatUniverseCountsLine(sum, "YoungIPO"), "Young IPOs: 395 stocks");
+  assert.equal(alerts.universeDisplayName("F&O"), "NSE F&O");
+  assert.equal(alerts.universeDisplayName("YoungIPO"), "Young IPOs");
+});

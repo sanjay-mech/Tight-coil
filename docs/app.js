@@ -20,7 +20,7 @@
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
   const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "rotation", "journal", "tools", "faq"]);
 
-  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
+  const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
     const slots = [];
     for (let t = 9 * 60 + 15; t <= 16 * 60; t += 15) {
@@ -990,7 +990,9 @@
     const skipN = Number(s.skipped_count ?? 0);
 
     const countsLineEl = document.getElementById("heroCountsLine");
-    const countsText = `${totalN.toLocaleString("en-IN")} stocks \u00b7 ${evalN.toLocaleString("en-IN")} scanned \u00b7 ${skipN.toLocaleString("en-IN")} skipped`;
+    const countsText = (window.TightCoilAlerts && typeof window.TightCoilAlerts.formatUniverseCountsLine === "function")
+      ? window.TightCoilAlerts.formatUniverseCountsLine(s, state.univ)
+      : `${totalN.toLocaleString("en-IN")} stocks \u00b7 ${evalN.toLocaleString("en-IN")} scanned \u00b7 ${skipN.toLocaleString("en-IN")} skipped`;
     if (countsLineEl) countsLineEl.textContent = countsText;
     const mobCountsEl = document.getElementById("heroMobCountsLine");
     if (mobCountsEl) mobCountsEl.textContent = countsText;
@@ -1038,11 +1040,14 @@
     const crumbTf = document.getElementById("breadcrumbTf");
     if (crumbTf) crumbTf.textContent = state.tf.toUpperCase();
 
+    const univSuffix = (state.univ && state.univ !== "ALL" && state.univ !== "NSE" && window.TightCoilAlerts && typeof window.TightCoilAlerts.universeDisplayName === "function")
+      ? ` \u00b7 ${window.TightCoilAlerts.universeDisplayName(state.univ)}`
+      : "";
     const cards = [
-      { label: `Breakouts (${state.tf.toUpperCase()})`, val: breakouts.length, cls: breakouts.length > 0 ? "pos" : "", badge: "TRIGGER", bg: breakouts.length > 0 ? "bg-mint" : "bg-neutral", sub: "Open table", target: "breakoutCard" },
-      { label: "Coiling watchlist", val: watchlist.length, cls: "", badge: "COIL", bg: "bg-yellow", sub: "Pre-breakout setups", target: "watchlistCard" },
-      { label: "Tight coils", val: tightWatch, cls: "", badge: "TIGHT", bg: "bg-cyan", sub: "Strict narrow box", target: "watchlistCard" },
-      { label: "Ready 4 of 4", val: ready4, cls: "", badge: ready4 > 0 ? "READY" : "NONE TODAY", bg: ready4 > 0 ? "bg-mint" : "bg-neutral", sub: "All 4 checks pass", target: "watchlistCard" },
+      { label: `Breakouts (${state.tf.toUpperCase()})`, val: breakouts.length, cls: breakouts.length > 0 ? "pos" : "", badge: "TRIGGER", bg: breakouts.length > 0 ? "bg-mint" : "bg-neutral", sub: `Open table${univSuffix}`, target: "breakoutCard" },
+      { label: "Coiling watchlist", val: watchlist.length, cls: "", badge: "COIL", bg: "bg-yellow", sub: `Pre-breakout setups${univSuffix}`, target: "watchlistCard" },
+      { label: "Tight coils", val: tightWatch, cls: "", badge: "TIGHT", bg: "bg-cyan", sub: `Strict narrow box${univSuffix}`, target: "watchlistCard" },
+      { label: "Ready 4 of 4", val: ready4, cls: "", badge: ready4 > 0 ? "READY" : "NONE TODAY", bg: ready4 > 0 ? "bg-mint" : "bg-neutral", sub: `All 4 checks pass${univSuffix}`, target: "watchlistCard" },
     ];
     const grid = document.getElementById("kpiGrid");
     if (!grid) return;
@@ -1084,7 +1089,8 @@
       "Risk%": "Stop distance from entry/trigger to coil low.",
       "RSI(14)": "14-period Wilder RSI measuring momentum strength.",
       "RS Nifty": "20-bar percentage outperformance of the stock relative to Nifty 50 (^NSEI).",
-      "2R Target": "Projected 2:1 Reward:Risk price target = Entry + 2 * (Entry - Stop).",
+      Target: "Target is set at twice the risk, measured from the close (close + 2 x (close - stop)).",
+      "2R Target": "Projected 2:1 Reward:Risk price target = Entry + 2 x (Entry - Stop) for coiling setups, or Close + 2 x (Close - Stop) for breakouts.",
       Sector: "Broad NSE equity sector classification.",
       Industry: "Granular Sectors industry group and current relative strength rank (#1-#36). Click badge to open Sectors view.",
       "Industry rank at signal": "Sectors industry rank on the signal's date. Shows — for historical signals logged before Sectors snapshots began.",
@@ -1234,12 +1240,13 @@
     const helpBtn = HEADER_TERMS.has(c.label)
       ? `<button type="button" class="th-help" data-term="${esc(c.label)}" aria-label="Explain ${esc(c.label)}">?</button>`
       : "";
-    if (!c.sort) return `<th${clsAttr}><span class="th-inner">${esc(c.label)}${helpBtn}</span></th>`;
+    if (!c.sort) return `<th${clsAttr}${c.title ? ` title="${esc(c.title)}"` : ""}><span class="th-inner">${esc(c.label)}${helpBtn}</span></th>`;
     const active = sortState && sortState.idx === i;
     const aria = active ? (sortState.dir === "desc" ? "descending" : "ascending") : "none";
     const arrow = active ? (sortState.dir === "desc" ? "&#9660;" : "&#9650;") : "";
     const thCls = ["sortable", c.cls || ""].filter(Boolean).join(" ");
-    return `<th class="${esc(thCls)}" data-idx="${i}" tabindex="0" aria-sort="${aria}" title="Sort by ${esc(c.label)}"><span class="th-inner">${esc(c.label)}${helpBtn}<span class="sort-ind" aria-hidden="true">${arrow}</span></span></th>`;
+    const thTitle = c.title || `Sort by ${c.label}`;
+    return `<th class="${esc(thCls)}" data-idx="${i}" tabindex="0" aria-sort="${aria}" title="${esc(thTitle)}"><span class="th-inner">${esc(c.label)}${helpBtn}<span class="sort-ind" aria-hidden="true">${arrow}</span></span></th>`;
   }
 
   function renderTable(tableId, storeKey, rows, cols, emptyTitle, emptyHint) {
@@ -1577,7 +1584,7 @@
         chgCol,
         { label: "Entry", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
         stopCol,
-        { label: "Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") },
+        { label: "Target", title: "Target is set at twice the risk, measured from the close (close + 2 x (close - stop)).", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") },
         { label: "RS", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "\u2014"), sort: n("rs_nifty_pct") },
         statusCol,
       ],
@@ -2943,6 +2950,7 @@
     });
     const sel = document.getElementById("toolbarUnivSelect");
     if (sel && sel.value !== univVal) sel.value = univVal;
+    renderTopAndHero();
     renderTables();
   }
 

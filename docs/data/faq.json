@@ -29,7 +29,7 @@
       "id": "entry-stop-target-rs",
       "category": "Setups",
       "question": "What are Entry, Stop, Target and RS?",
-      "answer": "Entry is the rule-based breakout trigger level, Stop is the consolidation coil low, and Target is the projected 2R level (Entry + 2 x (Entry - Stop)). RS (RS Nifty) measures the stock's 20-bar percentage outperformance relative to Nifty 50 (^NSEI). These are rule-based reference levels, not recommendations—you decide whether to act and how much to risk."
+      "answer": "Entry is the rule-based breakout trigger level, Stop is the consolidation coil low, and Target is set at twice the risk, measured from the close (close + 2 x (close - stop)) for triggered breakouts, or from the trigger level (Entry + 2 x (Entry - Stop)) for coiling setups. RS (RS Nifty) measures the stock's 20-bar percentage outperformance relative to Nifty 50 (^NSEI). These are rule-based reference levels, not recommendations—you decide whether to act and how much to risk."
     },
     {
       "id": "leading-industries",

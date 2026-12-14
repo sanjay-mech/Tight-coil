@@ -553,6 +553,33 @@
     });
   }
 
+  function universeDisplayName(univ) {
+    const u = String(univ || "ALL").trim();
+    if (u === "F&O") return "NSE F&O";
+    if (u === "YoungIPO") return "Young IPOs";
+    return "Liquid >300Cr";
+  }
+
+  function formatUniverseCountsLine(summary, univ) {
+    const s = summary || {};
+    const counts = s.universe_counts || {};
+    const fnoN = Number(counts["F&O"] ?? 0);
+    const ipoN = Number(counts.YoungIPO ?? 0);
+    const totalN = Number(counts.TotalUnique ?? counts.ALL ?? counts.AllNSE ?? (fnoN + ipoN));
+    const u = String(univ || "ALL").trim();
+    const label = universeDisplayName(u);
+
+    if (u === "F&O") {
+      return `${label}: ${fnoN.toLocaleString("en-IN")} stocks`;
+    }
+    if (u === "YoungIPO") {
+      return `${label}: ${ipoN.toLocaleString("en-IN")} stocks`;
+    }
+    const evalN = Number(s.evaluated_count ?? 0);
+    const skipN = Number(s.skipped_count ?? 0);
+    return `${label}: ${totalN.toLocaleString("en-IN")} stocks \u00b7 ${evalN.toLocaleString("en-IN")} scanned \u00b7 ${skipN.toLocaleString("en-IN")} skipped`;
+  }
+
   root.TightCoilAlerts = {
     NSE_HOLIDAYS,
     EXPORT_DISCLAIMER,
@@ -561,6 +588,8 @@
     countTradingDaysSince,
     formatIstHhmm,
     formatLastAlertLabel,
+    universeDisplayName,
+    formatUniverseCountsLine,
     getFreshnessStamps,
     parseDeepLinkParams,
     buildDeepLinkSearch,
