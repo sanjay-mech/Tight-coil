@@ -3114,6 +3114,7 @@
     const navOpts = { pushHistory: true, ...(opts || {}) };
     if (nav === "signals") switchView("signals", "signals", navOpts);
     else if (nav === "outcomes") switchView("outcomes", null, navOpts);
+    else if (nav === "faq") switchView("faq", null, navOpts);
     else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
     else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }
