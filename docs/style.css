@@ -6125,3 +6125,28 @@ a.sd-more-item {
     background: var(--yellow);
   }
 }
+
+.chart-cmp-pill,
+.chart-chg-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1.5px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+
+.chart-chg-pill.is-pos {
+  background: var(--up-bg);
+  color: var(--up);
+}
+
+.chart-chg-pill.is-neg {
+  background: var(--down-bg);
+  color: var(--down);
+}

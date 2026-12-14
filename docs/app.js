@@ -2375,7 +2375,13 @@
 
     const pal = getChartPalette();
     const ev = tfData.eval;
-    document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())} ${univBadge(payload.universe)}`;
+    const lastC = tfData.candles[tfData.candles.length - 1];
+    const prevC = tfData.candles.length >= 2 ? tfData.candles[tfData.candles.length - 2] : null;
+    const cmpVal = ev?.close ?? lastC?.close;
+    const chgVal = ev?.pct_change ?? (lastC?.close != null && prevC?.close ? ((lastC.close - prevC.close) / prevC.close) * 100 : null);
+    const cmpChip = cmpVal != null && Number.isFinite(Number(cmpVal)) ? `<span class="chart-cmp-pill">&#8377;${fmtNum(cmpVal)}</span>` : "";
+    const chgChip = chgVal != null && Number.isFinite(Number(chgVal)) ? `<span class="chart-chg-pill ${Number(chgVal) >= 0 ? "is-pos" : "is-neg"}">${fmtPct(chgVal)}</span>` : "";
+    document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())} ${univBadge(payload.universe)} ${cmpChip} ${chgChip}`;
     document.getElementById("chartSubtitle").textContent = ev
       ? `${ev.passed_required ? "BREAKOUT" : ev.is_coiling_watchlist ? "WATCHLIST" : "NEAR MISS"} | ${ev.status_label || ev.status} | Ready ${ev.readiness_score}/4 | Coil ${ev.coil_tag || (ev.is_tight_coil ? "TIGHT" : "WIDE")}`
       : payload.close_only
