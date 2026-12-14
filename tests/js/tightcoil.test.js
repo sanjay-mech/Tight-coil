@@ -432,3 +432,21 @@ test("Universe-aware counts line shows full scanned/skipped for All and universe
   assert.equal(alerts.universeDisplayName("F&O"), "NSE F&O");
   assert.equal(alerts.universeDisplayName("YoungIPO"), "Young IPOs");
 });
+
+test("FAQ accuracy: live universe_counts, Target formula from latest close, no public Telegram FAQ", () => {
+  const faqRaw = JSON.parse(fs.readFileSync(path.join(rootDir, "docs", "data", "faq.json"), "utf8"));
+  assert.equal(faqRaw.items.some((i) => i.id === "how-to-get-alerts"), false);
+
+  const targetItem = faqRaw.items.find((i) => i.id === "entry-stop-target-rs");
+  assert.ok(targetItem.answer.includes("close + 2 x (close - stop)"));
+  assert.ok(targetItem.answer.includes("measured from the latest close"));
+
+  const resolved = alerts.resolveFaqItems(faqRaw, {
+    universe_counts: { "F&O": 218, YoungIPO: 395, TotalUnique: 2615 },
+  });
+  const whichStocks = resolved.find((i) => i.id === "which-stocks");
+  assert.ok(whichStocks.answer.includes("2,615"));
+  assert.ok(whichStocks.answer.includes("218"));
+  assert.ok(whichStocks.answer.includes("395"));
+  assert.ok(whichStocks.answer.includes("30-day average daily turnover"));
+});

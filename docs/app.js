@@ -1089,7 +1089,7 @@
       "Risk%": "Stop distance from entry/trigger to coil low.",
       "RSI(14)": "14-period Wilder RSI measuring momentum strength.",
       "RS Nifty": "20-bar percentage outperformance of the stock relative to Nifty 50 (^NSEI).",
-      Target: "Target is set at twice the risk, measured from the close (close + 2 x (close - stop)).",
+      Target: "Target is set at twice the risk, measured from the latest close (close + 2 x (close - stop)).",
       "2R Target": "Projected 2:1 Reward:Risk price target = Entry + 2 x (Entry - Stop) for coiling setups, or Close + 2 x (Close - Stop) for breakouts.",
       Sector: "Broad NSE equity sector classification.",
       Industry: "Granular Sectors industry group and current relative strength rank (#1-#36). Click badge to open Sectors view.",
@@ -1584,7 +1584,7 @@
         chgCol,
         { label: "Entry", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
         stopCol,
-        { label: "Target", title: "Target is set at twice the risk, measured from the close (close + 2 x (close - stop)).", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") },
+        { label: "Target", title: "Target is set at twice the risk, measured from the latest close (close + 2 x (close - stop)).", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") },
         { label: "RS", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "\u2014"), sort: n("rs_nifty_pct") },
         statusCol,
       ],
@@ -3717,6 +3717,7 @@
       renderSignalsLog();
       renderOutcomesView();
       renderWatchlistAlertsSection();
+      if (faqState.loaded && faqState.data) renderFaqView();
       checkBreakoutNotifications(Boolean(isPoll));
       window.TightCoilAlerts?.evaluateAlerts?.(state.summary, {
         notifyEnabled: state.notifyEnabled,
@@ -4151,7 +4152,6 @@
       const data = await resp.json();
       faqState.data = data;
       faqState.loaded = true;
-      injectFaqJsonLd(data);
       if (!faqState.openId && window.location.hash && window.location.hash.startsWith("#faq-")) {
         faqState.openId = window.location.hash.slice(5);
       }
@@ -4172,7 +4172,10 @@
   function renderFaqView() {
     const host = document.getElementById("faqView");
     if (!host || !faqState.data) return;
-    const items = Array.isArray(faqState.data.items) ? faqState.data.items : [];
+    const items = (window.TightCoilAlerts && typeof window.TightCoilAlerts.resolveFaqItems === "function")
+      ? window.TightCoilAlerts.resolveFaqItems(faqState.data, state.summary)
+      : (Array.isArray(faqState.data.items) ? faqState.data.items : []);
+    injectFaqJsonLd({ ...faqState.data, items });
     const reviewed = faqState.data.reviewed || "";
     const categories = ["All", "Getting started", "Setups", "Data", "Alerts", "Risk"];
     const q = faqState.query.trim().toLowerCase();

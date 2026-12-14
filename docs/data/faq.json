@@ -11,7 +11,7 @@
       "id": "which-stocks",
       "category": "Getting started",
       "question": "Which stocks does it cover?",
-      "answer": "The default Liquid >300Cr universe tracks 2,615 liquid NSE equities (market cap above Rs 300 Cr and average daily turnover of at least Rs 1 Cr). You can switch the Universe filter to NSE F&O (218 stocks) or Young IPOs listed under one year (395 stocks)."
+      "answer": "The default Liquid >300Cr universe tracks liquid NSE equities (active EQ/BE stocks with market cap above Rs 300 Cr and 30-day average daily turnover of at least Rs 1 Cr). You can switch the Universe filter to NSE F&O or Young IPOs listed under one year."
     },
     {
       "id": "four-cards",
@@ -29,7 +29,7 @@
       "id": "entry-stop-target-rs",
       "category": "Setups",
       "question": "What are Entry, Stop, Target and RS?",
-      "answer": "Entry is the rule-based breakout trigger level, Stop is the consolidation coil low, and Target is set at twice the risk, measured from the close (close + 2 x (close - stop)) for triggered breakouts, or from the trigger level (Entry + 2 x (Entry - Stop)) for coiling setups. RS (RS Nifty) measures the stock's 20-bar percentage outperformance relative to Nifty 50 (^NSEI). These are rule-based reference levels, not recommendations—you decide whether to act and how much to risk."
+      "answer": "Entry is the breakout trigger level, Stop is the consolidation coil low, and Target is set at twice the risk, measured from the latest close (close + 2 x (close - stop)) for triggered breakouts (or from Entry for coiling setups). RS (RS Nifty) measures the stock's 20-bar percentage outperformance relative to Nifty 50 (^NSEI). These are rule-based reference levels, not recommendations—you decide whether to act and how much to risk."
     },
     {
       "id": "leading-industries",
@@ -56,16 +56,10 @@
       "answer": "Yes. Prices and volumes come from a third-party market data provider (Yahoo Finance) and can have gaps, delayed updates, corporate-action adjustments, or missing bars. Always verify live prices, splits, and corporate actions on your broker terminal or NSE before placing any trade."
     },
     {
-      "id": "how-to-get-alerts",
-      "category": "Alerts",
-      "question": "How do I get alerts?",
-      "answer": "Join the @tradematricx Telegram channel for breakout alerts across 1W, 1D, 1H, and 15M charts, a pre-market digest at 08:55 IST, and a daily close wrap. You can also enable browser notifications and per-stock bell alerts in the Watchlist and Chart Inspector."
-    },
-    {
       "id": "alerts-realtime",
       "category": "Alerts",
       "question": "Are alerts real-time?",
-      "answer": "No. Public Telegram alerts are sent by the same scheduled scanner using delayed Yahoo Finance data, so alerts typically arrive a few minutes to one scan cycle after the move."
+      "answer": "No. Browser notifications and per-stock bell alerts run off the same scheduled scanner using delayed Yahoo Finance data, so they update after each scan cycle."
     },
     {
       "id": "watchlist-saved",

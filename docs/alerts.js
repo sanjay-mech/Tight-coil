@@ -580,6 +580,22 @@
     return `${label}: ${totalN.toLocaleString("en-IN")} stocks \u00b7 ${evalN.toLocaleString("en-IN")} scanned \u00b7 ${skipN.toLocaleString("en-IN")} skipped`;
   }
 
+  function resolveFaqItems(faqData, summary) {
+    const items = (faqData && Array.isArray(faqData.items)) ? faqData.items : [];
+    const counts = (summary && summary.universe_counts) || {};
+    const fnoN = Number(counts["F&O"] ?? 0);
+    const ipoN = Number(counts.YoungIPO ?? 0);
+    const totalN = Number(counts.TotalUnique ?? counts.ALL ?? counts.AllNSE ?? counts.LiquidMCap300 ?? 0);
+
+    return items.map((item) => {
+      if (!item || item.id !== "which-stocks") return item;
+      const ans = totalN > 0
+        ? `The default Liquid >300Cr universe tracks ${totalN.toLocaleString("en-IN")} liquid NSE equities (active EQ/BE stocks with market cap above Rs 300 Cr and 30-day average daily turnover of at least Rs 1 Cr). You can switch the Universe filter to NSE F&O (${fnoN.toLocaleString("en-IN")} stocks) or Young IPOs listed under one year (${ipoN.toLocaleString("en-IN")} stocks).`
+        : "The default Liquid >300Cr universe tracks liquid NSE equities (active EQ/BE stocks with market cap above Rs 300 Cr and 30-day average daily turnover of at least Rs 1 Cr). You can switch the Universe filter to NSE F&O or Young IPOs listed under one year.";
+      return Object.assign({}, item, { answer: ans });
+    });
+  }
+
   root.TightCoilAlerts = {
     NSE_HOLIDAYS,
     EXPORT_DISCLAIMER,
@@ -590,6 +606,7 @@
     formatLastAlertLabel,
     universeDisplayName,
     formatUniverseCountsLine,
+    resolveFaqItems,
     getFreshnessStamps,
     parseDeepLinkParams,
     buildDeepLinkSearch,
