@@ -20,32 +20,37 @@ function istDayString(nowMs = Date.now()) {
 const ADMIN_RATE_WINDOW_SEC = 15 * 60;
 const ADMIN_RATE_MAX_FAILURES = 10;
 
-function allowedOrigin(env) {
+function allowedOriginList(env) {
   const configured = String((env && env.ALLOWED_ORIGIN) || "").trim();
-  return configured || "https://sanjay-mech.github.io";
+  if (!configured || configured === "*") return [];
+  return configured
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s && s !== "*");
 }
 
 function isOriginAllowed(request, env) {
   const origin = request.headers.get("Origin");
   if (!origin) return true;
-  const allowed = allowedOrigin(env)
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const allowed = allowedOriginList(env);
+  if (!allowed.length) return false;
   return allowed.includes(origin);
 }
 
 function corsHeaders(env, request) {
   const reqOrigin = request && request.headers ? request.headers.get("Origin") : "";
-  const allowedList = allowedOrigin(env).split(",").map((s) => s.trim()).filter(Boolean);
-  const allowVal = reqOrigin && allowedList.includes(reqOrigin) ? reqOrigin : allowedList[0];
-  return {
-    "Access-Control-Allow-Origin": allowVal,
+  const allowedList = allowedOriginList(env);
+  const allowVal = reqOrigin && allowedList.includes(reqOrigin) ? reqOrigin : "";
+  const headers = {
     "Vary": "Origin",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
   };
+  if (allowVal) {
+    headers["Access-Control-Allow-Origin"] = allowVal;
+  }
+  return headers;
 }
 
 function jsonResp(data, status, env, request, extraHeaders = {}) {

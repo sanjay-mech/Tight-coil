@@ -138,3 +138,78 @@ JavaScript (Node) test suite:
 ```bash
 node --test tests/js/*.test.js
 ```
+
+---
+
+## Architecture & Data-Flow Diagram
+
+```
+[Google Apps Script (30m Mon-Fri IST)] ──► [GitHub Actions: update-site.yml]
+                                                │  (yfinance + screener.py, skips nse_holidays.json)
+                                                ├─► data branch (summary.json, charts/, lists/)
+                                                │       └─► deploy-pages.yml ─► Cloudflare Pages (trade-matrix.pages.dev)
+                                                ├─► Delayed Snapshots (PUBLIC_DELAYED_ENABLED=false by default)
+                                                │       └─► Cloudflare R2 (after >= 360s server delay) ─► ETag poller
+                                                └─► Public Telegram (@tradematricx, delayed only)
+
+[Private VPS (Optional / Future)]
+  [Kotak Neo SFeed / Angel One WS] ──► [admin_realtime.py]
+                                          ├─► /api/admin/realtime (Bearer auth, CORS locked, REAL-TIME (ADMIN))
+                                          └─► Private Telegram chat ONLY (Forming / Confirmed / Faded)
+```
+
+---
+
+## Component Status Matrix
+
+| Component | Status |
+|---|---|
+| Public static screener & Cloudflare Pages deploy (`deploy-pages.yml`) | **implemented and tested** |
+| Delayed snapshot pipeline, ETag poller & R2 uploader (`PUBLIC_DELAYED_ENABLED=false`) | **implemented and tested** *(waiting for written permission & R2 bucket setup to enable)* |
+| Accurate data status labels (`STATIC`, `DELAYED`, `STALE`, `HISTORICAL`, `REAL-TIME (ADMIN)`) | **implemented and tested** |
+| Provider-independent market-data layer (`AngelOneLiveAdapter`, `KotakNeoProvider`) | **implemented but not tested with real credentials** |
+| Admin real-time candle engine, live scanner, validation & Telegram router (`admin_realtime.py`) | **implemented but not tested with real credentials** |
+| Instrument master, universe mapping & safe refresh/rollback (`instrument_master.py`) | **implemented and tested** *(live broker master fetch waiting for broker access)* |
+| VPS Docker/Nginx deployment (`deploy/`) | **needs manual setup** *(local HTTP/health/CORS tested; Docker build not run on Windows host)* |
+| Commercial public data feed (replacing `yfinance` for public redistribution) | **not implemented** *(waiting for licensing decision)* |
+
+---
+
+## Monitoring, Secret Rotation & Rollback
+- **Observability (`observability.py`)**: Structured JSON logs with `correlation_id` and `SecretRedactionFilter`, `MetricsRegistry` (`provider_connected`, `tick_age_s`, `subscription_count`, `scan_duration_s`, `snapshot_age_s`, `rate_limit_blocked`), and alerts (`STALE_DATA`, `STALE_TICK`, `FEED_DISCONNECT`, `SCAN_FAILED`, `DEPLOY_FAILED`).
+- **Health Checks**: `/healthz` (liveness, returns `503` during `SIGTERM` shutdown) and `/readyz` (readiness).
+- **Secret Rotation**: Rotate `ADMIN_API_SECRET`, `TELEGRAM_BOT_TOKEN`, `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY`, and broker API keys quarterly (or immediately on suspected exposure). Update `deploy/.env.prod` on the VPS (outside Git) and GitHub Actions Secrets, then restart containers. Never paste secrets into chat or commit `.env.*` files.
+- **Rollback**: Each stage has a preserved rollback branch (`rollback/pre-stage-2` through `rollback/pre-stage-9`). To roll back code, check out the target rollback branch and redeploy.
+- **CDN Integrity Note**: All frontend JS (`lightweight-charts`, `app.js`, `sector.js`, `status-badge.js`, `snapshot-poller.js`) is self-hosted in `docs/`. Only Google Fonts CSS (`fonts.googleapis.com/css2`) is external (varies per User-Agent so SRI hashes are not applicable).
+
+---
+
+## Licensing & Public-Display Checklist (Questions for a Qualified Professional)
+1. **Market-Data Redistribution**: `yfinance` and NSE Bhavcopy/broker feeds forbid public redistribution without an exchange/vendor license. Confirm whether an NSE Data & Analytics (DotEx) agreement or Twelve Data Business/Commercial plan is required before enabling `PUBLIC_DELAYED_ENABLED=true`.
+2. **Investment-Advice Boundary**: Confirm whether rule-based `Entry` / `Stop` / `Target` fields, Position Size Helper, and `@tradematricx` alerts remain within educational exemptions under SEBI regulations with the current disclaimers.
+3. **Static IP & Algo Registration**: Confirm that read-only market data (`SFeed` / `SmartWebSocketV2`) remains exempt from SEBI static-IP order-execution rules if no order endpoints are ever called.
+
+---
+
+## Measured Load-Test Results (Mocked / Local Hardware)
+Measured on `Windows-11-10.0.26200-SP0 | 4 CPUs | Python 3.14.5` against local `ThreadingHTTPServer` (`summary.json`, 80% `304 Not Modified` / 20% `200 OK`, 32 worker threads):
+- **100 clients**: `0.288s`, `347.5 req/s`, `p50=35.91ms`, `p95=47.35ms`, `0` errors
+- **500 clients**: `0.633s`, `789.7 req/s`, `p50=36.86ms`, `p95=50.16ms`, `0` errors
+- **1,000 clients**: `1.115s`, `896.5 req/s`, `p50=32.19ms`, `p95=45.61ms`, `0` errors
+- **2,500 clients**: `3.005s`, `831.9 req/s`, `p50=37.18ms`, `p95=50.96ms`, `0` errors
+- **5,000 clients**: `6.357s`, `786.6 req/s`, `p50=34.13ms`, `p95=67.19ms`, `0` errors
+- **Live scan cycle** (`AdminLiveScanner` across `613` symbols × 1 TF × 240 bars): `6.629s`
+- **Provider failure recovery** (`KotakNeoProvider` drop → backoff → resubscribe `613` symbols): `30.86ms` (`recovery_ok=true`)
+
+*(These measure local Python/mock throughput only and do not constitute a production multi-user SLA claim.)*
+
+---
+
+## Known Limitations & Cleanup Proposals (Pending Approval)
+- **Known Limitations**:
+  - `1w, 1d, 1h` scan across `1,798` priority symbols takes ~19m 21s via `yfinance`, so sub-6-minute public refreshes require either `tier_1a` (`F&O + YoungIPO`) or a faster licensed feed.
+  - Docker Compose build/up was not run locally (`docker` not installed on this Windows machine).
+- **Cleanup Proposals (NOT deleted — awaiting your approval)**:
+  1. Remove or archive `legacy/` (`dashboard.py`, `app_launcher.py`, `TightCoilScreener.spec`) if no longer used.
+  2. Split `streamlit`, `streamlit-lightweight-charts`, `plotly`, and `pywebview` out of `requirements.txt` into `legacy/requirements-legacy.txt` (`requirements-ci.txt` already excludes them).
+

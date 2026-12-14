@@ -15,11 +15,18 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+import urllib.parse
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from market_data_layer import LiveMarketDataAdapter, NormalizedTick, ProviderHealth
+from observability import (
+    MetricsRegistry,
+    SlidingWindowRateLimiter,
+    evaluate_operational_alerts,
+    validate_symbol_param,
+)
 from screener import CONFIG, RuleEval, evaluate_latest_bar
 from snapshot_pipeline import is_nse_trading_day, load_nse_holidays
 
@@ -530,9 +537,17 @@ def handle_http_request(
     adapter: Optional[LiveMarketDataAdapter] = None,
     shutting_down: bool = False,
     require_connected: bool = False,
+    rate_limiter: Optional[SlidingWindowRateLimiter] = None,
+    client_ip: str = "unknown",
+    metrics: Optional[MetricsRegistry] = None,
 ) -> Tuple[int, Dict[str, Any]]:
-    """Framework-agnostic HTTP router enforcing server-side auth on /api/admin/*."""
-    clean_path = path.split("?", 1)[0]
+    """Framework-agnostic HTTP router enforcing server-side auth, rate limits & input validation."""
+    if "?" in path:
+        clean_path, qs = path.split("?", 1)
+        params = urllib.parse.parse_qs(qs, keep_blank_values=False)
+    else:
+        clean_path, params = path, {}
+
     if clean_path == "/healthz":
         if shutting_down:
             return 503, {"status": "shutting_down"}
@@ -549,11 +564,31 @@ def handle_http_request(
         return 200, {"status": "ok", "public": True}
 
     if clean_path.startswith("/api/admin/"):
+        if rate_limiter is not None:
+            allowed, _rem = rate_limiter.allow(client_ip)
+            if not allowed:
+                if metrics is not None:
+                    metrics.inc("rate_limit_blocked")
+                return 429, {"error": "Too Many Requests"}
+
         auth_val = headers.get("Authorization") or headers.get("authorization")
         if not is_authorized_bearer(auth_val, admin_secret):
             return 401, {"error": "Unauthorized"}
+
+        sym_raw = (params.get("symbol") or [""])[0]
+        ok_sym, sym_norm = validate_symbol_param(sym_raw)
+        if not ok_sym:
+            return 400, {"error": sym_norm}
+
         if clean_path == "/api/admin/realtime" and method.upper() == "GET":
-            return 200, build_admin_realtime_payload(engine, scanner, adapter=adapter)
+            payload = build_admin_realtime_payload(engine, scanner, adapter=adapter)
+            if sym_norm:
+                payload["quotes"] = {k: v for k, v in payload["quotes"].items() if k == sym_norm}
+                payload["signals"] = [s for s in payload["signals"] if s.get("symbol") == sym_norm]
+            return 200, payload
+        if clean_path == "/api/admin/metrics" and method.upper() == "GET":
+            snap = metrics.snapshot() if metrics is not None else {}
+            return 200, {"metrics": snap, "alerts": evaluate_operational_alerts(snap)}
         return 404, {"error": "Not found"}
 
     return 404, {"error": "Not found"}
@@ -568,12 +603,16 @@ def create_admin_server(
     adapter: Optional[LiveMarketDataAdapter] = None,
     allowed_origins: Sequence[str] = DEFAULT_ALLOWED_ORIGINS,
     require_connected: bool = False,
+    rate_limiter: Optional[SlidingWindowRateLimiter] = None,
+    metrics: Optional[MetricsRegistry] = None,
 ) -> Tuple[http.server.ThreadingHTTPServer, Dict[str, Any]]:
     """Create a ThreadingHTTPServer with CORS restriction and graceful shutdown state."""
     eng = engine or RealtimeCandleEngine()
     scn = scanner or AdminLiveScanner()
+    limiter = rate_limiter or SlidingWindowRateLimiter(max_requests=120, window_seconds=60.0)
+    reg = metrics or MetricsRegistry()
     state = {"shutting_down": False}
-    origins_set = {o.strip() for o in allowed_origins if o and o.strip()}
+    origins_set = {o.strip() for o in allowed_origins if o and o.strip() and o.strip() != "*"}
 
     class _Handler(http.server.BaseHTTPRequestHandler):
         def _send_cors(self) -> None:
@@ -601,6 +640,9 @@ def create_admin_server(
                 adapter=adapter,
                 shutting_down=bool(state["shutting_down"]),
                 require_connected=require_connected,
+                rate_limiter=limiter,
+                client_ip=self.client_address[0] if self.client_address else "unknown",
+                metrics=reg,
             )
             body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             self.send_response(code)
