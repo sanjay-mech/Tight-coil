@@ -1331,15 +1331,16 @@ def run_export(
         alert_lines = ["🚨 Tight-Coil NSE Breakout Alert (@tradematricx)"]
         for bk in new_breakouts_for_alert[:12]:
             coil_tag = "TIGHT" if bk.is_tight_coil else "WIDE"
+            status_tag = " · FORMING" if bk.is_forming else ""
             risk_ps = max(0.0, float(bk.close) - float(bk.coil_low))
             t2r = float(bk.close) + 2.0 * risk_ps
             rvol_txt = f"{bk.rvol_ratio:.2f}x" if bk.rvol_ratio is not None else f"{bk.vol_ratio:.2f}x"
             alert_lines.append(
-                f"• {bk.symbol} [{bk.timeframe.upper()} · {coil_tag}] "
+                f"• {bk.symbol} [{bk.timeframe.upper()} · {coil_tag}{status_tag}] "
                 f"Close={bk.close:.2f} | Breakout={bk.breakout_level:.2f} | "
                 f"Stop={bk.coil_low:.2f} | Risk={bk.risk_pct:.2f}% | 2R={t2r:.2f} | Vol={rvol_txt}"
             )
-        alert_lines.append("Live Screener: https://sanjay-mech.github.io/Tight-coil/")
+        alert_lines.append("Live Screener: https://trade-matrix.pages.dev/")
         send_telegram_alert("\n".join(alert_lines))
 
     today_iso = now.strftime("%Y-%m-%d")
@@ -1364,7 +1365,7 @@ def run_export(
                 "🎯 Top Tight Coils for Tomorrow: "
                 + ", ".join(f"{e.symbol} ({e.readiness_score}/4, Dist {e.dist_to_breakout_pct:.2f}%)" for e in top_w)
             )
-        wrap_lines.append("https://sanjay-mech.github.io/Tight-coil/")
+        wrap_lines.append("https://trade-matrix.pages.dev/")
         send_telegram_alert("\n".join(wrap_lines))
         daily_summary_date = today_iso
 
@@ -1661,7 +1662,7 @@ def build_premarket_digest(output_dir: Path) -> str:
             "🎯 1D Tight Coils near Trigger: "
             + ", ".join(f"{r['symbol']} ({float(r['dist_to_breakout_pct']):.1f}%)" for r in near_coils)
         )
-    lines.append("Live Screener: https://sanjay-mech.github.io/Tight-coil/")
+    lines.append("Live Screener: https://trade-matrix.pages.dev/")
     return "\n".join(lines)
 
 
