@@ -3796,12 +3796,12 @@
                 <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true" class="tg-strip-logo tc-logo-mark">
                   <rect x="1.0" y="1.0" width="62.0" height="62.0" rx="14" fill="#FFD23F" stroke="#15130F" stroke-width="2" class="tc-logo-box"/>
                   <g transform="translate(-2 2)">
-                    <path d="M8 12L34 29M8 52L34 35" fill="none" stroke="#15130F" stroke-width="2.4" stroke-linecap="round"/>
-                    <rect x="11" y="18.0" width="4" height="28" rx="1" fill="#15130F"/>
-                    <rect x="17" y="22.0" width="4" height="20" rx="1" fill="#15130F"/>
-                    <rect x="23" y="26.0" width="4" height="12" rx="1" fill="#15130F"/>
-                    <rect x="29" y="29.5" width="4" height="5" rx="1" fill="#15130F"/>
-                    <path d="M40 24V46" stroke="#15130F" stroke-width="1.8" stroke-linecap="round"/>
+                    <path d="M8 12L34 29M8 52L34 35" fill="none" stroke="#15130F" stroke-width="2.4" stroke-linecap="round" class="tc-logo-stroke"/>
+                    <rect x="11" y="18.0" width="4" height="28" rx="1" fill="#15130F" class="tc-logo-fill"/>
+                    <rect x="17" y="22.0" width="4" height="20" rx="1" fill="#15130F" class="tc-logo-fill"/>
+                    <rect x="23" y="26.0" width="4" height="12" rx="1" fill="#15130F" class="tc-logo-fill"/>
+                    <rect x="29" y="29.5" width="4" height="5" rx="1" fill="#15130F" class="tc-logo-fill"/>
+                    <path d="M40 24V46" stroke="#15130F" stroke-width="1.8" stroke-linecap="round" class="tc-logo-stroke"/>
                     <rect x="38" y="28" width="4" height="12" rx="1" fill="#B7F34A" stroke="#15130F" stroke-width="1.4"/>
                     <path d="M52 8l8 10h-5.5v22h-5V18H44z" fill="#B7F34A" stroke="#15130F" stroke-width="1.8" stroke-linejoin="round"/>
                   </g>

@@ -248,15 +248,39 @@ a {
 }
 
 [data-theme="dark"] .tc-logo-mark .tc-logo-box {
-  stroke: #F4EFE4;
+  fill: #15130F;
+  stroke: #FFFDF6;
+}
+
+[data-theme="dark"] .tc-logo-mark .tc-logo-stroke {
+  stroke: #FFFDF6;
+}
+
+[data-theme="dark"] .tc-logo-mark .tc-logo-fill {
+  fill: #FFFDF6;
+}
+
+.brand-wordmark {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.05;
 }
 
 .brand-title {
   font-size: 17px;
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  text-transform: uppercase;
-  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  text-transform: none;
+}
+
+.brand-sub {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--ink-3);
+  margin-top: 2px;
 }
 
 .sidebar-search {
