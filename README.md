@@ -1,6 +1,6 @@
-# NSE Tight-Coil Momentum-Breakout Screener
+# TradeMatrix · Tight-Coil NSE Momentum-Breakout Screener
 
-Real-time multi-timeframe (`15m`, `1h`, `1d`) momentum-breakout screener for NSE (India) equities using **Yahoo Finance (`yfinance`)** by default, with **Angel One SmartAPI** (`--provider angelone`) also supported.
+Delayed / EOD multi-timeframe (`1w`, `1d`, `1h`, `15m`) momentum-breakout screener for NSE (India) equities using **Yahoo Finance (`yfinance`)** by default, with **Angel One SmartAPI** (`--provider angelone`) also supported for local/admin runs.
 
 ## Setup & Installation
 
@@ -31,7 +31,7 @@ $env:TELEGRAM_CHAT_ID="your_chat_id"
 
 ## Usage
 
-Run a single live scan across all three timeframes (`15m`, `1h`, `1d`) with near-misses:
+Run a single scan across all three timeframes (`15m`, `1h`, `1d`) with near-misses:
 ```powershell
 python screener.py --once --near --tf "15m,1h,1d"
 ```
@@ -85,7 +85,7 @@ If rebuilt from `legacy/TightCoilScreener.spec`, `dist\TightCoilScreener.exe` su
 
 All rule thresholds, lookbacks, contraction metrics, rate-limit parameters, and cache settings are centralized in `CONFIG` at the top of `screener.py`.
 
-## Static Website on GitHub Pages (`github.io`)
+## Static Website on Cloudflare Pages (`trade-matrix.pages.dev`)
 
 You can publish a free, auto-updated web dashboard with interactive **TradingView Lightweight Charts** directly from `docs/` via GitHub Actions:
 
@@ -110,7 +110,7 @@ You can publish a free, auto-updated web dashboard with interactive **TradingVie
      - `TELEGRAM_CHAT_ID`
    - Never commit tokens in code or files. When both secrets are set, `export_site.py` sends a Telegram summary (symbol, timeframe, close, breakout level, stop, risk%) whenever NEW breakouts appear vs the previous run; when unset, alerts are skipped silently.
 112. **Trigger & Automate**:
-    - **Intraday Scanner** (`.github/workflows/update-site.yml`): runs Mon–Fri every 15 minutes during NSE market hours (`09:15–16:00 IST`, plus `08:55 IST` pre-market digest) with `timeout-minutes: 20`, overlap-skip on schedule, `scan_status` (`ok`/`slow`/`failed`) reporting, and `git pull --rebase` retry. Scans NSE **F&O**, **Young IPO** (<1 year), and the **Liquid Universe** (MCap > ₹300 Cr and > ₹1 Cr daily traded value) stored in `docs/data/lists/`.
+    - **Intraday Scanner** (`.github/workflows/update-site.yml`): runs Mon–Fri every 30 minutes via Google Apps Script (`workflow_dispatch`) during NSE market hours (`09:15–16:00 IST`, plus `08:55 IST` pre-market digest) with `timeout-minutes: 20`, overlap-skip, NSE holiday skip (`nse_holidays.json`), `scan_status` (`ok`/`slow`/`failed`) reporting, and `git pull --rebase` retry. Scans NSE **F&O**, **Young IPO** (<1 year), and the **Liquid Universe** (MCap > ₹300 Cr and > ₹1 Cr daily traded value) stored in `docs/data/lists/`.
     - **Evening Sector Job** (`.github/workflows/update-sector-data.yml`): runs Mon–Fri at `19:00 IST` (`13:30 UTC`), skips NSE holidays via `nse_holidays.json`, and runs `python sector_export.py` to refresh `docs/data/sector/*.json`.
     - **Web Views**:
       - **Scanner** (`1W/1D/1H/15M`, `All / F&O / Young IPO`, Market Read strip, Leading Sectors filter, clickable Industry `#Rank` badges)

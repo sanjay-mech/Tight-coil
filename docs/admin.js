@@ -94,7 +94,7 @@
     const grid = document.getElementById("analyticsKpiGrid");
     if (grid) {
       const cards = [
-        { label: "Active Users (15m)", val: s.activeNow15m ?? 0, tag: "LIVE", bg: "bg-mint", sub: "Seen in last 15 minutes" },
+        { label: "Active Users (15m)", val: s.activeNow15m ?? 0, tag: "REAL-TIME (ADMIN)", bg: "bg-mint", sub: "Seen in last 15 minutes" },
         { label: "Today Visitors", val: s.todayUnique ?? 0, tag: "TODAY", bg: "bg-yellow", sub: `${s.todayViews ?? 0} pageviews today` },
         { label: "7-Day Visitors", val: s.weekUnique ?? 0, tag: "7 DAYS", bg: "bg-cyan", sub: `${s.weekViews ?? 0} pageviews (7D)` },
         { label: "All-Time Views", val: s.totalViews ?? 0, tag: "TOTAL", bg: "bg-coral", sub: `${s.totalClicks ?? 0} promo / sponsor clicks` },

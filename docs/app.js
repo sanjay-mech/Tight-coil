@@ -884,8 +884,8 @@
   }
 
   function statusBadge(r) {
-    let label = r.status_label || (r.status === "forming" || r.is_forming ? "Forming" : String(r.status || "Confirmed").replace(/_/g, " "));
     const isForming = r.is_forming || r.status === "forming";
+    let label = r.status_label || (isForming ? "Forming (Unconfirmed)" : String(r.status || "Confirmed").replace(/_/g, " "));
     if (isForming && !getIstClock().marketOpen) {
       const m = String(state.summary?.generated_at_ist || "").match(/(\d{2}:\d{2})/);
       if (m) label = `${label} @ ${m[1]}`;
@@ -923,9 +923,23 @@
 
     const clk = getIstClock();
     const fresh = getFreshnessInfo();
-    const marketText = clk.isHoliday ? "NSE Holiday" : clk.marketOpen ? "Market Open" : "Market Closed";
-    const marketCls = clk.isHoliday ? "pill-closed" : clk.marketOpen ? "pill-live" : "pill-closed";
+    const marketText = clk.isHoliday ? "NSE Market: Holiday" : clk.marketOpen ? "NSE Market: Open" : "NSE Market: Closed";
+    const marketTip = "NSE trading hours 09:15–15:30 IST (market status only, not data freshness)";
+    const marketCls = clk.isHoliday ? "pill-closed" : clk.marketOpen ? "pill-market-open" : "pill-closed";
     const counts = s.universe_counts || {};
+
+    const setupBadge = document.getElementById("setupStatusBadge");
+    if (setupBadge && window.TightCoilStatusBadge) {
+      const dataState = s.status === "STALE" || s.scan_status === "failed"
+        ? "STALE"
+        : (s.status === "DELAYED" ? "DELAYED" : "STATIC");
+      window.TightCoilStatusBadge.renderStatusElement(setupBadge, {
+        state: dataState,
+        provider: "Yahoo Finance",
+        asOf: s.data_as_of_ist || s.generated_at_ist || "",
+        delayMinutes: s.delay_seconds ? Math.round(Number(s.delay_seconds) / 60) : 6,
+      });
+    }
 
     if (pillsEl) {
       const st = fresh.stamps || {};
@@ -934,7 +948,7 @@
       const secCls = st.sectorsCls || "pill-muted";
       const secTip = st.sectorsTip || "";
       pillsEl.innerHTML = [
-        `<span class="pill ${marketCls}"><span class="status-dot" aria-hidden="true"></span>${esc(marketText)}</span>`,
+        `<span class="pill ${marketCls}" title="${esc(marketTip)}"><span class="status-dot" aria-hidden="true"></span>${esc(marketText)}</span>`,
         `<span class="pill ${fresh.cls}"${scanTip ? ` title="${esc(scanTip)}"` : ""}>${esc(fresh.text)}</span>`,
         secText ? `<span class="pill ${secCls}"${secTip ? ` title="${esc(secTip)}"` : ""}>${esc(secText)}</span>` : "",
       ].filter(Boolean).join("");
@@ -942,9 +956,16 @@
 
     const heroChipsEl = document.getElementById("heroChipsRow");
     if (heroChipsEl) {
-      const scanStamp = s.generated_at_ist ? `Scan: ${s.generated_at_ist}` : fresh.text;
+      const scanStamp = window.TightCoilStatusBadge
+        ? window.TightCoilStatusBadge.buildStatusText({
+            state: s.status === "STALE" || s.scan_status === "failed" ? "STALE" : (s.status === "DELAYED" ? "DELAYED" : "STATIC"),
+            provider: "Yahoo Finance",
+            asOf: s.data_as_of_ist || s.generated_at_ist || "",
+            delayMinutes: s.delay_seconds ? Math.round(Number(s.delay_seconds) / 60) : 6,
+          })
+        : (s.generated_at_ist ? `STATIC as of ${s.generated_at_ist}` : fresh.text);
       heroChipsEl.innerHTML = `
-        <span class="pill pill-hero-market ${marketCls}"><span class="ring-dot" aria-hidden="true"></span>${esc(marketText)}</span>
+        <span class="pill pill-hero-market ${marketCls}" title="${esc(marketTip)}"><span class="ring-dot" aria-hidden="true"></span>${esc(marketText)}</span>
         <span class="pill pill-hero-scan">${esc(scanStamp)}</span>
         <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="pill pill-hero-tg">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
@@ -1652,7 +1673,7 @@
     if (key === "confirmed") {
       const v = String(val ?? "").toLowerCase();
       if (v === "true") return '<span class="tag tag-confirmed">Confirmed</span>';
-      if (v === "false") return '<span class="tag tag-forming">Unconfirmed</span>';
+      if (v === "false") return '<span class="tag tag-forming">Forming (Unconfirmed)</span>';
       if (v === "faded") return '<span class="rule-chip">Faded</span>';
       return '<span class="muted-dash">&ndash;</span>';
     }
@@ -3756,9 +3777,14 @@
         initialSummary: state.summary,
         onUpdate: (merged, meta) => {
           state.summary = merged;
-          const liveTag = document.querySelector(".live-chip");
-          if (liveTag) {
-            liveTag.textContent = meta.snapshotStatus === "STALE" ? "STALE" : "DELAYED";
+          const badge = document.getElementById("setupStatusBadge");
+          if (badge && window.TightCoilStatusBadge) {
+            window.TightCoilStatusBadge.renderStatusElement(badge, {
+              state: meta.snapshotStatus === "STALE" ? "STALE" : "DELAYED",
+              provider: "Yahoo Finance",
+              asOf: merged.data_as_of_ist || merged.generated_at_ist || "",
+              delayMinutes: cfg.delay_seconds ? Math.round(Number(cfg.delay_seconds) / 60) : 6,
+            });
           }
           renderTopAndHero();
           if (meta.changedCount > 0) {
@@ -3770,9 +3796,13 @@
           if (meta && meta.lastGood) {
             state.summary = meta.lastGood;
             state.summary.status = meta.snapshotStatus || "STALE";
-            const liveTag = document.querySelector(".live-chip");
-            if (liveTag && meta.snapshotStatus === "STALE") {
-              liveTag.textContent = "STALE";
+            const badge = document.getElementById("setupStatusBadge");
+            if (badge && window.TightCoilStatusBadge && meta.snapshotStatus === "STALE") {
+              window.TightCoilStatusBadge.renderStatusElement(badge, {
+                state: "STALE",
+                provider: "Yahoo Finance",
+                asOf: state.summary.data_as_of_ist || state.summary.generated_at_ist || "",
+              });
             }
           }
         },

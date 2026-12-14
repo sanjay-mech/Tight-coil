@@ -148,7 +148,7 @@ test("Data-age stamp logic skips weekends/holidays and flags stale scans", () =>
   const nowMs = Date.UTC(2026, 11, 14, 6, 0, 0);
   const summary = {
     generated_at_ist: "11:00 IST",
-    generated_at_utc: new Date(nowMs - 35 * 60000).toISOString(),
+    generated_at_utc: new Date(nowMs - 40 * 60000).toISOString(),
   };
   const stamps = alerts.getFreshnessStamps(summary, { sectors: { asof: "2026-12-11" } }, { marketOpen: true }, nowMs);
   assert.equal(stamps.scanStale, true);
@@ -162,7 +162,7 @@ test("Data-age stamp logic skips weekends/holidays and flags stale scans", () =>
     nowMs
   );
   assert.equal(failedStamps.scanCls, "pill-stale-danger");
-  assert.ok(failedStamps.scanText.includes("FAILED"));
+  assert.ok(failedStamps.scanText.startsWith("STALE since"));
 });
 
 test("Export helpers: TradingView text has no disclaimer, CSV includes disclaimer & escaping", () => {
@@ -323,4 +323,50 @@ test("Snapshot poller: ETag / If-None-Match 304, row-level diffing, and stale fa
   assert.equal(errors.length, 1);
   assert.equal(errors[0].meta.snapshotStatus, "STALE");
   assert.equal(poller.getLastGood().results["1d"].breakouts[0].close, 1305);
+});
+
+const fs = require("node:fs");
+const statusBadge = require(path.join(rootDir, "docs", "status-badge.js"));
+
+test("Status badge formats only allowed states and never emits LIVE for public data", () => {
+  assert.equal(
+    statusBadge.formatStatusLabel({ state: "DELAYED", delayMinutes: 6, asOf: "10:15 IST" }),
+    "DELAYED (about 6 min) as of 10:15 IST"
+  );
+  assert.equal(
+    statusBadge.formatStatusLabel({ state: "STATIC", asOf: "2026-12-11 19:56 IST" }),
+    "STATIC as of 2026-12-11 19:56 IST"
+  );
+  assert.equal(
+    statusBadge.formatStatusLabel({ state: "STALE", asOf: "2026-12-11 19:56 IST" }),
+    "STALE since 2026-12-11 19:56 IST"
+  );
+  assert.equal(statusBadge.formatStatusLabel({ state: "HISTORICAL" }), "HISTORICAL");
+  assert.equal(
+    statusBadge.formatStatusLabel({ state: "REAL-TIME (ADMIN)", isAdmin: false }),
+    "STATIC"
+  );
+  assert.equal(
+    statusBadge.formatStatusLabel({ state: "REAL-TIME (ADMIN)", isAdmin: true }),
+    "REAL-TIME (ADMIN)"
+  );
+});
+
+test("Public pages and data labels never contain LIVE or pill-live or live-chip", () => {
+  const publicFiles = [
+    path.join(rootDir, "docs", "index.html"),
+    path.join(rootDir, "docs", "data", "promotions.json"),
+    path.join(rootDir, "docs", "status-badge.js"),
+    path.join(rootDir, "docs", "snapshot-poller.js"),
+    path.join(rootDir, "docs", "alerts.js"),
+    path.join(rootDir, "docs", "app.js"),
+    path.join(rootDir, "docs", "sector.js"),
+  ];
+  for (const fp of publicFiles) {
+    const content = fs.readFileSync(fp, "utf8");
+    const badLive = content.match(/\bLIVE\b/g);
+    assert.equal(badLive, null, `Found forbidden LIVE label in ${path.basename(fp)}: ${badLive}`);
+    assert.equal(content.includes("live-chip"), false, `Found .live-chip in ${path.basename(fp)}`);
+    assert.equal(content.includes("pill-live"), false, `Found .pill-live in ${path.basename(fp)}`);
+  }
 });

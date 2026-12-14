@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Tight-Coil: NSE Momentum &amp; Coil Breakout Screener</title>
+  <title>TradeMatrix &middot; Tight-Coil NSE Screener</title>
   <meta name="description" content="Educational NSE momentum and tight-coil volatility contraction breakout screener across F&O and Young IPO stocks on 1D, 1H, and 15M timeframes." />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101010" />
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f0e8" />
-  <meta property="og:title" content="Tight-Coil: NSE Breakout Screener" />
+  <meta property="og:title" content="TradeMatrix &middot; Tight-Coil NSE Breakout Screener" />
   <meta property="og:description" content="Volatility contraction & momentum breakout scanner for NSE F&O and Young IPO equities with TradingView charts." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://sanjay-mech.github.io/Tight-coil/" />
+  <meta property="og:url" content="https://trade-matrix.pages.dev/" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Tight-Coil: NSE Breakout Screener" />
+  <meta name="twitter:title" content="TradeMatrix &middot; Tight-Coil NSE Breakout Screener" />
   <meta name="twitter:description" content="Educational NSE tight-coil breakout screener across 1D, 1H, and 15M charts." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -190,7 +190,7 @@
           <span>How it works</span>
         </button>
         <div class="side-meta-links">
-          <span>NSE Auto-Scan</span>
+          <span>Yahoo Finance &middot; 30m</span>
           <span>&middot;</span>
           <span>Mon&ndash;Fri IST</span>
         </div>
@@ -240,14 +240,14 @@
         <noscript>
           <div class="error-card">
             <strong>JavaScript is required</strong>
-            <p>Enable JavaScript to load live NSE screener tables and TradingView charts.</p>
+            <p>Enable JavaScript to load NSE screener tables and TradingView charts.</p>
           </div>
         </noscript>
 
         <!-- Desktop Top Bar (Single status strip, no duplicate search) -->
         <div class="desktop-bar">
           <nav class="breadcrumb" aria-label="Breadcrumb">
-            <span class="crumb-brand">Tight-Coil</span>
+            <span class="crumb-brand">TradeMatrix</span>
             <span aria-hidden="true">/</span>
             <span id="breadcrumbGroup">Scanner</span>
             <span aria-hidden="true">/</span>
@@ -282,7 +282,7 @@
                   <span class="pill pill-closed"><span class="status-dot" aria-hidden="true"></span>Loading...</span>
                 </div>
                 <div class="hero-brand-line">
-                  <span class="hero-brand-name">Tight-Coil.</span>
+                  <span class="hero-brand-name">TradeMatrix.</span>
                   <span class="hero-nse-pill">NSE Screener</span>
                 </div>
                 <h1 class="hero-display-title">Momentum <br />setups.</h1>
@@ -322,7 +322,7 @@
             <section class="stat-panel-card" aria-label="Today's setups">
               <header class="stat-panel-head">
                 <div class="stat-panel-title-group">
-                  <span class="live-chip">LIVE</span>
+                  <span class="status-chip pill-muted" id="setupStatusBadge">STATIC</span>
                   <h2 class="stat-panel-title">Today's setups</h2>
                 </div>
                 <div class="hero-counts-right hero-coverage-wrap">
@@ -546,7 +546,7 @@
                 <div class="sec-title-col">
                   <p class="sec-eyebrow"><span class="idx-chip bg-mint">STATS</span>Historical Follow-Through</p>
                   <h2>Signal Track Record</h2>
-                  <p class="sec-sub">Live post-breakout forward returns computed from <code>signals_log.csv</code> (non-faded signals).</p>
+                  <p class="sec-sub">HISTORICAL &mdash; post-breakout forward returns computed from <code>signals_log.csv</code> (non-faded signals).</p>
                 </div>
                 <span class="sec-rule" aria-hidden="true"></span>
                 <div class="sec-meta-right">
@@ -712,7 +712,7 @@
           <section id="sponsorStripSlot" class="sponsor-strip-slot hidden" aria-label="Featured sponsors"></section>
 
           <footer class="site-footer">
-            <p class="footer-brand">Tight-Coil.</p>
+            <p class="footer-brand">TradeMatrix.</p>
             <p class="footer-note">&copy; 2026 TradeMatrix. All rights reserved. &middot; <a href="?view=faq" class="footer-link" id="footerFaqLink">FAQ</a> &middot; <a href="https://t.me/tradematricx" target="_blank" rel="noopener noreferrer" class="footer-link">Telegram: @tradematricx</a> &middot; Education only, not investment advice, not SEBI-registered.</p>
           </footer>
         </div>
@@ -784,7 +784,7 @@
   <div id="drawerBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
   <aside id="rulesDrawer" class="rules-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1">
     <div class="drawer-head">
-      <h2 id="drawerTitle">How Tight-Coil Works</h2>
+      <h2 id="drawerTitle">How TradeMatrix Works</h2>
       <button type="button" class="press btn-sm" id="drawerCloseBtn" aria-label="Close rules drawer">Close</button>
     </div>
     <div id="drawerBody" class="drawer-body"></div>
@@ -793,6 +793,7 @@
   <script src="formatters.js?v=20261212f"></script>
   <script src="config.js?v=20261212f"></script>
   <script src="alerts.js?v=20261212f"></script>
+  <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
   <script src="app.js?v=20261212f"></script>
 </body>

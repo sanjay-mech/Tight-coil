@@ -17,7 +17,7 @@
   const BACKUP_SD_STARS_KEY = "tightcoil-backup-sd-stars";
   const BACKUP_SD_HOLD_KEY = "tightcoil-backup-sd-hold";
 
-  const EXPECTED_SCAN_CYCLE_MIN = 20; // 15m workflow + CI runner buffer
+  const EXPECTED_SCAN_CYCLE_MIN = 35; // 30m Apps Script trigger + CI runner buffer
   const EXPORT_DISCLAIMER = "Educational only. Not financial advice. Not SEBI-registered.";
 
   function getStorage(opt) {
@@ -87,23 +87,24 @@
     } else if (ageMin != null && marketOpen) {
       if (ageMin > 120) {
         scanCls = "pill-stale-danger";
-        scanTip = `Warning: Scan is ${Math.floor(ageMin / 60)}h ${ageMin % 60}m old during NSE market hours (expected every 15 min).`;
+        scanTip = `Warning: Scan is ${Math.floor(ageMin / 60)}h ${ageMin % 60}m old during NSE market hours (expected every 30 min).`;
       } else if (ageMin > EXPECTED_SCAN_CYCLE_MIN) {
         scanCls = "pill-stale-warn";
-        scanTip = `Warning: Scan is ${ageMin}m old during NSE market hours — older than the expected 15-min update cycle.`;
+        scanTip = `Warning: Scan is ${ageMin}m old during NSE market hours — older than the expected 30-min update cycle.`;
       } else {
         scanTip = `Up to date (${ageMin}m ago during NSE market hours).`;
       }
     } else if (ageMin != null && !marketOpen) {
       scanTip = `Market closed (${s.is_holiday ? "NSE Holiday" : "outside 09:15–15:30 IST"}). Showing latest scan: ${s.generated_at_ist || "-"}.`;
     }
-    let scanText = `Scan: ${(s && s.generated_at_ist) || "-"}`;
+    let scanText = s && s.generated_at_ist ? `STATIC as of ${s.generated_at_ist}` : "STATIC";
     if (s && s.scan_status === "failed") {
       scanCls = "pill-stale-danger";
-      scanText = "Scan: FAILED (!)";
+      scanText = `STALE since ${(s.last_ok || s.generated_at_ist || "-")}`;
       scanTip = `Warning: Last scheduled scan failed — serving last good data (${s.last_ok || s.generated_at_ist || "-"}).`;
     } else if (s && s.scan_status === "slow") {
       scanCls = "pill-stale-warn";
+      scanText = `STALE since ${(s.last_ok || s.generated_at_ist || "-")}`;
       scanTip = `Warning: Last scan took >12m (slow). Last OK: ${s.last_ok || s.generated_at_ist || "-"}.`;
     }
 
