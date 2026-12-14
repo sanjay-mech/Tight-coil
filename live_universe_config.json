@@ -1,0 +1,30 @@
+{
+  "max_master_age_hours": 24,
+  "min_master_symbols": 50,
+  "max_live_symbols": 1000,
+  "live_universes": ["F&O", "YoungIPO"],
+  "scheduled_only_universes": ["Liquid300_remainder", "ALL_non_priority"],
+  "filter_mapping": {
+    "F&O": {
+      "source_file": "docs/data/lists/fno_symbols.txt",
+      "realtime_covered": true,
+      "coverage_note": "All NSE F&O equity underlyings (~218 symbols) covered in real time."
+    },
+    "YoungIPO": {
+      "source_file": "docs/data/lists/young_ipo_symbols.txt",
+      "realtime_covered": true,
+      "coverage_note": "All Young IPOs 1-365d (~395 symbols) covered in real time."
+    },
+    "ALL": {
+      "source_file": "docs/data/lists/liquid_mcap_300_symbols.txt",
+      "realtime_covered": false,
+      "coverage_note": "Partial: F&O + YoungIPO overlap is real-time; remaining Liquid >300Cr & full NSE (~2,000+ symbols) exceed 1,000-token single-WS cap and run on scheduled/EOD scans."
+    }
+  },
+  "symbol_changes": {
+    "ZOMATO": "ETERNAL",
+    "MOTHERSUMI": "MOTHERSON",
+    "LTI": "LTIM",
+    "HDFC": "HDFCBANK"
+  }
+}
