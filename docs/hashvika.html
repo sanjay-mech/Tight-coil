@@ -208,6 +208,31 @@
         <div id="sponsorsList" class="sponsors-editor-list"></div>
       </section>
 
+      <!-- 04. Real-Time Admin Stream (Server-Authenticated Only) -->
+      <section class="sec-block" aria-label="Real-time admin stream">
+        <div class="sec-head">
+          <div class="sec-title-col">
+            <p class="sec-eyebrow"><span class="idx-chip bg-mint">REAL-TIME (ADMIN)</span>Upstream Feed &amp; Live Scanner</p>
+            <h2>Admin Real-Time Monitor</h2>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="press bar-btn" id="refreshRealtimeBtn">Refresh Feed</button>
+          </div>
+        </div>
+        <div class="card-frame admin-subcard">
+          <div class="admin-grid-2">
+            <div class="admin-field">
+              <label for="rtEndpointInput">Admin Real-Time API Base (optional VPS URL)</label>
+              <input type="url" id="rtEndpointInput" placeholder="https://vps-admin.example.com" />
+            </div>
+            <div class="admin-field">
+              <span class="field-hint" id="rtStatusLine">State: Disconnected · Provider: — · Tick age: —</span>
+            </div>
+          </div>
+          <div id="rtSignalsHost" class="sec-sub">Sign in and configure your VPS Admin API URL to inspect REAL-TIME (ADMIN) ticks and forming/confirmed signals.</div>
+        </div>
+      </section>
+
       <!-- Save & Publish Bar -->
       <div class="card-frame admin-publish-bar">
         <div id="publishStatusMsg" class="sec-sub">Ready to publish changes.</div>

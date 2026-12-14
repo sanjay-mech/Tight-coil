@@ -459,7 +459,7 @@
       renderAnalytics();
       return;
     }
-    const resp = await fetch(`${state.apiBase}/api/admin/stats`, {
+      const resp = await fetch(`${state.apiBase}/api/admin/stats`, {
       headers: { Authorization: `Bearer ${state.secret}` },
       cache: "no-store",
     });
@@ -526,12 +526,43 @@
     }
   }
 
+  async function refreshAdminRealtime() {
+    const statusEl = document.getElementById("rtStatusLine");
+    const hostEl = document.getElementById("rtSignalsHost");
+    const base = cleanApiBase(document.getElementById("rtEndpointInput")?.value) || state.apiBase;
+    if (!base || !state.secret) {
+      if (statusEl) statusEl.textContent = "State: Auth required · Enter VPS URL and sign in (secret stays in memory).";
+      return;
+    }
+    try {
+      const resp = await fetch(`${base}/api/admin/realtime`, {
+        headers: { Authorization: `Bearer ${state.secret}` },
+        cache: "no-store",
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (statusEl) {
+        const ageTxt = data.tick_age_s != null ? `${data.tick_age_s}s` : "—";
+        statusEl.textContent = `${data.label || "REAL-TIME (ADMIN)"} · Connection: ${data.connection_state} · Provider: ${data.provider} · Tick age: ${ageTxt}`;
+      }
+      if (hostEl) {
+        const sigs = Array.isArray(data.signals) ? data.signals : [];
+        hostEl.innerHTML = sigs.length
+          ? sigs.map((s) => `<div><strong>${esc(s.symbol)}</strong> (${esc(s.timeframe)}) · [${esc(s.state)}] · Close ${esc(s.close)} · Why: ${esc((s.reasons || []).join(", "))}</div>`).join("")
+          : "Connected — no active forming or confirmed signals yet.";
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `REAL-TIME (ADMIN) fetch error: ${err.message}`;
+    }
+  }
+
   function wire() {
     const savedTheme = (() => {
       try { return localStorage.getItem(THEME_KEY) || "dark"; } catch (e) { return "dark"; }
     })();
     applyTheme(savedTheme);
 
+    document.getElementById("refreshRealtimeBtn")?.addEventListener("click", refreshAdminRealtime);
     document.getElementById("adminThemeToggle")?.addEventListener("click", () => {
       const cur = document.documentElement.getAttribute("data-theme") || "dark";
       applyTheme(cur === "dark" ? "light" : "dark");
