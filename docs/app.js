@@ -1523,7 +1523,8 @@
       sort: flag("is_tight_coil"),
     };
     const statusCol = { label: "Status", render: statusBadge, sort: str("status") };
-    const closeCol = { label: "Close", render: (r) => fmtNum(r.close), sort: n("close") };
+    const cmpCol = { label: "CMP", render: (r) => fmtNum(r.close), sort: n("close") };
+    const chgCol = { label: "Chg%", render: (r) => fmtPct(r.pct_change), sort: n("pct_change") };
     const stopCol = { label: "Stop", render: (r) => fmtNum(r.stop), sort: n("stop") };
     const riskCol = { label: "Risk%", render: (r) => fmtRisk(r.risk_pct), sort: n("risk_pct") };
     const coilWCol = { label: "CoilW%", render: (r) => `${fmtNum(r.coil_width_pct)}%`, sort: n("coil_width_pct") };
@@ -1542,6 +1543,8 @@
       [
         symCol,
         indBadgeCol,
+        cmpCol,
+        chgCol,
         { label: "Entry", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
         stopCol,
         { label: "Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") },
@@ -1567,7 +1570,8 @@
         sectorCol,
         coilCol,
         { label: "Ready", render: (r) => `<strong>${esc(r.readiness_score)}/4</strong>`, sort: n("readiness_score") },
-        closeCol,
+        cmpCol,
+        chgCol,
         { label: "Trigger", render: (r) => fmtNum(r.breakout_level), sort: n("breakout_level") },
         { label: "Dist%", render: (r) => `${fmtNum(r.dist_to_breakout_pct)}%`, sort: n("dist_to_breakout_pct") },
         stopCol,
@@ -1593,7 +1597,8 @@
         symCol,
         univCol,
         indBadgeCol,
-        closeCol,
+        cmpCol,
+        chgCol,
         coilWCol,
         { label: "Dist%", render: (r) => `${fmtNum(r.dist_to_breakout_pct)}%`, sort: n("dist_to_breakout_pct") },
         {
