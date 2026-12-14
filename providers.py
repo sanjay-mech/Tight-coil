@@ -85,13 +85,21 @@ class SecretRedactionFilter(logging.Filter):
     _BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9\-_\.=+/]+")
     _TELEGRAM_RE = re.compile(r"\bbot\d+:[A-Za-z0-9_-]{16,}\b")
     _KV_RE = re.compile(
-        r"""(?i)(['"]?(?:x-api-key|x-feed-token|x-client-code|api_key|apiKey|feed_token|feedToken|access_token|refresh_token|jwtToken|totp(?:_code|_secret)?|pin)['"]?\s*[:=]\s*['"]?)([^'"\s,}]+)"""
+        r"""(?i)(['"]?(?:x-api-key|x-feed-token|x-client-code|api_key|apiKey|feed_token|feedToken|access_token|refresh_token|jwtToken|totp(?:_code|_secret)?|pin|mpin|consumer_key|consumer_secret|neo_fin_key|view_token|session_token|sid|mobilenumber|ucc|secret_access_key|access_key_id)['"]?\s*[:=]\s*['"]?)([^'"\s,}]+)"""
     )
     _SENSITIVE_ENV_VARS = (
         "ANGEL_API_KEY",
         "ANGEL_CLIENT_CODE",
         "ANGEL_PIN",
         "ANGEL_TOTP_SECRET",
+        "KOTAK_CONSUMER_KEY",
+        "KOTAK_CONSUMER_SECRET",
+        "KOTAK_MOBILE",
+        "KOTAK_UCC",
+        "KOTAK_MPIN",
+        "KOTAK_TOTP_SECRET",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
         "TELEGRAM_BOT_TOKEN",
     )
 
@@ -129,7 +137,19 @@ class SecretRedactionFilter(logging.Filter):
 def install_secret_redaction_filter() -> None:
     """Attach SecretRedactionFilter to root, screener, provider, and SmartAPI loggers."""
     flt = SecretRedactionFilter()
-    for name in (None, "screener", "screener.providers", "SmartApi", "SmartConnect", "websocket", "urllib3", "requests"):
+    for name in (
+        None,
+        "screener",
+        "screener.providers",
+        "screener.market_data",
+        "SmartApi",
+        "SmartConnect",
+        "neo_api_client",
+        "kotakneoapi",
+        "websocket",
+        "urllib3",
+        "requests",
+    ):
         target_logger = logging.getLogger(name)
         if not any(isinstance(f, SecretRedactionFilter) for f in target_logger.filters):
             target_logger.addFilter(flt)
