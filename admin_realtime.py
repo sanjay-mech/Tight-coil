@@ -9,6 +9,8 @@ import hashlib
 import hmac
 import http.server
 import json
+import os
+import signal
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -511,6 +513,13 @@ def build_admin_realtime_payload(
     }
 
 
+DEFAULT_ALLOWED_ORIGINS = (
+    "https://trade-matrix.pages.dev",
+    "http://localhost:8765",
+    "http://127.0.0.1:8765",
+)
+
+
 def handle_http_request(
     method: str,
     path: str,
@@ -519,9 +528,23 @@ def handle_http_request(
     engine: RealtimeCandleEngine,
     scanner: AdminLiveScanner,
     adapter: Optional[LiveMarketDataAdapter] = None,
+    shutting_down: bool = False,
+    require_connected: bool = False,
 ) -> Tuple[int, Dict[str, Any]]:
     """Framework-agnostic HTTP router enforcing server-side auth on /api/admin/*."""
     clean_path = path.split("?", 1)[0]
+    if clean_path == "/healthz":
+        if shutting_down:
+            return 503, {"status": "shutting_down"}
+        return 200, {"status": "alive"}
+
+    if clean_path == "/readyz":
+        if shutting_down:
+            return 503, {"status": "not_ready", "reason": "shutting_down"}
+        if require_connected and (adapter is None or not adapter.health_status().connected):
+            return 503, {"status": "not_ready", "reason": "upstream_disconnected"}
+        return 200, {"status": "ready"}
+
     if clean_path == "/api/public/health":
         return 200, {"status": "ok", "public": True}
 
@@ -534,3 +557,86 @@ def handle_http_request(
         return 404, {"error": "Not found"}
 
     return 404, {"error": "Not found"}
+
+
+def create_admin_server(
+    host: str = "127.0.0.1",
+    port: int = 8080,
+    admin_secret: str = "",
+    engine: Optional[RealtimeCandleEngine] = None,
+    scanner: Optional[AdminLiveScanner] = None,
+    adapter: Optional[LiveMarketDataAdapter] = None,
+    allowed_origins: Sequence[str] = DEFAULT_ALLOWED_ORIGINS,
+    require_connected: bool = False,
+) -> Tuple[http.server.ThreadingHTTPServer, Dict[str, Any]]:
+    """Create a ThreadingHTTPServer with CORS restriction and graceful shutdown state."""
+    eng = engine or RealtimeCandleEngine()
+    scn = scanner or AdminLiveScanner()
+    state = {"shutting_down": False}
+    origins_set = {o.strip() for o in allowed_origins if o and o.strip()}
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def _send_cors(self) -> None:
+            origin = self.headers.get("Origin", "").strip()
+            if origin and origin in origins_set:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+                self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(204)
+            self._send_cors()
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            hdrs = {k: v for k, v in self.headers.items()}
+            code, payload = handle_http_request(
+                "GET",
+                self.path,
+                hdrs,
+                admin_secret=admin_secret,
+                engine=eng,
+                scanner=scn,
+                adapter=adapter,
+                shutting_down=bool(state["shutting_down"]),
+                require_connected=require_connected,
+            )
+            body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self._send_cors()
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return None
+
+    httpd = http.server.ThreadingHTTPServer((host, int(port)), _Handler)
+    return httpd, state
+
+
+def main() -> int:
+    host = os.environ.get("ADMIN_HOST", "0.0.0.0")
+    port = int(os.environ.get("ADMIN_PORT", "8080"))
+    secret = os.environ.get("ADMIN_API_SECRET", "")
+    origins_raw = os.environ.get("ALLOWED_ORIGINS", ",".join(DEFAULT_ALLOWED_ORIGINS))
+    origins = [o.strip() for o in origins_raw.split(",") if o.strip()]
+    httpd, state = create_admin_server(host=host, port=port, admin_secret=secret, allowed_origins=origins)
+
+    def _graceful_stop(_signum: int, _frame: Any) -> None:
+        state["shutting_down"] = True
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _graceful_stop)
+    signal.signal(signal.SIGINT, _graceful_stop)
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

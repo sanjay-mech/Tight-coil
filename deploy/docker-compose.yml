@@ -1,0 +1,51 @@
+# Minimal 2-service stack (tradematrix-admin + nginx).
+# Redis and PostgreSQL are intentionally omitted: ~613 live symbols fit in <150 MB RAM
+# in-process, and backups are lightweight JSON/CSV snapshots.
+
+services:
+  tradematrix-admin:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: tradematrix-admin
+    restart: unless-stopped
+    stop_grace_period: 15s
+    env_file:
+      - .env.${DEPLOY_ENV:-prod}
+    environment:
+      ADMIN_HOST: "0.0.0.0"
+      ADMIN_PORT: "8080"
+    expose:
+      - "8080"
+    volumes:
+      - ../backups:/app/backups
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: tradematrix-nginx
+    restart: unless-stopped
+    depends_on:
+      tradematrix-admin:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/tradematrix.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
