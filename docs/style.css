@@ -735,6 +735,36 @@ a {
   gap: 8px;
 }
 
+.mobile-search-bar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 2px solid var(--edge);
+  background: var(--surface);
+  z-index: 29;
+}
+
+.mobile-search-bar .search-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mobile-search-bar .search-field input {
+  width: 100%;
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.mobile-search-bar .mobile-search-close {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 20px;
+  line-height: 1;
+}
+
 .page-wrap {
   width: 100%;
   max-width: 1320px;
@@ -2120,6 +2150,10 @@ th.sortable:hover {
   }
 
   .mobile-header {
+    display: flex;
+  }
+
+  .mobile-search-bar:not(.hidden) {
     display: flex;
   }
 

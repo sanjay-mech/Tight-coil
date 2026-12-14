@@ -2920,8 +2920,10 @@
     state.search = val || "";
     const desk = document.getElementById("searchInput");
     const mob = document.getElementById("mobileSearchInput");
+    const mobHdr = document.getElementById("mobileHeaderSearchInput");
     if (desk && desk.value !== state.search) desk.value = state.search;
     if (mob && mob.value !== state.search) mob.value = state.search;
+    if (mobHdr && mobHdr.value !== state.search) mobHdr.value = state.search;
     renderTables();
     renderSignalsLog();
     if (window.TightCoilSector && typeof window.TightCoilSector.onSearchChange === "function") {
@@ -3295,6 +3297,7 @@
 
     document.getElementById("searchInput").addEventListener("input", (e) => setSearchQuery(e.target.value));
     document.getElementById("mobileSearchInput")?.addEventListener("input", (e) => setSearchQuery(e.target.value));
+    document.getElementById("mobileHeaderSearchInput")?.addEventListener("input", (e) => setSearchQuery(e.target.value));
 
     document.querySelectorAll("#viewTabs .view-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -3316,12 +3319,47 @@
       document.getElementById("sidebarMenuBtn")?.setAttribute("aria-expanded", open ? "true" : "false");
     });
     document.getElementById("sidebarDrawerBackdrop")?.addEventListener("click", closeSidebarDrawer);
+    const closeMobileSearchBar = (restoreFocus) => {
+      const bar = document.getElementById("mobileSearchBar");
+      const btn = document.getElementById("mobileHeaderSearchBtn");
+      if (bar && !bar.classList.contains("hidden")) {
+        bar.classList.add("hidden");
+        btn?.setAttribute("aria-expanded", "false");
+        if (restoreFocus) btn?.focus();
+      }
+    };
+    document.getElementById("mobileSearchCloseBtn")?.addEventListener("click", () => {
+      if (state.search) setSearchQuery("");
+      closeMobileSearchBar(true);
+    });
+    document.getElementById("mobileHeaderSearchInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        closeMobileSearchBar(true);
+      }
+    });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeSidebarDrawer();
+      if (e.key === "Escape") {
+        closeSidebarDrawer();
+        closeMobileSearchBar(false);
+      }
     });
     document.getElementById("mobileHeaderSearchBtn")?.addEventListener("click", () => {
+      const bar = document.getElementById("mobileSearchBar");
+      const inp = document.getElementById("mobileHeaderSearchInput");
+      const btn = document.getElementById("mobileHeaderSearchBtn");
+      if (bar && inp) {
+        const willOpen = bar.classList.contains("hidden");
+        bar.classList.toggle("hidden", !willOpen);
+        btn?.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        if (willOpen) {
+          inp.value = state.search || "";
+          inp.focus();
+        }
+        return;
+      }
       const mob = document.getElementById("mobileSearchInput");
-      if (mob) {
+      if (mob && mob.offsetParent !== null) {
         mob.scrollIntoView({ behavior: "smooth", block: "center" });
         mob.focus();
       } else {

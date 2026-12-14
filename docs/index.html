@@ -216,12 +216,24 @@
         <div class="mobile-header-actions">
           <span id="mobileMarketChip" class="local-pill press-sm"><span class="dot"></span>NSE</span>
           <span class="hero-nse-pill mobile-nse-pill">NSE Screener</span>
-          <button type="button" class="press icon-sq" id="mobileHeaderSearchBtn" aria-label="Search symbols">
+          <button type="button" class="press icon-sq" id="mobileHeaderSearchBtn" aria-label="Search symbols" aria-expanded="false" aria-controls="mobileSearchBar">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
           </button>
           <button type="button" class="press icon-sq" id="themeToggleMob" aria-label="Switch theme">&#9788;</button>
         </div>
       </header>
+
+      <!-- Mobile Quick Search Bar (toggled from header search button) -->
+      <div id="mobileSearchBar" class="mobile-search-bar hidden" role="search" aria-label="Search symbols">
+        <div class="search-field">
+          <label class="sr-only" for="mobileHeaderSearchInput">Search symbol or industry</label>
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input type="search" id="mobileHeaderSearchInput" placeholder="Search symbol or industry..." autocomplete="off" />
+        </div>
+        <button type="button" class="press icon-sq mobile-search-close" id="mobileSearchCloseBtn" aria-label="Close search">&times;</button>
+      </div>
 
       <!-- Scrollable Viewport -->
       <main id="main" class="main-scroll">
