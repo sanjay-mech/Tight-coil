@@ -28,9 +28,9 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading Daily &amp; Weekly Swing Setups...</div></div>`;
     }
 
-    let dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, leadersData, summaryData;
+    let dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, leadersData, mmData, summaryData;
     try {
-      [dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, leadersData, summaryData] = await Promise.all([
+      [dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, leadersData, mmData, summaryData] = await Promise.all([
         app().fetchSectorJson("setups-daily"),
         app().fetchSectorJson("setups-weekly"),
         app().fetchSectorJson("read").catch(() => null),
@@ -41,6 +41,7 @@
         app().fetchSectorJson("flow").catch(() => null),
         app().fetchSectorJson("ipo_vs_main").catch(() => null),
         app().fetchSectorJson("leaders").catch(() => null),
+        app().fetchSectorJson("market_momentum").catch(() => null),
         fetch("data/summary.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
     } catch (err) {
@@ -259,13 +260,161 @@
                   }).join("")}
                 </div>
               </div>` : ""}
-          ` : ctxTab === "momentum" ? `
-            <div style="margin-top:10px;">
-              <strong>TradeMatrix Momentum Reading: ${momScore}/100</strong>
-              <p class="hint" style="margin:4px 0 8px;">Derived from &gt;50-DMA (${fmtNum(p50Val, 1)}%), session thrust (${thrustVal}), and 1M net highs-lows (${n1Val}).</p>
-              <button type="button" class="press btn-sm" id="swJumpToolsBtn">Open Position Size Calculator &rarr;</button>
-            </div>
-          ` : ctxTab === "sectors" ? (() => {
+          ` : ctxTab === "momentum" ? (() => {
+            if (!mmData || !Array.isArray(mmData.series_30d) || !mmData.series_30d.length) {
+              return `<div style="margin-top:10px;">
+                <strong>TradeMatrix Momentum Reading: ${momScore}/100</strong>
+                <p class="hint" style="margin:4px 0 8px;">Derived from &gt;50-DMA (${fmtNum(p50Val, 1)}%), session thrust (${thrustVal}), and 1M net highs-lows (${n1Val}).</p>
+                <button type="button" class="press btn-sm" id="swJumpToolsBtn">Open Position Size Calculator &rarr;</button>
+              </div>`;
+            }
+            const s30 = mmData.series_30d;
+            const mmNow = Number(mmData.mm_today || 0);
+            const brNow = Number(mmData.breadth || 0);
+            const brLabel = brNow >= 0.60 ? "Strong" : brNow >= 0.45 ? "Mixed" : "Weak";
+            const regimeName = mmNow >= 25 ? "Broad Thrust" : mmNow >= 15 ? "Constructive" : mmNow >= 12 ? "Moderate" : mmNow >= 9.5 ? "Selective" : "Defensive";
+            const regimeCls = mmNow >= 15 ? "is-sup" : mmNow >= 9.5 ? "is-mix" : "is-cau";
+
+            const maxMm = Math.max(30, ...s30.map((d) => Number(d.mm || 0)) ) + 2;
+            const svgW = 720;
+            const svgH = 210;
+            const padL = 12;
+            const padR = 14;
+            const padT = 10;
+            const padB = 26;
+            const plotW = svgW - padL - padR;
+            const plotH = svgH - padT - padB;
+            const yP = (v) => padT + ((maxMm - Math.max(0, Math.min(maxMm, v))) / maxMm) * plotH;
+            const xP = (i) => (s30.length <= 1 ? padL : padL + (i / (s30.length - 1)) * plotW);
+
+            const bands = [
+              { lo: 25, hi: maxMm, fill: "rgba(234, 148, 70, 0.34)" },
+              { lo: 15, hi: 25, fill: "rgba(110, 198, 154, 0.30)" },
+              { lo: 12, hi: 15, fill: "rgba(120, 180, 232, 0.28)" },
+              { lo: 9.5, hi: 12, fill: "rgba(232, 130, 130, 0.28)" },
+              { lo: 0, hi: 9.5, fill: "rgba(160, 160, 155, 0.20)" },
+            ];
+            const pts = s30.map((d, i) => `${xP(i).toFixed(1)},${yP(Number(d.mm || 0)).toFixed(1)}`).join(" ");
+            const labelIdxs = [0, 5, 11, 17, 23, s30.length - 1].filter((v, idx, a) => v >= 0 && v < s30.length && a.indexOf(v) === idx);
+
+            const mmSvg = `
+              <svg viewBox="0 0 ${svgW} ${svgH}" class="sw-flow-svg" role="img" aria-label="30-session Market Momentum chart">
+                ${bands.map((b) => {
+                  const y1 = yP(b.hi);
+                  const y2 = yP(b.lo);
+                  return `<rect x="${padL}" y="${y1.toFixed(1)}" width="${plotW}" height="${Math.max(0, y2 - y1).toFixed(1)}" fill="${b.fill}" />`;
+                }).join("")}
+                <polyline fill="none" stroke="var(--ink, #111)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+                ${labelIdxs.map((idx) => {
+                  const d = s30[idx];
+                  const cx = xP(idx);
+                  const cy = yP(Number(d.mm || 0));
+                  return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.8" fill="var(--ink, #111)" />
+                    <text x="${cx.toFixed(1)}" y="${Math.max(12, cy - 6).toFixed(1)}" text-anchor="${idx === 0 ? "start" : idx === s30.length - 1 ? "end" : "middle"}" font-size="10" font-weight="700" fill="var(--ink, #111)">${fmtNum(d.mm, 1)}</text>
+                    <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="${idx === 0 ? "start" : idx === s30.length - 1 ? "end" : "middle"}" font-size="10" fill="var(--ink-3)">${esc(String(d.date || "").slice(5))}</text>`;
+                }).join("")}
+              </svg>
+            `;
+
+            const last7 = Array.isArray(mmData.last_7d) ? mmData.last_7d : s30.slice(-7);
+            const fmtShortD = (ymd) => {
+              if (!ymd) return "";
+              const dt = new Date(`${ymd}T00:00:00Z`);
+              return Number.isNaN(dt.getTime()) ? ymd : dt.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
+            };
+
+            return `
+              <div class="sw-mm-top">
+                <div>
+                  <div class="eyebrow">MARKET MOMENTUM &middot; 30-SESSION VIEW &middot; CLOSE-BASIS</div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 6px;">
+                    <span class="sw-glance-pill">${esc(mmData.zone || "Very weak")}</span>
+                    <span class="sw-glance-pill">${esc(mmData.zone_note || "")}</span>
+                  </div>
+                  <div class="eyebrow">MM TODAY (% STOCKS UP &ge;4.5%, 10D AVG)</div>
+                  <div class="sw-mm-big">${fmtNum(mmNow, 2)}</div>
+                </div>
+                <div class="sw-mm-regime-box ${regimeCls}">
+                  <div class="eyebrow">NEXT-SESSION CONTEXT</div>
+                  <div class="sw-mm-regime-title">${esc(regimeName)}</div>
+                  <div class="hint">${esc(mmData.zone_note || "")}</div>
+                </div>
+              </div>
+
+              <div class="sw-mm-chart-wrap">
+                ${mmSvg}
+              </div>
+
+              <div class="sw-mm-zones">
+                <span class="eyebrow">ZONES</span>
+                <span class="sw-z-pill" style="background:rgba(234,148,70,0.34)">25+</span>
+                <span class="sw-z-pill" style="background:rgba(110,198,154,0.30)">15&ndash;25</span>
+                <span class="sw-z-pill" style="background:rgba(120,180,232,0.28)">12&ndash;15</span>
+                <span class="sw-z-pill" style="background:rgba(232,130,130,0.28)">9.5&ndash;12</span>
+                <span class="sw-z-pill" style="background:rgba(160,160,155,0.20)">below 9.5</span>
+              </div>
+
+              <div class="sw-mm-flat-note">
+                If the market stays flat tomorrow, MM will be about <strong>${fmtNum(mmData.if_flat, 2)}</strong>.
+              </div>
+
+              <div class="sw-mm-stats">
+                <div class="sw-mm-stat-card">
+                  <div class="eyebrow">52W HIGHS</div>
+                  <div class="sw-mm-stat-val">${fmtNum(mmData.pct_52wh, 2)}%</div>
+                </div>
+                <div class="sw-mm-stat-card">
+                  <div class="eyebrow">52W LOWS</div>
+                  <div class="sw-mm-stat-val">${fmtNum(mmData.pct_52wl, 2)}%</div>
+                </div>
+                <div class="sw-mm-stat-card">
+                  <div class="eyebrow">BREADTH (&gt;50-DMA)</div>
+                  <div class="sw-mm-stat-val">${fmtNum(mmData.breadth, 2)}</div>
+                </div>
+              </div>
+
+              <div class="sw-diag-card" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>Risk &amp; trail context</strong>
+                  <span class="sw-glance-pill">Breadth ${fmtNum(brNow, 2)} &middot; ${esc(brLabel)}</span>
+                </div>
+                <ul class="sw-chk-list" style="margin-top:6px;">
+                  ${brNow < 0.50
+                    ? `<li>&rarr; Narrow breadth environment: tighter initial stops and smaller position sizes help limit drawdowns.</li>
+                       <li>&rarr; Educational note: partial profit-taking at 2R&ndash;3R reduces exposure during choppy sessions.</li>`
+                    : `<li>&rarr; Constructive breadth environment: trailing remaining size along the 10-EMA or 21-EMA helps capture trends.</li>
+                       <li>&rarr; Educational note: scale out into strength while keeping stops at breakeven.</li>`}
+                </ul>
+                <div style="margin-top:8px;">
+                  <button type="button" class="press btn-sm" id="swJumpToolsBtn">Open Position Size Calculator &rarr;</button>
+                </div>
+              </div>
+
+              <div class="sw-diag-card" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>Last ${last7.length} days</strong>
+                  <span class="hint">Data to ${esc(mmData.asof)} close</span>
+                </div>
+                <div class="table-scroll">
+                  <table class="sd-flow-tbl">
+                    <thead><tr><th>DATE</th><th class="r">MM</th><th class="r">4.5%+</th><th class="r">IF FLAT</th><th class="r">BREADTH</th><th class="r">52WH %</th><th class="r">52WL %</th></tr></thead>
+                    <tbody>
+                      ${last7.map((d, idx) => `
+                        <tr class="${idx === last7.length - 1 ? "is-lead" : ""}">
+                          <td><strong>${esc(fmtShortD(d.date))}</strong></td>
+                          <td class="r num">${fmtNum(d.mm, 2)}</td>
+                          <td class="r num">${esc(d.up_45)}</td>
+                          <td class="r num">${fmtNum(d.if_flat, 2)}</td>
+                          <td class="r num">${fmtNum(d.breadth, 2)}</td>
+                          <td class="r num">${fmtNum(d.pct_52wh, 2)}</td>
+                          <td class="r num">${fmtNum(d.pct_52wl, 2)}</td>
+                        </tr>`).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          })() : ctxTab === "sectors" ? (() => {
             const topSecs = Array.isArray(sectorsData?.top_sectors) ? sectorsData.top_sectors : [];
             const top5 = topSecs.slice(0, 5);
             const top5Set = new Set(top5.map((x) => x.sector));

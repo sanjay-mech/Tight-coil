@@ -787,6 +787,13 @@ def refresh_sector_data(
             except Exception as ipo_exc:
                 log.warning("IPO vs Main build skipped (%s)", ipo_exc)
             try:
+                mm_payload = compute_market_momentum_payload(close_df=close_df, asof_ymd=data_asof)
+                if mm_payload and mm_payload.get("series_30d"):
+                    _atomic_write_json(sector_dir / "market_momentum.json", mm_payload, compact=True)
+                    summary["updated"].append("market_momentum.json")
+            except Exception as mm_exc:
+                log.warning("Market momentum build skipped (%s)", mm_exc)
+            try:
                 if idx_latest and idx_latest.get("indices"):
                     add_index_family_tags(idx_latest)
                     _atomic_write_json(sector_dir / "indices.json", idx_latest, compact=True)
@@ -2373,6 +2380,93 @@ def compute_ipo_vs_main_payload(
         "indexed_1m": {"dates": dates_1m, "series": series_1m},
         "index_context": idx_ctx,
         "ipo_symbols": ipo_cols,
+    }
+
+
+def compute_market_momentum_payload(
+    close_df: "pd.DataFrame",
+    asof_ymd: str,
+) -> Dict[str, Any]:
+    """Compute 30-session Market Momentum (MM = 10-day SMA of % stocks up >=4.5% daily) and 52W breadth."""
+    import pandas as pd
+
+    if close_df is None or close_df.empty or len(close_df) < 45:
+        return {"asof": asof_ymd, "series_30d": [], "last_7d": []}
+
+    df = close_df.ffill(limit=2)
+    ret_1d = df.pct_change() * 100.0
+    valid_cnt = ret_1d.notna().sum(axis=1).replace(0, float("nan")).astype(float)
+    up_45_cnt = (ret_1d >= 4.5).sum(axis=1)
+    up_45_pct = ((up_45_cnt / valid_cnt) * 100.0).astype(float)
+    mm_series = up_45_pct.rolling(window=10, min_periods=5).mean()
+
+    # 52W rolling high/low (up to 252 sessions) and >50-DMA breadth
+    win_52w = min(252, len(df))
+    roll_hi = df.rolling(window=win_52w, min_periods=60).max()
+    roll_lo = df.rolling(window=win_52w, min_periods=60).min()
+    sma_50 = df.rolling(window=50, min_periods=20).mean()
+
+    tail_len = min(30, len(df) - 10)
+    if tail_len < 5:
+        return {"asof": asof_ymd, "series_30d": [], "last_7d": []}
+
+    start_pos = len(df) - tail_len
+    series_30d: List[Dict[str, Any]] = []
+    for pos in range(start_pos, len(df)):
+        dt_ymd = str(df.index[pos])[:10]
+        mm_val = float(mm_series.iloc[pos]) if pd.notna(mm_series.iloc[pos]) else 0.0
+        c45 = int(up_45_cnt.iloc[pos])
+        # If tomorrow is flat (0 new 4.5%+ movers), 10-day window drops oldest of the 10 days
+        prev9 = up_45_pct.iloc[max(0, pos - 8) : pos + 1].dropna()
+        if_flat = float(prev9.sum() / 10.0) if len(prev9) else 0.0
+
+        c_row = df.iloc[pos]
+        hi_row = roll_hi.iloc[pos]
+        lo_row = roll_lo.iloc[pos]
+        s50_row = sma_50.iloc[pos]
+
+        valid_hl = c_row.notna() & hi_row.notna() & lo_row.notna()
+        n_hl = int(valid_hl.sum()) or 1
+        pct_52wh = float(((c_row[valid_hl] >= hi_row[valid_hl] * 0.999)).sum() / n_hl * 100.0)
+        pct_52wl = float(((c_row[valid_hl] <= lo_row[valid_hl] * 1.001)).sum() / n_hl * 100.0)
+
+        valid_50 = c_row.notna() & s50_row.notna()
+        breadth = float((c_row[valid_50] > s50_row[valid_50]).mean()) if valid_50.any() else 0.5
+
+        series_30d.append({
+            "date": dt_ymd,
+            "mm": round(mm_val, 2),
+            "up_45": c45,
+            "if_flat": round(if_flat, 2),
+            "breadth": round(breadth, 2),
+            "pct_52wh": round(pct_52wh, 2),
+            "pct_52wl": round(pct_52wl, 2),
+        })
+
+    latest = series_30d[-1]
+    mm_now = latest["mm"]
+    if mm_now >= 25.0:
+        zone, zone_note = "Strong", "Broad thrust across multiple sectors"
+    elif mm_now >= 15.0:
+        zone, zone_note = "Healthy", "Constructive momentum participation"
+    elif mm_now >= 12.0:
+        zone, zone_note = "Moderate", "Selective setups working"
+    elif mm_now >= 9.5:
+        zone, zone_note = "Cautious", "Narrow participation, keep risk tight"
+    else:
+        zone, zone_note = "Very weak", "Choppy / defensive conditions"
+
+    return {
+        "asof": asof_ymd,
+        "mm_today": mm_now,
+        "if_flat": latest["if_flat"],
+        "pct_52wh": latest["pct_52wh"],
+        "pct_52wl": latest["pct_52wl"],
+        "breadth": latest["breadth"],
+        "zone": zone,
+        "zone_note": zone_note,
+        "series_30d": series_30d,
+        "last_7d": series_30d[-7:],
     }
 
 
