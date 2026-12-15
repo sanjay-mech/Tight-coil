@@ -69,3 +69,32 @@ def test_sector_score_tie_breaking_deterministic():
     )
     names = [r["sector"] for r in sec_v2["top_sectors"]]
     assert names == ["Alpha Ind", "Zeta Ind"]
+
+
+def test_money_flow_and_index_family_tags():
+    syms = ["L1", "L2", "M1", "M2"]
+    dates = pd.date_range("2025-11-01", periods=30, freq="B")
+    df = pd.DataFrame({
+        "L1": [100 + i * 0.2 for i in range(30)],
+        "L2": [100 + i * 0.2 for i in range(30)],
+        "M1": [100 + i * 1.2 for i in range(30)],
+        "M2": [100 + i * 1.2 for i in range(30)],
+    }, index=dates)
+    flow = se.compute_money_flow_payload(
+        df, "2026-12-15", cap_buckets={"Large Cap": ["L1", "L2"], "Mid Cap": ["M1", "M2"]}
+    )
+    assert flow["leader"] == "Mid Cap"
+    assert len(flow["segments"]) == 2
+    assert any(s["leading"] and s["name"] == "Mid Cap" for s in flow["segments"])
+
+    idx_payload = {
+        "indices": [
+            {"rank": 1, "sector": "NIFTY PHARMA"},
+            {"rank": 4, "sector": "NIFTY HEALTHCARE"},
+            {"rank": 5, "sector": "NIFTY AUTO"},
+        ]
+    }
+    se.add_index_family_tags(idx_payload)
+    assert "dup_of" not in idx_payload["indices"][0]
+    assert idx_payload["indices"][1]["dup_of"] == "NIFTY PHARMA"
+    assert "dup_of" not in idx_payload["indices"][2]

@@ -119,14 +119,15 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading sectors, market breadth, and NSE index rankings...</div></div>`;
     }
 
-    let readData, sessionsData, sectorsData, highsData, indicesData;
+    let readData, sessionsData, sectorsData, highsData, indicesData, flowData;
     try {
-      [readData, sessionsData, sectorsData, highsData, indicesData] = await Promise.all([
+      [readData, sessionsData, sectorsData, highsData, indicesData, flowData] = await Promise.all([
         app().fetchSectorJson("read"),
         app().fetchSectorJson("sessions"),
         app().fetchSectorJson("sectors"),
         app().fetchSectorJson("highs-lows"),
         app().fetchSectorJson("indices"),
+        app().fetchSectorJson("flow").catch(() => null),
       ]);
     } catch (err) {
       renderErrorCard(host, "Couldn't load Sector data", err.message, () => {
@@ -388,6 +389,35 @@
             <div class="sd-sess-hover hint" id="sdSessHoverInfo">${latestSess ? `Latest (${esc(fmtSessTip(latestSess))}) \u2014 hover or tap squares to inspect past dates.` : "Hover or tap any session square to inspect breadth details."}</div>
           </div>
         </div>
+        ${(flowData && Array.isArray(flowData.segments) && flowData.segments.length) ? `
+          <div class="card-frame sd-panel-pad" style="margin-top:14px;">
+            <div class="sd-sub-head">
+              <div>
+                <strong>Cap-Size Rotation (Money Flow)</strong>
+                <span class="hint" style="margin-left:6px;">Leading: <strong>${esc(flowData.leader || "-")}</strong> &middot; Close-basis as of ${esc(flowData.asof || "-")}</span>
+              </div>
+              <span class="pill pill-muted num">Max ${esc(flowData.max_points || 12)} pts</span>
+            </div>
+            <div class="table-scroll" style="margin-top:8px;">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Segment</th><th class="r">Points</th><th class="r">1M%</th><th class="r">1W%</th><th class="r">&gt;20-DMA</th><th class="r">Trend</th><th class="r">Stocks</th></tr>
+                </thead>
+                <tbody>
+                  ${flowData.segments.map((sg) => `
+                    <tr>
+                      <td><strong>${esc(sg.name)}</strong> <span class="hint">(${esc(sg.index)})</span>${sg.leading ? ' <span class="idx-chip bg-mint">LEADING</span>' : ""}</td>
+                      <td class="r num"><strong>${esc(sg.points)}</strong>/${esc(flowData.max_points || 12)}</td>
+                      <td class="r num ${Number(sg.ret_1m_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1m_pct) >= 0 ? "+" : ""}${fmtNum(sg.ret_1m_pct, 1)}%</td>
+                      <td class="r num ${Number(sg.ret_1w_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1w_pct) >= 0 ? "+" : ""}${fmtNum(sg.ret_1w_pct, 1)}%</td>
+                      <td class="r num">${fmtNum(sg.above_20dma_pct, 1)}%</td>
+                      <td class="r">${esc(sg.trend || "-")}</td>
+                      <td class="r num">${esc(sg.count)}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ""}
       </section>
 
       <section class="sec-block">
@@ -561,10 +591,11 @@
           const ownTag = r.note === "own group"
             ? `<button type="button" class="sd-own-tag" title="Equal-weight custom stock basket tracked by Sectors (no official NSE sector index)" aria-label="own group: equal-weight custom stock basket">own group &#9432;</button>`
             : (r.note ? `<span class="tag tag-wide">${esc(r.note)}</span>` : "");
+          const dupTag = r.dup_of ? ` <span class="tag tag-wide" title="Same index family as higher-ranked ${esc(r.dup_of)}">like ${esc(r.dup_of)}</span>` : "";
           return `
           <tr data-idx-sec="${esc(r.sector)}" tabindex="0">
             <td class="num"><strong>#${esc(r.rank)}</strong></td>
-            <td><button type="button" class="sd-ind-inline-btn" data-filter-ind="${esc(r.sector)}" title="Filter Tight-Coil Scanner to Industry: ${esc(r.sector)}">${esc(r.sector)}</button> ${ownTag}</td>
+            <td><button type="button" class="sd-ind-inline-btn" data-filter-ind="${esc(r.sector)}" title="Filter Tight-Coil Scanner to Industry: ${esc(r.sector)}">${esc(r.sector)}</button> ${ownTag}${dupTag}</td>
             <td><span class="tag tag-fno">${esc(r.parent_sector)}</span></td>
             <td class="num">${fmtScore(r.score, 2)}</td>
             <td>${esc(r.near_52w || "\u2014")}</td>

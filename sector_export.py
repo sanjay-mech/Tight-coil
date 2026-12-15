@@ -755,6 +755,19 @@ def refresh_sector_data(
                 _atomic_write_json(sector_dir / "rrg.json", rrg_payload, compact=True)
                 summary["updated"].append("rrg.json")
             summary["updated"].extend(["leaders.json", "clusters.json", "closes.json"])
+            try:
+                flow_payload = compute_money_flow_payload(close_df=close_df, asof_ymd=data_asof)
+                if flow_payload and flow_payload.get("segments"):
+                    _atomic_write_json(sector_dir / "flow.json", flow_payload, compact=True)
+                    summary["updated"].append("flow.json")
+            except Exception as flow_exc:
+                log.warning("Money flow build skipped (%s)", flow_exc)
+            try:
+                if idx_latest and idx_latest.get("indices"):
+                    add_index_family_tags(idx_latest)
+                    _atomic_write_json(sector_dir / "indices.json", idx_latest, compact=True)
+            except Exception:
+                pass
         else:
             log.warning("Sector close matrix empty; keeping existing sector JSONs if present")
             for fn in ("leaders.json", "clusters.json", "closes.json", "rrg.json", "read.json", "sessions.json", "sectors.json", "setups-daily.json", "setups-weekly.json", "highs-lows.json"):
@@ -1834,6 +1847,132 @@ def compute_live_sectors_and_setups(
         "by_symbol": weekly_by_sym,
     }
     return sectors_out, setups_daily_out, setups_weekly_out
+
+
+INDEX_FAMILIES: Dict[str, Set[str]] = {
+    "health": {"healthcare", "midsmall healthcare", "pharma", "hospitals"},
+    "capmkt": {"capital markets", "midsmall financial services"},
+    "bank": {"bank", "private bank", "psu bank", "financial services"},
+    "realty": {"realty", "real estate", "reits & realty", "housing", "core housing"},
+    "consumption": {"india consumption", "midsmall india consumption", "non-cyclical consumer", "fmcg", "india new age consumption"},
+    "it": {"it", "midsmall it & telecom", "india digital", "india internet"},
+    "infra": {"infrastructure", "india infrastructure & logistics"},
+    "auto": {"auto", "ev & new age automotive", "mobility", "transportation & logistics"},
+    "psu": {"pse", "cpse", "india railways psu"},
+    "energy": {"energy", "oil & gas", "power"},
+    "metal": {"metal", "commodities"},
+}
+
+
+def add_index_family_tags(indices_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Tag look-alike NSE indices with `dup_of` when a higher-ranked index from the same family exists."""
+    rows = indices_payload.get("indices") or []
+    seen_family: Dict[str, str] = {}
+    for row in sorted(rows, key=lambda r: int(r.get("rank") or 9999)):
+        raw_name = str(row.get("sector") or row.get("name") or "").strip()
+        low_name = raw_name.lower()
+        norm_name = low_name[6:].strip() if low_name.startswith("nifty ") else low_name
+        fam_hit = None
+        for fam, members in INDEX_FAMILIES.items():
+            if norm_name in members:
+                fam_hit = fam
+                break
+        if fam_hit:
+            if fam_hit in seen_family:
+                row["dup_of"] = seen_family[fam_hit]
+            else:
+                seen_family[fam_hit] = raw_name
+                row.pop("dup_of", None)
+        else:
+            row.pop("dup_of", None)
+    return indices_payload
+
+
+CAP_SEGMENTS = [
+    ("Large Cap", "Nifty 100", "https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv"),
+    ("Mid Cap", "Nifty Midcap 150", "https://www.niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv"),
+    ("Small Cap", "Nifty Smallcap 250", "https://www.niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv"),
+    ("Micro Cap", "Nifty Microcap 250", "https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250_list.csv"),
+]
+
+
+def compute_money_flow_payload(
+    close_df: "pd.DataFrame",
+    asof_ymd: str,
+    cap_buckets: Optional[Dict[str, List[str]]] = None,
+) -> Dict[str, Any]:
+    """Compute cap-segment rotation & breadth (1W/1M returns, >20-DMA %, trend, points)."""
+    import pandas as pd
+
+    if close_df is None or close_df.empty or len(close_df) < 25:
+        return {"asof": asof_ymd, "segments": [], "leader": None}
+
+    buckets: Dict[str, List[str]] = dict(cap_buckets or {})
+    if not buckets:
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept": "*/*"}
+        for seg_name, _, url in CAP_SEGMENTS:
+            try:
+                resp = requests.get(url, headers=headers, timeout=15)
+                if resp.ok:
+                    syms = [
+                        str(r.get("Symbol") or "").strip().upper()
+                        for r in csv.DictReader(io.StringIO(resp.text))
+                        if str(r.get("Symbol") or "").strip()
+                    ]
+                    if syms:
+                        buckets[seg_name] = syms
+            except Exception:
+                continue
+
+    cols_set = set(close_df.columns)
+    seg_rows: List[Dict[str, Any]] = []
+    for seg_name, index_label, _ in CAP_SEGMENTS:
+        syms = [s for s in (buckets.get(seg_name) or []) if s in cols_set]
+        if not syms:
+            continue
+        sub = close_df[syms].ffill(limit=3)
+        valid_cols = [s for s in syms if sub[s].dropna().shape[0] >= 22]
+        if not valid_cols:
+            continue
+        sub = sub[valid_cols]
+        last = sub.iloc[-1]
+        sma20 = sub.iloc[-20:].mean()
+        sma10 = sub.iloc[-10:].mean()
+        r1w = ((last / sub.iloc[-6]) - 1.0) * 100.0 if len(sub) >= 6 else pd.Series(dtype=float)
+        r1m = ((last / sub.iloc[-22]) - 1.0) * 100.0 if len(sub) >= 22 else pd.Series(dtype=float)
+        above20 = float(((last > sma20) & sma20.notna()).mean() * 100.0)
+        w1_val = round(float(r1w.dropna().mean()), 2) if not r1w.dropna().empty else 0.0
+        m1_val = round(float(r1m.dropna().mean()), 2) if not r1m.dropna().empty else 0.0
+        above10 = float(((last > sma10) & sma10.notna()).mean() * 100.0)
+        trend = "Up" if (above10 >= 55 and above20 >= 55) else ("Down" if (above10 <= 45 and above20 <= 45) else "Mixed")
+        seg_rows.append({
+            "name": seg_name,
+            "index": index_label,
+            "count": len(valid_cols),
+            "ret_1w_pct": w1_val,
+            "ret_1m_pct": m1_val,
+            "above_20dma_pct": round(above20, 1),
+            "trend": trend,
+            "points": 0,
+            "leading": False,
+        })
+
+    if not seg_rows:
+        return {"asof": asof_ymd, "segments": [], "leader": None}
+
+    for metric, wt in (("ret_1m_pct", 2), ("ret_1w_pct", 1), ("above_20dma_pct", 1)):
+        ordered = sorted(seg_rows, key=lambda r: -float(r.get(metric) or -999))
+        for i, r in enumerate(ordered):
+            r["points"] += max(0, 3 - i) * wt
+
+    leader_row = max(seg_rows, key=lambda r: (r["points"], r["ret_1m_pct"]))
+    leader_row["leading"] = True
+    return {
+        "asof": asof_ymd,
+        "max_points": 12,
+        "leader": leader_row["name"],
+        "segments": seg_rows,
+    }
 
 
 if __name__ == "__main__":
