@@ -267,25 +267,180 @@
               <strong>Main Board vs Tracked Equity Breadth (${allStocks.length} stocks)</strong>
               <p class="hint" style="margin:4px 0 0;">${near52Share}% of tracked stocks sit within 10% of their 52-week high (close-basis). Use the Scanner's <strong>Young IPOs (&lt;1Y)</strong> universe filter for recent listings.</p>
             </div>
-          ` : `
-            ${(flowData && Array.isArray(flowData.segments) && flowData.segments.length) ? `
-              <div class="table-scroll" style="margin-top:10px;">
-                <table class="sd-flow-tbl">
-                  <thead><tr><th>Segment</th><th class="r">Points</th><th class="r">1M%</th><th class="r">1W%</th><th class="r">&gt;20-DMA</th><th class="r">Trend</th></tr></thead>
-                  <tbody>
-                    ${flowData.segments.map((sg) => `
-                      <tr class="${sg.leading ? "is-lead" : ""}">
-                        <td><strong>${esc(sg.name)}</strong>${sg.leading ? ' <span class="idx-chip bg-mint">LEADING</span>' : ""}</td>
-                        <td class="r num"><strong>${esc(sg.points)}</strong>/${esc(flowData.max_points || 12)}</td>
-                        <td class="r num ${Number(sg.ret_1m_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1m_pct) > 0 ? "+" : ""}${fmtNum(sg.ret_1m_pct, 1)}%</td>
-                        <td class="r num ${Number(sg.ret_1w_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1w_pct) > 0 ? "+" : ""}${fmtNum(sg.ret_1w_pct, 1)}%</td>
-                        <td class="r num">${fmtNum(sg.above_20dma_pct, 1)}%</td>
-                        <td class="r">${esc(sg.trend || "-")}</td>
-                      </tr>`).join("")}
-                  </tbody>
-                </table>
-              </div>` : `<div class="hint" style="margin-top:10px;">Cap-size flow dataset unavailable.</div>`}
-          `}
+          ` : (() => {
+            if (!flowData || !Array.isArray(flowData.segments) || !flowData.segments.length) {
+              return `<div class="hint" style="margin-top:10px;">Cap-size flow dataset unavailable.</div>`;
+            }
+            const segColors = {
+              "Large Cap": "#2563eb",
+              "Mid Cap": "#d97706",
+              "Small Cap": "#0d9488",
+              "Micro Cap": "#a16207",
+            };
+            const segs = flowData.segments;
+            const maxPts = flowData.max_points || 12;
+            const leaderSeg = segs.find((x) => x.leading) || segs[0];
+            const highlights = [];
+            if (leaderSeg.best_1w) highlights.push("best 1-week move");
+            if (leaderSeg.best_1m) highlights.push("best 1-month move");
+            if (leaderSeg.best_uptrend) highlights.push("most stocks above the 20-day average");
+            if (leaderSeg.best_share_change) highlights.push("highest turnover share gain");
+            const hlText = highlights.length ? ` and had the ${highlights.join(", ")}` : "";
+            const fmtShortDate = (ymd) => {
+              if (!ymd) return "";
+              const d = new Date(`${ymd}T00:00:00Z`);
+              if (Number.isNaN(d.getTime())) return ymd;
+              return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
+            };
+
+            const idx1m = flowData.indexed_1m || {};
+            const idxDates = Array.isArray(idx1m.dates) ? idx1m.dates : [];
+            const idxSeries = idx1m.series || {};
+            const allIdxVals = Object.values(idxSeries).flat().filter((v) => Number.isFinite(Number(v))).map(Number);
+            const yMinRaw = allIdxVals.length ? Math.min(...allIdxVals, 100) : 96;
+            const yMaxRaw = allIdxVals.length ? Math.max(...allIdxVals, 100) : 104;
+            const yMin = Math.floor(yMinRaw - 0.5);
+            const yMax = Math.ceil(yMaxRaw + 0.5);
+            const ySpan = Math.max(1, yMax - yMin);
+            const svgW = 460;
+            const svgH = 195;
+            const padL = 34;
+            const padR = 14;
+            const padT = 12;
+            const padB = 26;
+            const plotW = svgW - padL - padR;
+            const plotH = svgH - padT - padB;
+            const yPos = (val) => padT + ((yMax - val) / ySpan) * plotH;
+            const xPos = (i, n) => (n <= 1 ? padL : padL + (i / (n - 1)) * plotW);
+            const yTicks = [yMin, Math.round((yMin + yMax) / 2), yMax];
+            if (!yTicks.includes(100) && 100 > yMin && 100 < yMax) yTicks.push(100);
+            yTicks.sort((a, b) => a - b);
+
+            const lineChartSvg = idxDates.length >= 2 ? `
+              <svg viewBox="0 0 ${svgW} ${svgH}" class="sw-flow-svg" role="img" aria-label="1-month segment performance starting at 100">
+                ${yTicks.map((t) => {
+                  const y = yPos(t).toFixed(1);
+                  return `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--edge)" stroke-width="1" ${t === 100 ? 'stroke-dasharray="3 3"' : 'opacity="0.45"'} />
+                    <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${t}</text>`;
+                }).join("")}
+                ${segs.map((sg) => {
+                  const arr = Array.isArray(idxSeries[sg.name]) ? idxSeries[sg.name] : [];
+                  if (arr.length < 2) return "";
+                  const col = segColors[sg.name] || "#2563eb";
+                  const pts = arr.map((v, i) => `${xPos(i, arr.length).toFixed(1)},${yPos(Number(v)).toFixed(1)}`).join(" ");
+                  const lx = xPos(arr.length - 1, arr.length).toFixed(1);
+                  const ly = yPos(Number(arr[arr.length - 1])).toFixed(1);
+                  return `<polyline fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+                    <circle cx="${lx}" cy="${ly}" r="3" fill="${col}" />`;
+                }).join("")}
+                <text x="${padL}" y="${svgH - 6}" text-anchor="start" font-size="10" fill="var(--ink-3)">${esc(fmtShortDate(idxDates[0]))}</text>
+                <text x="${padL + plotW / 2}" y="${svgH - 6}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${esc(fmtShortDate(idxDates[Math.floor(idxDates.length / 2)]))}</text>
+                <text x="${svgW - padR}" y="${svgH - 6}" text-anchor="end" font-size="10" fill="var(--ink-3)">${esc(fmtShortDate(idxDates[idxDates.length - 1]))}</text>
+              </svg>
+            ` : `<div class="hint">1-month index series unavailable.</div>`;
+
+            const weeks = Array.isArray(flowData.weekly_shares) ? flowData.weekly_shares : [];
+            const stackOrder = ["Large Cap", "Mid Cap", "Small Cap", "Micro Cap"];
+            const shortNames = { "Large Cap": "Large", "Mid Cap": "Mid", "Small Cap": "Small", "Micro Cap": "Micro" };
+            const wSvgW = 460;
+            const wSvgH = 195;
+            const wPadL = 36;
+            const wPadR = 72;
+            const wPadT = 12;
+            const wPadB = 26;
+            const wPlotW = wSvgW - wPadL - wPadR;
+            const wPlotH = wSvgH - wPadT - wPadB;
+            const barStep = weeks.length ? wPlotW / weeks.length : 30;
+            const barW = Math.max(8, Math.min(26, barStep * 0.76));
+
+            const stackedBarSvg = weeks.length ? `
+              <svg viewBox="0 0 ${wSvgW} ${wSvgH}" class="sw-flow-svg" role="img" aria-label="Weekly value traded share by cap segment">
+                ${[0, 50, 100].map((pct) => {
+                  const y = (wPadT + ((100 - pct) / 100) * wPlotH).toFixed(1);
+                  return `<line x1="${wPadL}" y1="${y}" x2="${wSvgW - wPadR}" y2="${y}" stroke="var(--edge)" stroke-width="1" opacity="0.45" />
+                    <text x="${wPadL - 6}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${pct}%</text>`;
+                }).join("")}
+                ${weeks.map((wk, wi) => {
+                  const x = wPadL + wi * barStep + (barStep - barW) / 2;
+                  let cum = 0;
+                  const rects = stackOrder.map((nm) => {
+                    const pct = Math.max(0, Number(wk.shares?.[nm] || 0));
+                    const h = (pct / 100) * wPlotH;
+                    const y = wPadT + wPlotH - ((cum + pct) / 100) * wPlotH;
+                    const midY = y + h / 2;
+                    cum += pct;
+                    const col = segColors[nm] || "#2563eb";
+                    const label = (wi === weeks.length - 1 && pct >= 4)
+                      ? `<text x="${(wSvgW - wPadR + 6).toFixed(1)}" y="${(midY + 3).toFixed(1)}" font-size="10" font-weight="600" fill="var(--ink-2)">${shortNames[nm]} ${Math.round(pct)}%</text>`
+                      : "";
+                    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, h - 0.8).toFixed(1)}" fill="${col}" rx="1"><title>${esc(wk.end)} · ${esc(nm)}: ${fmtNum(pct, 1)}%</title></rect>${label}`;
+                  }).join("");
+                  const lastIdx = weeks.length - 1;
+                  const showLbl = wi === 0 || wi === Math.floor(lastIdx / 3) || wi === Math.floor((lastIdx * 2) / 3) || wi === lastIdx;
+                  const dtLbl = showLbl ? `<text x="${(x + barW / 2).toFixed(1)}" y="${wSvgH - 6}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${esc(fmtShortDate(wk.end))}</text>` : "";
+                  return rects + dtLbl;
+                }).join("")}
+              </svg>
+            ` : `<div class="hint">Weekly traded-value breakdown populates after the next sector export run.</div>`;
+
+            const legendHtml = `
+              <div class="sw-flow-legend">
+                ${segs.map((sg) => `<span class="sw-flow-leg-item"><span class="sw-flow-dot" style="background:${segColors[sg.name] || "#2563eb"}"></span>${esc(sg.name.replace(" Cap", " cap"))}</span>`).join("")}
+              </div>`;
+
+            return `
+              <div class="sw-flow-banner">
+                <div class="eyebrow">WHERE IS THE MONEY GOING? &middot; CLOSE-BASIS</div>
+                <div class="sw-flow-headline">MONEY IS FLOWING INTO ${esc((leaderSeg.name || "Large Cap").toUpperCase())}S</div>
+                <p class="sw-flow-sub">${esc(leaderSeg.name)} scored ${esc(leaderSeg.points)} of ${esc(maxPts)} points${esc(hlText)}.</p>
+                <p class="hint" style="margin:2px 0 0;">Large cap = Nifty 100 &middot; Mid = Midcap 150 &middot; Small = Smallcap 250 &middot; Micro = Microcap 250.</p>
+              </div>
+
+              <div class="sw-flow-grid">
+                ${segs.map((sg) => {
+                  const col = segColors[sg.name] || "#2563eb";
+                  const trendHtml = sg.trend === "Up"
+                    ? `<span class="pos">&#10003; Up</span>`
+                    : sg.trend === "Mixed"
+                      ? `<span class="sw-neu-txt">Mixed</span>`
+                      : `<span class="neg">&#10005; Not up</span>`;
+                  return `
+                    <div class="sw-flow-card${sg.leading ? " is-leading" : ""}">
+                      ${sg.leading ? `<span class="sw-flow-lead-pill">MONEY FLOWING HERE</span>` : ""}
+                      <div class="sw-flow-card-head">
+                        <span class="sw-flow-dot" style="background:${col}"></span>
+                        <strong>${esc(sg.name.replace(" Cap", " cap"))}</strong>
+                      </div>
+                      <div class="hint" style="margin-bottom:8px;">${esc(sg.points)} of ${esc(maxPts)} points &middot; ${esc(sg.count)} tracked stocks</div>
+                      <div class="sw-flow-rows">
+                        <div class="sw-flow-row"><span>1 week (median)</span><span class="num ${Number(sg.ret_1w_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1w_pct) > 0 ? "+" : ""}${fmtNum(sg.ret_1w_pct, 1)}%${sg.best_1w ? ' <span class="sw-best-pill">best</span>' : ""}</span></div>
+                        <div class="sw-flow-row"><span>1 month (median)</span><span class="num ${Number(sg.ret_1m_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1m_pct) > 0 ? "+" : ""}${fmtNum(sg.ret_1m_pct, 1)}%${sg.best_1m ? ' <span class="sw-best-pill">best</span>' : ""}</span></div>
+                        <div class="sw-flow-row"><span>In an uptrend (&gt;20-DMA)</span><span class="num">${fmtNum(sg.above_20dma_pct, 1)}%${sg.best_uptrend ? ' <span class="sw-best-pill">best</span>' : ""}</span></div>
+                        <div class="sw-flow-row"><span>Share of money</span><span class="num">${sg.share_of_money_pct != null ? `${fmtNum(sg.share_of_money_pct, 1)}%` : "&mdash;"}</span></div>
+                        <div class="sw-flow-row"><span>Share change (1M)</span><span class="num ${Number(sg.share_change_pts) >= 0 ? "pos" : "neg"}">${sg.share_change_pts != null ? `${Number(sg.share_change_pts) > 0 ? "+" : ""}${fmtNum(sg.share_change_pts, 1)} pts` : "&mdash;"}${sg.best_share_change ? ' <span class="sw-best-pill">best</span>' : ""}</span></div>
+                        <div class="sw-flow-row"><span>Money vs last month</span><span class="num">${sg.money_vs_last_month != null ? `${fmtNum(sg.money_vs_last_month, 2)}&times;` : "&mdash;"}</span></div>
+                        <div class="sw-flow-row"><span>Trend</span><span>${trendHtml}</span></div>
+                      </div>
+                    </div>`;
+                }).join("")}
+              </div>
+
+              <div class="sw-flow-charts">
+                <div class="sw-flow-chart-card">
+                  <strong>Which segment is rising? Last 1 month</strong>
+                  <div class="hint" style="margin:2px 0 8px;">Average stock in each segment, starting at 100.</div>
+                  ${legendHtml}
+                  ${lineChartSvg}
+                </div>
+                <div class="sw-flow-chart-card">
+                  <strong>Where is the money traded? Week by week</strong>
+                  <div class="hint" style="margin:2px 0 8px;">Each bar = 5 trading days of value traded (100%). A growing slice = money moving there.</div>
+                  ${legendHtml}
+                  ${stackedBarSvg}
+                </div>
+              </div>
+            `;
+          })()}
           <details style="margin-top:10px;"><summary class="hint" style="cursor:pointer;">How this is calculated (educational only, not SEBI-registered advice)</summary><p class="hint" style="margin-top:4px;">Conditions = Supportive when &gt;50-DMA &ge; 60% and 1M Net &gt; 0; Cautious when &gt;50-DMA &le; 40% and 1M Net &lt; 0; otherwise Mixed. Momentum = 0.45&times;(&gt;50-DMA%) + 0.35&times;(Thrust%) + 0.20&times;(1M Net regime).</p></details>
         </div>
 

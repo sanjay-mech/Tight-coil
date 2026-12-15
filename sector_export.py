@@ -756,7 +756,18 @@ def refresh_sector_data(
                 summary["updated"].append("rrg.json")
             summary["updated"].extend(["leaders.json", "clusters.json", "closes.json"])
             try:
-                flow_payload = compute_money_flow_payload(close_df=close_df, asof_ymd=data_asof)
+                cap_buckets = fetch_cap_buckets()
+                cap_syms = sorted({s for syms in cap_buckets.values() for s in syms})
+                turnover_df = fetch_sector_daily_turnover(
+                    cap_syms,
+                    cache_dir=(Path(cache_dir) if cache_dir is not None else Path("cache/sector")),
+                ) if cap_syms else None
+                flow_payload = compute_money_flow_payload(
+                    close_df=close_df,
+                    asof_ymd=data_asof,
+                    cap_buckets=cap_buckets,
+                    turnover_df=turnover_df,
+                )
                 if flow_payload and flow_payload.get("segments"):
                     _atomic_write_json(sector_dir / "flow.json", flow_payload, compact=True)
                     summary["updated"].append("flow.json")
@@ -1933,12 +1944,138 @@ CAP_SEGMENTS = [
 ]
 
 
+def fetch_cap_buckets() -> Dict[str, List[str]]:
+    """Fetch Nifty 100 / Midcap 150 / Smallcap 250 / Microcap 250 constituent lists."""
+    buckets: Dict[str, List[str]] = {}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept": "*/*"}
+    for seg_name, _, url in CAP_SEGMENTS:
+        try:
+            resp = requests.get(url, headers=headers, timeout=15)
+            if resp.ok:
+                syms = [
+                    str(r.get("Symbol") or "").strip().upper()
+                    for r in csv.DictReader(io.StringIO(resp.text))
+                    if str(r.get("Symbol") or "").strip()
+                ]
+                if syms:
+                    buckets[seg_name] = syms
+        except Exception:
+            continue
+    return buckets
+
+
+def fetch_sector_daily_turnover(
+    symbols: List[str],
+    cache_dir: Path,
+    chunk_size: int = 100,
+) -> "pd.DataFrame":
+    """
+    Fetch/update a ~70-session daily traded-value matrix (Close * Volume in INR)
+    cached in ``sector_1d_turnover.parquet`` for cap-segment money-flow charts.
+    """
+    import pandas as pd
+    import yfinance as yf
+
+    if not symbols:
+        return pd.DataFrame()
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    parquet_path = cache_dir / "sector_1d_turnover.parquet"
+    existing = pd.DataFrame()
+    if parquet_path.exists():
+        try:
+            existing = pd.read_parquet(parquet_path)
+            existing.index = pd.to_datetime(existing.index).strftime("%Y-%m-%d")
+        except Exception as exc:
+            log.warning("Could not read sector turnover cache (%s); rebuilding", exc)
+            existing = pd.DataFrame()
+
+    today_ymd = now_ist().date().strftime("%Y-%m-%d")
+    missing_syms = [s for s in symbols if s not in existing.columns]
+    need_full = existing.empty or len(existing) < 55
+
+    if not need_full and not missing_syms and len(existing.index) > 0 and str(existing.index[-1]) >= today_ymd:
+        return existing[[s for s in symbols if s in existing.columns]].tail(75)
+
+    def _download_turn(sym_list: List[str], period: str) -> pd.DataFrame:
+        parts: List[pd.DataFrame] = []
+        for i in range(0, len(sym_list), chunk_size):
+            batch = sym_list[i : i + chunk_size]
+            tickers = [s if (s.startswith("^") or "." in s) else f"{s}.NS" for s in batch]
+            try:
+                raw = yf.download(
+                    tickers=tickers,
+                    period=period,
+                    interval="1d",
+                    group_by="ticker",
+                    auto_adjust=False,
+                    threads=True,
+                    progress=False,
+                )
+            except Exception as exc:
+                log.warning("yfinance turnover chunk failed (%s)", exc)
+                continue
+            if raw is None or raw.empty:
+                continue
+            turn_dict: Dict[str, pd.Series] = {}
+            if isinstance(raw.columns, pd.MultiIndex):
+                lvl0 = set(raw.columns.get_level_values(0))
+                lvl1 = set(raw.columns.get_level_values(1))
+                for s, tk in zip(batch, tickers):
+                    c_ser = v_ser = None
+                    if tk in lvl0 and "Close" in raw[tk] and "Volume" in raw[tk]:
+                        c_ser, v_ser = raw[tk]["Close"], raw[tk]["Volume"]
+                    elif "Close" in lvl0 and "Volume" in lvl0 and tk in lvl1:
+                        c_ser, v_ser = raw["Close"][tk], raw["Volume"][tk]
+                    if c_ser is not None and v_ser is not None:
+                        tv = (c_ser * v_ser).dropna()
+                        if not tv.empty:
+                            turn_dict[s] = tv
+            elif "Close" in raw.columns and "Volume" in raw.columns and len(batch) == 1:
+                tv = (raw["Close"] * raw["Volume"]).dropna()
+                if not tv.empty:
+                    turn_dict[batch[0]] = tv
+            if turn_dict:
+                chunk_df = pd.DataFrame(turn_dict)
+                chunk_df.index = pd.to_datetime(chunk_df.index).strftime("%Y-%m-%d")
+                chunk_df = chunk_df[~chunk_df.index.duplicated(keep="last")]
+                parts.append(chunk_df)
+        if not parts:
+            return pd.DataFrame()
+        merged = pd.concat(parts, axis=1)
+        return merged.loc[:, ~merged.columns.duplicated(keep="last")].sort_index()
+
+    if need_full:
+        fresh = _download_turn(symbols, period="4mo")
+        combined = fresh if existing.empty else existing.combine_first(fresh)
+    else:
+        recent = _download_turn(symbols, period="10d")
+        combined = existing.copy() if recent.empty else recent.combine_first(existing)
+        if missing_syms:
+            extra = _download_turn(missing_syms, period="4mo")
+            if not extra.empty:
+                combined = extra.combine_first(combined)
+
+    if combined.empty:
+        return combined
+
+    combined = combined.sort_index().tail(75)
+    try:
+        combined.to_parquet(parquet_path)
+    except Exception as exc:
+        log.warning("Could not write sector turnover cache (%s)", exc)
+
+    keep_cols = [s for s in symbols if s in combined.columns]
+    return combined[keep_cols]
+
+
 def compute_money_flow_payload(
     close_df: "pd.DataFrame",
     asof_ymd: str,
     cap_buckets: Optional[Dict[str, List[str]]] = None,
+    turnover_df: Optional["pd.DataFrame"] = None,
 ) -> Dict[str, Any]:
-    """Compute cap-segment rotation & breadth (1W/1M returns, >20-DMA %, trend, points)."""
+    """Compute cap-segment rotation, breadth, turnover shares, 1M indexed curves, and weekly shares."""
     import pandas as pd
 
     if close_df is None or close_df.empty or len(close_df) < 25:
@@ -1946,23 +2083,11 @@ def compute_money_flow_payload(
 
     buckets: Dict[str, List[str]] = dict(cap_buckets or {})
     if not buckets:
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept": "*/*"}
-        for seg_name, _, url in CAP_SEGMENTS:
-            try:
-                resp = requests.get(url, headers=headers, timeout=15)
-                if resp.ok:
-                    syms = [
-                        str(r.get("Symbol") or "").strip().upper()
-                        for r in csv.DictReader(io.StringIO(resp.text))
-                        if str(r.get("Symbol") or "").strip()
-                    ]
-                    if syms:
-                        buckets[seg_name] = syms
-            except Exception:
-                continue
+        buckets = fetch_cap_buckets()
 
     cols_set = set(close_df.columns)
     seg_rows: List[Dict[str, Any]] = []
+    seg_valid_syms: Dict[str, List[str]] = {}
     for seg_name, index_label, _ in CAP_SEGMENTS:
         syms = [s for s in (buckets.get(seg_name) or []) if s in cols_set]
         if not syms:
@@ -1972,14 +2097,15 @@ def compute_money_flow_payload(
         if not valid_cols:
             continue
         sub = sub[valid_cols]
+        seg_valid_syms[seg_name] = valid_cols
         last = sub.iloc[-1]
         sma20 = sub.iloc[-20:].mean()
         sma10 = sub.iloc[-10:].mean()
         r1w = ((last / sub.iloc[-6]) - 1.0) * 100.0 if len(sub) >= 6 else pd.Series(dtype=float)
         r1m = ((last / sub.iloc[-22]) - 1.0) * 100.0 if len(sub) >= 22 else pd.Series(dtype=float)
         above20 = float(((last > sma20) & sma20.notna()).mean() * 100.0)
-        w1_val = round(float(r1w.dropna().mean()), 2) if not r1w.dropna().empty else 0.0
-        m1_val = round(float(r1m.dropna().mean()), 2) if not r1m.dropna().empty else 0.0
+        w1_val = round(float(r1w.dropna().median()), 2) if not r1w.dropna().empty else 0.0
+        m1_val = round(float(r1m.dropna().median()), 2) if not r1m.dropna().empty else 0.0
         above10 = float(((last > sma10) & sma10.notna()).mean() * 100.0)
         trend = "Up" if (above10 >= 55 and above20 >= 55) else ("Down" if (above10 <= 45 and above20 <= 45) else "Mixed")
         seg_rows.append({
@@ -2002,13 +2128,77 @@ def compute_money_flow_payload(
         for i, r in enumerate(ordered):
             r["points"] += max(0, 3 - i) * wt
 
+    best_1w = max(seg_rows, key=lambda r: float(r["ret_1w_pct"]))
+    best_1m = max(seg_rows, key=lambda r: float(r["ret_1m_pct"]))
+    best_up = max(seg_rows, key=lambda r: float(r["above_20dma_pct"]))
+    for r in seg_rows:
+        r["best_1w"] = (r["name"] == best_1w["name"])
+        r["best_1m"] = (r["name"] == best_1m["name"])
+        r["best_uptrend"] = (r["name"] == best_up["name"])
+
     leader_row = max(seg_rows, key=lambda r: (r["points"], r["ret_1m_pct"]))
     leader_row["leading"] = True
+
+    # 1M equal-weighted indexed curves (base 100 at -22nd session)
+    win = close_df.tail(22).ffill(limit=3)
+    dates_1m = [str(d)[:10] for d in win.index]
+    series_1m: Dict[str, List[float]] = {}
+    for seg_name, syms in seg_valid_syms.items():
+        s_win = win[syms]
+        base = s_win.iloc[0]
+        valid = base[(base.notna()) & (base > 0)].index
+        if len(valid):
+            rel = (s_win[valid].div(base[valid], axis=1) * 100.0).mean(axis=1)
+            series_1m[seg_name] = [round(float(v), 2) if pd.notna(v) else 100.0 for v in rel]
+
+    # Turnover share metrics & weekly 100% stacked shares
+    weekly_shares: List[Dict[str, Any]] = []
+    if turnover_df is not None and not turnover_df.empty and len(turnover_df) >= 25:
+        t_clean = turnover_df.sort_index().fillna(0.0)
+        seg_daily_turn: Dict[str, "pd.Series"] = {}
+        for r in seg_rows:
+            s_cols = [s for s in (buckets.get(r["name"]) or []) if s in t_clean.columns]
+            seg_daily_turn[r["name"]] = t_clean[s_cols].sum(axis=1) if s_cols else pd.Series(0.0, index=t_clean.index)
+
+        turn_mat = pd.DataFrame(seg_daily_turn).fillna(0.0)
+        last5 = turn_mat.iloc[-5:].sum()
+        prev20 = turn_mat.iloc[-25:-5].mean() * 5.0
+        prior_5 = turn_mat.iloc[-25:-20].sum() if len(turn_mat) >= 25 else turn_mat.iloc[:5].sum()
+        tot_last5 = float(last5.sum()) or 1.0
+        tot_prior5 = float(prior_5.sum()) or 1.0
+
+        for r in seg_rows:
+            nm = r["name"]
+            cur_sh = (float(last5[nm]) / tot_last5) * 100.0
+            old_sh = (float(prior_5[nm]) / tot_prior5) * 100.0
+            p20_val = float(prev20[nm])
+            r["share_of_money_pct"] = round(cur_sh, 1)
+            r["share_change_pts"] = round(cur_sh - old_sh, 1)
+            r["money_vs_last_month"] = round(float(last5[nm]) / p20_val, 2) if p20_val > 0 else None
+
+        best_sc = max(seg_rows, key=lambda r: float(r.get("share_change_pts") or -999))
+        for r in seg_rows:
+            r["best_share_change"] = (r["name"] == best_sc["name"])
+
+        n_weeks = min(12, len(turn_mat) // 5)
+        start_idx = len(turn_mat) - (n_weeks * 5)
+        for w in range(n_weeks):
+            sl = turn_mat.iloc[start_idx + w * 5 : start_idx + (w + 1) * 5]
+            sums = sl.sum()
+            tot_w = float(sums.sum()) or 1.0
+            end_ymd = str(sl.index[-1])[:10]
+            weekly_shares.append({
+                "end": end_ymd,
+                "shares": {nm: round((float(sums[nm]) / tot_w) * 100.0, 1) for nm in turn_mat.columns},
+            })
+
     return {
         "asof": asof_ymd,
         "max_points": 12,
         "leader": leader_row["name"],
         "segments": seg_rows,
+        "indexed_1m": {"dates": dates_1m, "series": series_1m},
+        "weekly_shares": weekly_shares,
     }
 
 
