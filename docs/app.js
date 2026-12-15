@@ -18,7 +18,7 @@
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer", "faq"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "rotation", "journal", "tools", "faq"]);
+  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "rotation", "journal", "tools", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -3017,6 +3017,7 @@
       journal: "journalView",
       tools: "toolsView",
       faq: "faqView",
+      learn: "learnView",
     };
     Object.entries(viewIds).forEach(([k, id]) => {
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
@@ -3030,7 +3031,7 @@
     document.querySelector(".mobile-filters")?.classList.toggle("hidden", !isScanner);
     document.getElementById("statusPills")?.classList.toggle("hidden", isScanner);
     document.getElementById("breadcrumbTf")?.classList.toggle("hidden", !isScanner);
-    document.getElementById("chartInspectorSection")?.classList.toggle("hidden", view === "faq");
+    document.getElementById("chartInspectorSection")?.classList.toggle("hidden", view === "faq" || view === "learn");
 
     const crumbGroup = document.getElementById("breadcrumbGroup");
     const crumbSection = document.getElementById("breadcrumbSection");
@@ -3050,6 +3051,7 @@
         journal: "Trading",
         tools: "Trading",
         faq: "Help",
+        learn: "Help",
       };
       const labelMap = {
         scanner: "Breakouts",
@@ -3066,6 +3068,7 @@
         journal: "Journal",
         tools: "Tools",
         faq: "FAQ",
+        learn: "Learning Library",
       };
       const key = scrollTargetId || view;
       if (crumbGroup) crumbGroup.textContent = groupMap[key] || "Scanner";
@@ -3078,6 +3081,10 @@
 
     if (view === "faq") {
       ensureFaqLoadedAndRender(opts && opts.faqId);
+    }
+
+    if (view === "learn") {
+      ensureLearnLoadedAndRender();
     }
 
     if (ANALYTICS_TOOL_VIEWS.has(view)) {
@@ -3159,6 +3166,7 @@
     if (nav === "signals") switchView("signals", "signals", navOpts);
     else if (nav === "outcomes") switchView("outcomes", null, navOpts);
     else if (nav === "faq") switchView("faq", null, navOpts);
+    else if (nav === "learn") switchView("learn", null, navOpts);
     else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
     else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }
@@ -4407,6 +4415,7 @@
     loadPromotions();
     await loadSummary(false);
     loadSectorMetaLight();
+    initQuotesStrip();
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
     document.getElementById("dataCheckFooter")?.addEventListener("toggle", (e) => {
       if (e.target && e.target.open) renderDataCheckFooter(true);
@@ -4434,6 +4443,136 @@
           return `<div class="dc-row"><span class="dc-file">${esc(r.file)}</span><span class="dc-badge ${cls}">${esc(r.status)}</span><span class="dc-asof">${esc(r.asOf)}</span><span class="dc-det">${esc(r.details)}</span></div>`;
         }).join("");
       }
+    });
+  }
+
+  const learnState = { loaded: false, data: null, query: "" };
+
+  async function ensureLearnLoadedAndRender() {
+    const host = document.getElementById("learnView");
+    if (!host) return;
+    if (!learnState.loaded) {
+      host.innerHTML = '<div class="sec-block"><div class="empty-state-box">Loading Learning Library...</div></div>';
+      try {
+        await loadScriptOnce("learn.js?v=20261215a");
+        const resp = await fetch("data/learn/chapters.json", { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        learnState.data = await resp.json();
+        learnState.loaded = true;
+      } catch (err) {
+        host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Couldn't load Learning Library (${esc(err.message)}).</div></div>`;
+        return;
+      }
+    }
+    renderLearnView();
+  }
+
+  function renderLearnView() {
+    const host = document.getElementById("learnView");
+    const L = window.TightCoilLearn;
+    if (!host || !L || !learnState.data) return;
+    const chapters = learnState.data.chapters || [];
+    const readSet = L.loadReadSet();
+    const prog = L.computeProgress(chapters, readSet);
+    const shown = L.filterChapters(chapters, learnState.query);
+
+    host.innerHTML = `
+      <section class="sec-block">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">HELP &middot; TRADER LEARNING LIBRARY</div>
+            <h2 class="sec-title">Learning Library</h2>
+            <p class="hint">${esc(learnState.data.disclaimer || "Educational only. Not investment advice.")} &middot; Reviewed ${esc(learnState.data.reviewed || "")}</p>
+          </div>
+          <span class="idx-chip bg-yellow">${prog.readCount} of ${prog.total} read (${prog.pct}%)</span>
+        </div>
+        <div class="tc-controls-row" style="margin-bottom:14px;">
+          <input type="search" id="learnSearchInp" class="search-input" placeholder="Search chapters or rules..." value="${esc(learnState.query)}" style="max-width:340px;" />
+        </div>
+        <div class="sections-stack">
+          ${shown.length ? shown.map((ch) => {
+            const isRead = readSet.has(ch.id);
+            return `
+              <article class="card-frame sd-panel-pad">
+                <div class="sd-sub-head">
+                  <div>
+                    <span class="idx-chip ${isRead ? "bg-mint" : "bg-cyan"}">CH ${ch.num}</span>
+                    <strong style="margin-left:8px;">${esc(ch.title)}</strong>
+                    <span class="hint" style="margin-left:6px;">${ch.readTimeMin} min read</span>
+                  </div>
+                  <button type="button" class="press btn-sm" data-learn-toggle="${esc(ch.id)}">${isRead ? "Read ✓" : "Mark as read"}</button>
+                </div>
+                <p style="margin:8px 0;">${esc(ch.body)}</p>
+                <ul class="hint" style="margin:0;padding-left:18px;">
+                  ${(ch.takeaways || []).map((t) => `<li>${esc(t)}</li>`).join("")}
+                </ul>
+              </article>`;
+          }).join("") : '<div class="empty-state-box">No chapters match your search.</div>'}
+        </div>
+      </section>`;
+
+    host.querySelector("#learnSearchInp")?.addEventListener("input", (e) => {
+      learnState.query = e.target.value || "";
+      renderLearnView();
+    });
+    host.querySelectorAll("[data-learn-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-learn-toggle");
+        const cur = L.loadReadSet();
+        if (cur.has(id)) cur.delete(id);
+        else cur.add(id);
+        L.saveReadSet(cur);
+        renderLearnView();
+      });
+    });
+  }
+
+  let quotesTimer = null;
+  let quotesEtag = "";
+
+  async function pollQuotesOnce() {
+    const slot = document.getElementById("quotesStrip");
+    if (!slot || (typeof document !== "undefined" && document.hidden)) return;
+    try {
+      const headers = quotesEtag ? { "If-None-Match": quotesEtag } : {};
+      const resp = await fetch("data/quotes.json", { headers, cache: "no-store", credentials: "omit" });
+      if (resp.status === 304) return;
+      if (!resp.ok) {
+        slot.classList.add("hidden");
+        return;
+      }
+      quotesEtag = resp.headers.get("ETag") || quotesEtag;
+      const data = await resp.json();
+      const quotes = Array.isArray(data.quotes) ? data.quotes : [];
+      if (!quotes.length) {
+        slot.classList.add("hidden");
+        return;
+      }
+      const rawSt = String(data.state || "FINAL").toUpperCase();
+      const stLabel = (rawSt === "FINAL" || rawSt === "STALE" || rawSt === "DELAYED") ? rawSt : "DELAYED";
+      slot.classList.remove("hidden");
+      slot.innerHTML = `
+        <span class="qs-badge">${esc(stLabel)} &middot; ${esc(data.asof_ist || "")}</span>
+        ${quotes.map((q) => {
+          const chg = Number(q.chg_pct);
+          const cls = Number.isFinite(chg) ? (chg >= 0 ? "pos" : "neg") : "";
+          const chgTxt = Number.isFinite(chg) ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "—";
+          return `<span class="qs-item"><strong>${esc(q.name)}</strong> <span class="${cls}">${esc(chgTxt)}</span></span>`;
+        }).join("")}`;
+      if (stLabel === "FINAL" && quotesTimer) {
+        clearInterval(quotesTimer);
+        quotesTimer = null;
+      }
+    } catch (e) {}
+  }
+
+  function initQuotesStrip() {
+    pollQuotesOnce();
+    if (!quotesTimer) {
+      quotesTimer = setInterval(pollQuotesOnce, 60000);
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) pollQuotesOnce();
     });
   }
 
