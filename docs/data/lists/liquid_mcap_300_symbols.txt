@@ -1,4 +1,4 @@
-# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-15 13:21:27 IST
+# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-15 13:51:43 IST
 20MICRONS
 360ONE
 3BBLACKBIO
@@ -315,6 +315,7 @@ CROMPTON
 CSBBANK
 CSM
 CUB
+CUBEXTUB
 CUMMINSIND
 CUPID
 CYIENT
@@ -768,6 +769,7 @@ KITEX
 KKCL
 KMCSHIL
 KMEW
+KMSUGAR
 KNACK
 KNRCON
 KOLTEPATIL
