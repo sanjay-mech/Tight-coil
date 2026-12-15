@@ -343,6 +343,8 @@
           </div>
         </div>
 
+        <div id="market-read" data-src="market-read.json" style="margin-bottom:14px;"></div>
+
         <div class="bento-grid ${hasNifty ? "sd-bento-4" : "sd-bento-3"}">
           <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">&gt; 50-DMA Breadth</span><span class="bento-tag bg-mint">BREADTH</span></div><div class="bento-val">${fmtNum(today.p50, 1)}%</div><div class="bento-sub">${esc(trackedFmt)} (Sectors)</div></div>
           ${hasNifty ? `<div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Nifty vs 52W High</span><span class="bento-tag bg-cyan">INDEX</span></div><div class="bento-val">${fmtNum(readData.nifty_pct_from_high, 1)}%</div><div class="bento-sub">Distance from 52W peak</div></div>` : ""}
@@ -424,6 +426,14 @@
     });
     host.querySelector("#sdGoRotationBtn")?.addEventListener("click", () => app().goTo("rotation"));
     host.querySelector("#sdGoSwingBtn")?.addEventListener("click", () => app().goTo("swing"));
+    const mrRoot = host.querySelector("#market-read");
+    if (mrRoot && window.MarketRead && typeof window.MarketRead.mount === "function") {
+      const mrSrc = mrRoot.getAttribute("data-src") || "market-read.json";
+      fetch(mrSrc, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && document.body.contains(mrRoot)) window.MarketRead.mount(mrRoot, d); })
+        .catch(() => {});
+    }
     host.querySelectorAll("[data-filter-ind]").forEach((b) => {
       b.addEventListener("click", (e) => {
         e.stopPropagation();

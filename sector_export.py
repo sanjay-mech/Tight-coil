@@ -752,7 +752,103 @@ def refresh_sector_data(
             if (sector_dir / fn).exists():
                 summary["kept_seeded"].append(fn)
 
+    try:
+        read_final = _read_existing_json(sector_dir / "read.json")
+        sectors_final = _read_existing_json(sector_dir / "sectors.json")
+        if read_final:
+            mr_payload = build_market_read_payload(read_final, sectors_final)
+            mr_path = sector_dir.parent.parent / "market-read.json"
+            _atomic_write_json(mr_path, mr_payload, compact=True)
+            if "market-read.json" not in summary["updated"]:
+                summary["updated"].append("market-read.json")
+    except Exception as exc:
+        log.warning("Failed writing market-read.json (%s)", exc)
+
     return summary
+
+
+_MR_TONES = {
+    "strength": "Broad strength",
+    "healthy": "Healthy, improving",
+    "mixed": "Mixed",
+    "soft": "Soft",
+    "weak": "Broad weakness",
+}
+
+
+def build_market_read_payload(
+    read_payload: Dict[str, Any],
+    sectors_payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Build docs/market-read.json in the format expected by market-read.js."""
+    verdict_raw = str((read_payload or {}).get("verdict") or "mixed").strip().lower()
+    tone = "mixed"
+    for k, lbl in _MR_TONES.items():
+        if verdict_raw == k or verdict_raw == lbl.lower():
+            tone = k
+            break
+    if verdict_raw in ("bullish", "strong"):
+        tone = "strength"
+    elif verdict_raw in ("bearish",):
+        tone = "weak"
+    label = _MR_TONES.get(tone, "Mixed")
+
+    today = (read_payload or {}).get("today") or {}
+    parts: List[str] = []
+    if today.get("p50") is not None:
+        parts.append(f"{today['p50']}% of stocks sit above their 50-day average.")
+    if today.get("h1") is not None and today.get("l1") is not None:
+        h1, l1 = today["h1"], today["l1"]
+        seg = f"{h1} stocks hit a one-month high against {l1} one-month lows"
+        if today.get("h6") is not None and today.get("l6") is not None:
+            seg += f", and {today['h6']} reached six-month highs against {today['l6']} lows"
+        parts.append(seg + ".")
+    top_secs = [
+        str(s.get("sector") or "").strip()
+        for s in ((sectors_payload or {}).get("top_sectors") or [])
+        if isinstance(s, dict) and s.get("sector")
+    ]
+    if top_secs:
+        if len(top_secs) >= 3:
+            parts.append(f"{top_secs[0]} leads the sector table; {top_secs[1]} and {top_secs[2]} follow.")
+        elif len(top_secs) == 2:
+            parts.append(f"{top_secs[0]} leads the sector table; {top_secs[1]} follows.")
+        else:
+            parts.append(f"{top_secs[0]} leads the sector table.")
+    nifty_off = (read_payload or {}).get("nifty_pct_from_high")
+    if nifty_off is not None:
+        try:
+            parts.append(f"The Nifty 50 is {abs(float(nifty_off)):.1f}% under its one-year high.")
+        except (TypeError, ValueError):
+            pass
+    text = " ".join(parts).strip() or str((read_payload or {}).get("summary_text") or "")
+
+    days: List[Dict[str, Any]] = []
+    for row in ((read_payload or {}).get("history") or []):
+        if not isinstance(row, dict):
+            continue
+        d = str(row.get("date") or "").strip()
+        t = str(row.get("read") or "").strip().lower()
+        if not d or t not in _MR_TONES:
+            continue
+        item: Dict[str, Any] = {"d": d, "t": t}
+        if row.get("p50") is not None:
+            item["a50"] = row["p50"]
+        if row.get("n1") is not None:
+            item["nh"] = row["n1"]
+        days.append(item)
+    days.sort(key=lambda r: r["d"])
+
+    return {
+        "read": {
+            "tone": tone,
+            "label": label,
+            "text": text,
+        },
+        "history": {
+            "days": days,
+        },
+    }
 
 
 def _read_sym_txt(path: Path) -> List[str]:
