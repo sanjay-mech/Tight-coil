@@ -253,12 +253,16 @@
     const sortArrow = (k) => (st.sortKey === k ? (st.sortAsc ? " &#9650;" : " &#9660;") : "");
     const ariaSort = (k) => (st.sortKey === k ? (st.sortAsc ? "ascending" : "descending") : "none");
 
+    const basisLabel = window.TightCoilStatusBadge?.formatBreadthBasisTag
+      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: closesData.asof || "-", basis: closesData.basis || "close", state: closesData.state })
+      : `Close-basis · FINAL as of ${closesData.asof || "-"}`;
+
     host.innerHTML = `
       <div class="sec-block">
         <div class="sec-head">
           <div>
             <h2>Breadth Explorer</h2>
-            <p class="hint">Scan ${esc((closesData.symbols || []).length)} tracked stocks across up to ${esc((closesData.dates || []).length)} trading days (as of ${esc(closesData.asof || "-")}).</p>
+            <p class="hint">Scan ${esc((closesData.symbols || []).length)} tracked stocks across up to ${esc((closesData.dates || []).length)} trading days (${esc(basisLabel)}, EOD IST).</p>
           </div>
           <div id="tcBxExportSlot"></div>
         </div>

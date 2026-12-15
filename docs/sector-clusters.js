@@ -42,12 +42,16 @@
       : allRows.filter((r) => r.h3m_count > 0 || r.h1m_count > 0);
     const visibleRows = activeRows.length ? activeRows : allRows;
 
+    const basisLabel = window.TightCoilStatusBadge?.formatBreadthBasisTag
+      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: data.asof || "-", basis: data.basis || "close", state: data.state })
+      : `Close-basis · FINAL as of ${data.asof || "-"}`;
+
     host.innerHTML = `
       <div class="sec-block">
         <div class="sec-head">
           <div>
             <h2>High Clusters</h2>
-            <p class="hint">Industries (min ${data.min_stocks || 3} stocks) ranked by the share closing at a 3-month high today, paired with 1-month high breadth. (As of ${esc(data.asof || "-")})</p>
+            <p class="hint">Industries (min ${data.min_stocks || 3} stocks) ranked by the share closing at a 3-month high today, paired with 1-month high breadth. (${esc(basisLabel)}, EOD IST)</p>
           </div>
           <div id="tcClustersExportSlot"></div>
         </div>

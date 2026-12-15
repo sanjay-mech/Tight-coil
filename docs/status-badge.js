@@ -63,11 +63,26 @@
     if (o.title) el.setAttribute("title", String(o.title));
   }
 
+  function formatBreadthBasisTag(opts) {
+    const o = opts || {};
+    const basisRaw = String(o.basis || "close").toLowerCase();
+    const basisLabel = basisRaw === "intraday" ? "Intraday-basis" : "Close-basis";
+    const asOf = String(o.asOf || o.asof || "").trim();
+    const rawState = String(o.state || (o.isStale ? "STALE" : (basisRaw === "intraday" ? "DELAYED" : "FINAL"))).toUpperCase();
+    const stateLabel = rawState === "STALE"
+      ? (asOf ? `STALE since ${asOf}` : "STALE")
+      : (rawState === "DELAYED"
+        ? (asOf ? `DELAYED as of ${asOf}` : "DELAYED")
+        : (asOf ? `FINAL as of ${asOf}` : "FINAL"));
+    return `${basisLabel} \u00b7 ${stateLabel}`;
+  }
+
   return {
     ALLOWED_STATES,
     formatStatusLabel,
     statusCssClass,
     buildStatusText,
     renderStatusElement,
+    formatBreadthBasisTag,
   };
 }));

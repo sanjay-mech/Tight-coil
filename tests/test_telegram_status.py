@@ -101,7 +101,7 @@ def test_private_test_without_admin_chat_records_no_private_chat(tmp_path, monke
 
 def test_refresh_without_send_preserves_last_send_fields(tmp_path, monkeypatch):
     status_path = tmp_path / "telegram_status.json"
-    now = datetime(2026, 12, 14, 15, 20, 0, tzinfo=IST)
+    now = datetime.now(IST).replace(microsecond=0)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456789:FakeTelegramTokenForTest_0123456789abcde")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100111222333")
     monkeypatch.delenv("TELEGRAM_ADMIN_CHAT_ID", raising=False)

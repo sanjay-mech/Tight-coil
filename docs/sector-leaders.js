@@ -241,12 +241,16 @@
     const sortArrow = (k) => (st.sortKey === k ? (st.sortAsc ? " &#9650;" : " &#9660;") : "");
     const ariaSort = (k) => (st.sortKey === k ? (st.sortAsc ? "ascending" : "descending") : "none");
 
+    const basisLabel = window.TightCoilStatusBadge?.formatBreadthBasisTag
+      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: leadersData.asof || "-", basis: leadersData.basis || "close", state: leadersData.state })
+      : `Close-basis · FINAL as of ${leadersData.asof || "-"}`;
+
     host.innerHTML = `
       <div class="sec-block">
         <div class="sec-head">
           <div>
             <h2>Sector Leaders</h2>
-            <p class="hint">Each row averages daily, weekly, monthly, and 3-month returns equally across its tracked stocks; &ldquo;Up N of M&rdquo; shows how many finished positive today. (As of ${esc(leadersData.asof || "-")}, ${leadersData.tracked_count || 0} tracked)</p>
+            <p class="hint">Each row averages daily, weekly, monthly, and 3-month returns equally across its tracked stocks; &ldquo;Up N of M&rdquo; shows how many finished positive today. (${esc(basisLabel)}, ${leadersData.tracked_count || 0} tracked, EOD IST)</p>
           </div>
           <div id="tcLeadersExportSlot"></div>
         </div>

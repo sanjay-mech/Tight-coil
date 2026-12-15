@@ -202,7 +202,10 @@
       const block = getActiveBlock();
       const dates = block.dates || [];
       if (dateStamp) {
-        dateStamp.textContent = dates.length ? `${dates[0]} -> ${dates[dates.length - 1]}` : (data.asof || "");
+        const basisTxt = window.TightCoilStatusBadge?.formatBreadthBasisTag
+          ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: data.asof || "-", basis: data.basis || "close", state: data.state })
+          : `Close-basis · FINAL as of ${data.asof || "-"}`;
+        dateStamp.textContent = dates.length ? `${dates[0]} -> ${dates[dates.length - 1]} (${basisTxt})` : basisTxt;
       }
 
       const pad = { l: 42, r: 18, t: 22, b: 34 };

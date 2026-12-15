@@ -290,6 +290,11 @@
     const hasNifty = readData.nifty_pct_from_high != null && Number.isFinite(Number(readData.nifty_pct_from_high));
     const trackedN = Number(readData.total_stocks || 0);
     const trackedFmt = trackedN ? `${trackedN.toLocaleString("en-IN")} tracked` : "Sectors";
+    const basisTag = (opts) => (window.TightCoilStatusBadge && typeof window.TightCoilStatusBadge.formatBreadthBasisTag === "function")
+      ? window.TightCoilStatusBadge.formatBreadthBasisTag(opts)
+      : `${(opts && opts.basis === "intraday") ? "Intraday-basis" : "Close-basis"} \u00b7 FINAL as of ${(opts && opts.asOf) || "-"}`;
+    const readBasisLabel = basisTag({ asOf: readData.asof || "-", basis: readData.basis || "close", state: readData.state });
+    const hlBasisLabel = basisTag({ asOf: highsData.asof || readData.asof || "-", basis: highsData.basis || "close", state: highsData.state });
 
     host.innerHTML = `
       ${focus ? `
@@ -305,9 +310,9 @@
       <section class="sec-block">
         <div class="sec-head">
           <div>
-            <div class="eyebrow">SECTORS BREADTH &middot; ${esc(trackedFmt.toUpperCase())} &middot; AS OF ${esc(readData.asof || "-")}</div>
+            <div class="eyebrow">SECTORS BREADTH &middot; ${esc(trackedFmt.toUpperCase())} &middot; ${esc(readBasisLabel.toUpperCase())}</div>
             <h2 class="sec-title">Market Read: <span class="idx-chip ${verdictCls}">${esc(verdict)}</span></h2>
-            <p class="hint">${esc(readData.summary_text || `Evaluating ${trackedFmt} NSE stocks (separate from Tight-Coil scanner universe).`)}</p>
+            <p class="hint">${esc(readData.summary_text || `Evaluating ${trackedFmt} NSE stocks (separate from Tight-Coil scanner universe).`)} (EOD close-basis, refreshed after close in IST.)</p>
           </div>
           <div class="card-actions">
             <button type="button" class="press btn-sm" id="sdGoRotationBtn">Rotation (RRG) &rarr;</button>
@@ -324,7 +329,7 @@
 
         <div class="sd-split-2" style="margin-top:14px;">
           <div class="card-frame sd-panel-pad">
-            <div class="sd-sub-head"><strong>Fresh Highs vs Lows</strong><span class="hint">${esc(highsData.asof || readData.asof || "")}</span></div>
+            <div class="sd-sub-head"><strong>Fresh Highs vs Lows</strong><span class="hint">${esc(hlBasisLabel)}</span></div>
             <div class="sd-hl-list">${hlHtml || '<div class="hint">No horizon counts available.</div>'}</div>
           </div>
 

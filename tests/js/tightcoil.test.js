@@ -493,3 +493,19 @@ test("Telegram bot status formatting handles missing, OK today, failed with date
   assert.equal(failedOld.countsText, "Sent today 0 \u00b7 Failed today 2");
   assert.equal(failedOld.isStale, true);
 });
+
+test("Task A: formatBreadthBasisTag distinguishes close vs intraday and FINAL/DELAYED/STALE", () => {
+  const statusBadge = require(path.join(rootDir, "docs", "status-badge.js"));
+  assert.equal(
+    statusBadge.formatBreadthBasisTag({ asOf: "2026-12-11", basis: "close" }),
+    "Close-basis \u00b7 FINAL as of 2026-12-11"
+  );
+  assert.equal(
+    statusBadge.formatBreadthBasisTag({ asOf: "14:15 IST", basis: "intraday" }),
+    "Intraday-basis \u00b7 DELAYED as of 14:15 IST"
+  );
+  assert.equal(
+    statusBadge.formatBreadthBasisTag({ asOf: "2026-12-11", basis: "close", isStale: true }),
+    "Close-basis \u00b7 STALE since 2026-12-11"
+  );
+});
