@@ -1117,6 +1117,57 @@ def compute_signal_outcomes(
     }
 
 
+def _load_signal_market_context(sector_dir: Path) -> Dict[str, Any]:
+    """Read current breadth/RS/industry-rank context for logging on new signals."""
+    ctx: Dict[str, Any] = {
+        "verdict": "",
+        "p50": None,
+        "thrust": None,
+        "breadth_asof": "",
+        "rs_by_symbol": {},
+        "industry_rank_by_symbol": {},
+    }
+    try:
+        read_path = sector_dir / "read.json"
+        if read_path.exists():
+            rd = json.loads(read_path.read_text(encoding="utf-8"))
+            ctx["verdict"] = str(rd.get("verdict") or "").strip()
+            ctx["breadth_asof"] = str(rd.get("asof") or "").strip()
+            today = rd.get("today") or {}
+            if today.get("p50") is not None:
+                ctx["p50"] = today.get("p50")
+            hist = rd.get("history") or []
+            if hist and isinstance(hist[-1], dict) and hist[-1].get("thrust") is not None:
+                ctx["thrust"] = hist[-1].get("thrust")
+    except Exception:
+        pass
+    try:
+        rs_path = sector_dir / "rs.json"
+        if rs_path.exists():
+            rsd = json.loads(rs_path.read_text(encoding="utf-8"))
+            stocks = rsd.get("stocks") or {}
+            ctx["rs_by_symbol"] = {
+                str(sym).upper(): row.get("rs")
+                for sym, row in stocks.items()
+                if isinstance(row, dict) and row.get("rs") is not None
+            }
+    except Exception:
+        pass
+    try:
+        sec_path = sector_dir / "sectors.json"
+        if sec_path.exists():
+            sd = json.loads(sec_path.read_text(encoding="utf-8"))
+            lkp = sd.get("lookup_by_symbol") or {}
+            ctx["industry_rank_by_symbol"] = {
+                str(sym).upper(): row.get("rank")
+                for sym, row in lkp.items()
+                if isinstance(row, dict) and row.get("rank") is not None
+            }
+    except Exception:
+        pass
+    return ctx
+
+
 def _read_recent_signals(csv_path: Path, limit: int = DEFAULT_SIGNALS_TAIL) -> List[Dict[str, str]]:
     if not csv_path.exists():
         return []
@@ -1393,6 +1444,7 @@ def run_export(
     # Append new signals & reconcile forming statuses cleanly in signals_log.csv
     signals_csv = root / str(cfg.get("signals_log_csv", "signals_log.csv"))
     existing_log_keys: Set[Tuple[str, str, str]] = set()
+    signal_ctx = _load_signal_market_context(output_dir / "sector")
     append_signals_log(
         signals_csv,
         evals=all_evals_flat,
@@ -1400,6 +1452,7 @@ def run_export(
         scan_ts=now,
         cfg=cfg,
         all_evals=all_evals_flat,
+        market_context=signal_ctx,
     )
 
     if prev_summary_keys and new_breakouts_for_alert:

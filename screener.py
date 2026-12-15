@@ -931,6 +931,21 @@ def send_telegram_alert(text: str, parse_mode: Optional[str] = None) -> bool:
         return False
 
 
+SIGNALS_LOG_FIELDS: List[str] = [
+    "timestamp",
+    "timeframe",
+    "symbol",
+    "close",
+    "confirmed",
+    "market_verdict",
+    "p50_dma",
+    "thrust",
+    "rs_rating",
+    "industry_rank",
+    "breadth_asof",
+]
+
+
 def append_signals_log(
     csv_path: Path,
     evals: Sequence[RuleEval],
@@ -938,6 +953,7 @@ def append_signals_log(
     scan_ts: Optional[dt.datetime] = None,
     cfg: Dict[str, Any] = CONFIG,
     all_evals: Optional[Sequence[RuleEval]] = None,
+    market_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, List[Dict[str, str]]]:
     """Append newly triggered signals and reconcile forming -> True/faded confirmation status."""
     transitions: Dict[str, List[Dict[str, str]]] = {"confirmed": [], "faded": []}
@@ -976,6 +992,12 @@ def append_signals_log(
                         "symbol": str(r.get("symbol", "")).strip(),
                         "close": str(r.get("close", "")).strip(),
                         "confirmed": conf_norm,
+                        "market_verdict": str(r.get("market_verdict") or "").strip(),
+                        "p50_dma": str(r.get("p50_dma") or "").strip(),
+                        "thrust": str(r.get("thrust") or "").strip(),
+                        "rs_rating": str(r.get("rs_rating") or "").strip(),
+                        "industry_rank": str(r.get("industry_rank") or "").strip(),
+                        "breadth_asof": str(r.get("breadth_asof") or "").strip(),
                     }
                     key = (row_d["timestamp"], row_d["timeframe"], row_d["symbol"])
                     prev = deduped.get(key)
@@ -1032,6 +1054,14 @@ def append_signals_log(
                     transitions["faded"].append(dict(row_d))
                     changed = True
 
+    ctx = market_context or {}
+    ctx_verdict = str(ctx.get("verdict") or "").strip()
+    ctx_p50 = "" if ctx.get("p50") is None or ctx.get("p50") == "" else f"{float(ctx['p50']):.1f}"
+    ctx_thrust = "" if ctx.get("thrust") is None or ctx.get("thrust") == "" else str(int(round(float(ctx["thrust"]))))
+    ctx_asof = str(ctx.get("breadth_asof") or "").strip()
+    rs_map = ctx.get("rs_by_symbol") or {}
+    rank_map = ctx.get("industry_rank_by_symbol") or {}
+
     new_rows = [e for e in evals if e.is_new and e.passed_required]
     for e in new_rows:
         ts_str = e.timestamp.strftime("%Y-%m-%d %H:%M:%S%z")
@@ -1041,6 +1071,8 @@ def append_signals_log(
         existing_keys.add(key)
         if recorded_keys is not None:
             recorded_keys.add(key)
+        sym_rs = rs_map.get(e.symbol)
+        sym_rank = rank_map.get(e.symbol)
         existing_rows.append(
             {
                 "timestamp": ts_str,
@@ -1048,6 +1080,12 @@ def append_signals_log(
                 "symbol": e.symbol,
                 "close": f"{e.close:.2f}",
                 "confirmed": "False" if e.is_forming else "True",
+                "market_verdict": ctx_verdict,
+                "p50_dma": ctx_p50,
+                "thrust": ctx_thrust,
+                "rs_rating": "" if sym_rs is None or sym_rs == "" else str(sym_rs),
+                "industry_rank": "" if sym_rank is None or sym_rank == "" else str(sym_rank),
+                "breadth_asof": ctx_asof,
             }
         )
         changed = True
@@ -1055,7 +1093,7 @@ def append_signals_log(
     if changed:
         tmp = csv_path.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=["timestamp", "timeframe", "symbol", "close", "confirmed"])
+            writer = csv.DictWriter(fh, fieldnames=SIGNALS_LOG_FIELDS, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(existing_rows)
         tmp.replace(csv_path)
