@@ -374,18 +374,24 @@
               </div>
 
               <div class="sw-diag-card" style="margin-top:12px;">
-                <div class="sw-diag-head">
-                  <strong>Risk &amp; trail context</strong>
-                  <span class="sw-glance-pill">Breadth ${fmtNum(brNow, 2)} &middot; ${esc(brLabel)}</span>
+                <div style="margin-bottom:6px;">
+                  <strong>Profit booking</strong>
                 </div>
-                <ul class="sw-chk-list" style="margin-top:6px;">
-                  ${brNow < 0.50
-                    ? `<li>&rarr; Narrow breadth environment: tighter initial stops and smaller position sizes help limit drawdowns.</li>
-                       <li>&rarr; Educational note: partial profit-taking at 2R&ndash;3R reduces exposure during choppy sessions.</li>`
-                    : `<li>&rarr; Constructive breadth environment: trailing remaining size along the 10-EMA or 21-EMA helps capture trends.</li>
-                       <li>&rarr; Educational note: scale out into strength while keeping stops at breakeven.</li>`}
-                </ul>
-                <div style="margin-top:8px;">
+                <div style="margin-bottom:8px;">
+                  <span class="sw-pb-pill"><span class="sw-pb-dot ${brNow >= 0.60 ? "is-sup" : brNow >= 0.45 ? "is-mix" : "is-cau"}"></span>Breadth ${fmtNum(brNow, 2)} &middot; ${brNow >= 0.60 ? "Strong: trail winners" : brNow >= 0.45 ? "Mixed: scale gradually" : "Weak: book fast"}</span>
+                </div>
+                <div class="sw-pb-rows">
+                  ${brNow < 0.45
+                    ? `<div class="sw-pb-row">&rarr; Book 50% at 2R to 5R.</div>
+                       <div class="sw-pb-row">&rarr; Trail the other 50% on the 10 EMA.</div>`
+                    : brNow < 0.60
+                      ? `<div class="sw-pb-row">&rarr; Book 30%&ndash;50% at 3R to 5R.</div>
+                         <div class="sw-pb-row">&rarr; Trail the remaining size on the 10 or 21 EMA.</div>`
+                      : `<div class="sw-pb-row">&rarr; Scale partial profits into strength at 4R+.</div>
+                         <div class="sw-pb-row">&rarr; Trail the core position on the 10 or 21 EMA.</div>`}
+                </div>
+                <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span class="hint">Educational framework only, not financial advice.</span>
                   <button type="button" class="press btn-sm" id="swJumpToolsBtn">Open Position Size Calculator &rarr;</button>
                 </div>
               </div>

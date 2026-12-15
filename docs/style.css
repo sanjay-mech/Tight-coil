@@ -8008,6 +8008,40 @@ a.sd-more-item {
   margin-top: 2px;
 }
 
+.sw-pb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1.5px solid var(--edge);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-2);
+}
+
+.sw-pb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.sw-pb-dot.is-cau { background: #dc2626; }
+.sw-pb-dot.is-mix { background: #d97706; }
+.sw-pb-dot.is-sup { background: #16a34a; }
+
+.sw-pb-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.sw-pb-row {
+  padding: 7px 0;
+  border-top: 1px solid var(--edge-soft, rgba(128,128,128,0.22));
+  font-size: 13px;
+}
+
 .sd-quote-foot {
   display: flex;
   align-items: center;
