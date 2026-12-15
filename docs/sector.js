@@ -390,7 +390,7 @@
           </div>
         </div>
         ${(flowData && Array.isArray(flowData.segments) && flowData.segments.length) ? `
-          <div class="card-frame sd-panel-pad" style="margin-top:14px;">
+          <div class="card-frame sd-panel-pad sd-flow-card" style="margin-top:14px;">
             <div class="sd-sub-head">
               <div>
                 <strong>Cap-Size Rotation (Money Flow)</strong>
@@ -398,22 +398,31 @@
               </div>
               <span class="pill pill-muted num">Max ${esc(flowData.max_points || 12)} pts</span>
             </div>
-            <div class="table-scroll" style="margin-top:8px;">
-              <table class="data-table">
+            <div class="table-scroll" style="margin-top:10px;">
+              <table class="sd-flow-tbl">
                 <thead>
                   <tr><th>Segment</th><th class="r">Points</th><th class="r">1M%</th><th class="r">1W%</th><th class="r">&gt;20-DMA</th><th class="r">Trend</th><th class="r">Stocks</th></tr>
                 </thead>
                 <tbody>
-                  ${flowData.segments.map((sg) => `
-                    <tr>
+                  ${flowData.segments.map((sg) => {
+                    const maxPts = Number(flowData.max_points || 12) || 12;
+                    const pts = Number(sg.points || 0);
+                    const pctW = Math.max(0, Math.min(100, (pts / maxPts) * 100));
+                    const m1 = Math.abs(Number(sg.ret_1m_pct || 0)) < 0.05 ? 0 : Number(sg.ret_1m_pct || 0);
+                    const w1 = Math.abs(Number(sg.ret_1w_pct || 0)) < 0.05 ? 0 : Number(sg.ret_1w_pct || 0);
+                    const tr = String(sg.trend || "-");
+                    const trCls = tr === "Up" ? "bg-mint" : tr === "Down" ? "bg-coral" : "bg-yellow";
+                    return `
+                    <tr class="${sg.leading ? "is-lead" : ""}">
                       <td><strong>${esc(sg.name)}</strong> <span class="hint">(${esc(sg.index)})</span>${sg.leading ? ' <span class="idx-chip bg-mint">LEADING</span>' : ""}</td>
-                      <td class="r num"><strong>${esc(sg.points)}</strong>/${esc(flowData.max_points || 12)}</td>
-                      <td class="r num ${Number(sg.ret_1m_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1m_pct) >= 0 ? "+" : ""}${fmtNum(sg.ret_1m_pct, 1)}%</td>
-                      <td class="r num ${Number(sg.ret_1w_pct) >= 0 ? "pos" : "neg"}">${Number(sg.ret_1w_pct) >= 0 ? "+" : ""}${fmtNum(sg.ret_1w_pct, 1)}%</td>
+                      <td class="r num"><span class="sd-flow-bar"><i style="width:${pctW.toFixed(0)}%"></i></span><strong>${esc(pts)}</strong>/${esc(maxPts)}</td>
+                      <td class="r num ${m1 >= 0 ? "pos" : "neg"}">${m1 > 0 ? "+" : ""}${fmtNum(m1, 1)}%</td>
+                      <td class="r num ${w1 >= 0 ? "pos" : "neg"}">${w1 > 0 ? "+" : ""}${fmtNum(w1, 1)}%</td>
                       <td class="r num">${fmtNum(sg.above_20dma_pct, 1)}%</td>
-                      <td class="r">${esc(sg.trend || "-")}</td>
+                      <td class="r"><span class="idx-chip ${trCls}">${esc(tr)}</span></td>
                       <td class="r num">${esc(sg.count)}</td>
-                    </tr>`).join("")}
+                    </tr>`;
+                  }).join("")}
                 </tbody>
               </table>
             </div>
