@@ -1,0 +1,85 @@
+/* Sector Desk -> TradeMatrix look for the "Top 7 sectors" section (#top).
+   Scoped to #top, so the rest of the site is untouched. Load after your main CSS.
+   Optional page background to match the screenshot:  body{background:#f3efe6}  */
+
+#top{--sd-ink:#111;--sd-card:#fffdf6;--sd-mut:#4b4b46;--sd-up:#1b6b3c;--sd-dn:#c0392b;
+  --sd-gold:#fbc02d;--sd-pale:#fbefc3;--sd-lime:#b6e33d;--sd-ease:cubic-bezier(.2,.7,.2,1);
+  --sd-font:"Archivo","IBM Plex Sans",system-ui,sans-serif;--sd-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  display:flex;flex-direction:column;font-family:var(--sd-font)}
+[data-theme="dark"] #top{--sd-ink:#efede4;--sd-card:#1a1c21;--sd-mut:#b4b2a8;--sd-up:#5fcf8f;--sd-dn:#ff8a78;--sd-pale:#3a3520;--sd-gold:#e9b72c}
+
+/* order: heading, description, buttons, then cards */
+#top .sh{order:-3}#top .desc{order:-2}#top .acts{order:-1}
+
+/* buttons (Copy Top 7 ...) and Swing Setups link share one look */
+#top .sd-btn,#top .sd-swing{font:700 12px/1.2 var(--sd-font);color:var(--sd-ink);text-decoration:none;cursor:pointer;
+  background:var(--sd-card);border:2px solid var(--sd-ink);border-radius:9px;padding:6px 11px;min-height:0;
+  box-shadow:2px 3px 0 var(--sd-ink);white-space:nowrap;transition:transform .15s var(--sd-ease),box-shadow .15s var(--sd-ease)}
+#top .sd-btn:hover,#top .sd-swing:hover{transform:translate(-1px,-1px);box-shadow:3px 4px 0 var(--sd-ink)}
+#top .sd-btn:active,#top .sd-swing:active{transform:translate(2px,3px);box-shadow:0 0 0 var(--sd-ink)}
+#top .acts{gap:10px;margin:4px 0 16px}
+
+/* cards */
+#top .tops{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+#top .tops>li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"rk tb ts";
+  gap:6px 16px;align-items:start;padding:16px 18px 14px;background:var(--sd-card);color:var(--sd-ink);
+  border:2px solid var(--sd-ink);border-radius:14px;box-shadow:3px 4px 0 var(--sd-ink);
+  transition:transform .2s var(--sd-ease),box-shadow .2s var(--sd-ease)}
+#top .tops>li:hover{transform:translate(-1px,-1px);box-shadow:4px 5px 0 var(--sd-ink)}
+
+/* rank badge */
+#top .tops .rk{grid-area:rk;display:grid;place-items:center;width:44px;height:44px;background:var(--sd-card);color:var(--sd-ink);
+  border:2px solid var(--sd-ink);border-radius:9px;box-shadow:2px 3px 0 var(--sd-ink);font:800 20px/1 var(--sd-font)}
+#top .tops>li:nth-child(1) .rk{background:var(--sd-gold);color:#111}
+#top .tops>li:nth-child(2) .rk,#top .tops>li:nth-child(3) .rk{background:var(--sd-pale)}
+
+/* title, streak pill, stats */
+#top .tb{grid-area:tb}
+#top .tn{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+#top .tn b{flex-basis:100%;font:700 20px/1.2 var(--sd-font);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
+#top .streak{font:500 12px/1.4 var(--sd-font);color:var(--sd-ink);background:var(--sd-card);border:1px solid var(--sd-ink);border-radius:99px;padding:1px 10px}
+#top .tm{display:flex;flex-wrap:wrap;gap:3px 16px;margin-top:8px;font-size:13px;color:var(--sd-ink)}
+#top .tm b{font-weight:700}
+#top .tm span:last-child{flex-basis:100%;margin-top:2px}
+#top .tm span:has(>b.up){color:var(--sd-up);font-weight:700}
+#top .tm span:has(>b.dn){color:var(--sd-dn);font-weight:700}
+#top .tm .up{color:var(--sd-up)}#top .tm .dn{color:var(--sd-dn)}
+
+/* score: Swing button, bar, number */
+#top .ts{grid-area:ts;display:flex;align-items:center;gap:12px}
+#top .ts .bar{display:block;flex:none;width:150px;height:13px;background:var(--sd-card);border:2px solid var(--sd-ink);border-radius:99px;overflow:hidden}
+#top .ts .bar i{display:block;height:100%;background:var(--sd-lime);border-right:2px solid var(--sd-ink)}
+#top .tops>li:first-child .bar i{background:var(--sd-gold)}
+#top .ts>b{min-width:34px;text-align:right;font:800 20px/1 var(--sd-font)}
+
+/* strongest leaders (expands) */
+#top .sd-lead{margin-top:12px;padding-top:10px;border-top:1px dashed var(--sd-ink)}
+#top .sd-lead-t{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;cursor:pointer;
+  font:700 11px/1 var(--sd-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--sd-ink)}
+#top .sd-lead-t:focus-visible{outline:2px solid var(--sd-ink);outline-offset:3px;border-radius:4px}
+#top .sd-lead-t i{font-style:normal;display:grid;place-items:center;width:16px;height:16px;border:1.5px solid var(--sd-ink);border-radius:4px;font:700 13px/1 var(--sd-mono)}
+#top .sd-lead-p{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s var(--sd-ease)}
+#top .sd-lead.open .sd-lead-p{grid-template-rows:1fr}
+#top .sd-lead-in{overflow:hidden;min-height:0}
+#top .sd-lead .mini{width:100%;margin-top:10px;border-collapse:collapse;font-size:13px;color:var(--sd-ink)}
+#top .sd-lead .mini th{font:600 11px var(--sd-font);color:var(--sd-mut);text-align:left;padding:4px 8px;border-bottom:1px solid var(--sd-ink)}
+#top .sd-lead .mini td{padding:6px 8px;border-bottom:1px dashed color-mix(in srgb,var(--sd-ink) 30%,transparent)}
+#top .sd-lead .mini .r{text-align:right}
+#top .sd-lead .mini .sym{font:700 12px var(--sd-mono)}
+#top .sd-lead .mini .up{color:var(--sd-up);font-weight:700}#top .sd-lead .mini .dn{color:var(--sd-dn);font-weight:700}
+
+/* phones: score row drops under the card body */
+@media(max-width:760px){
+  #top .tops>li{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"rk tb" "ts ts";padding:14px}
+  #top .ts{justify-content:space-between}
+  #top .ts .bar{flex:1;width:auto}
+}
+
+/* motion */
+@keyframes sd-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes sd-fill{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:no-preference){
+  #top .tops>li{animation:sd-in .5s var(--sd-ease) backwards;animation-delay:calc(var(--i,0)*70ms)}
+  #top .ts .bar i{animation:sd-fill .9s var(--sd-ease) both;animation-delay:calc(var(--i,0)*70ms + 250ms)}
+}
+@media (prefers-reduced-motion:reduce){#top *{transition-duration:.01ms!important}}
