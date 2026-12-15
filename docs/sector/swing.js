@@ -14,6 +14,10 @@
   // 3. SWING SETUPS VIEW (Daily + Weekly + Weekly-only Sectors)
   // =========================================================================
   async function renderSwingView(host, opts) {
+    if (window.__tcPendingSwingCtxTab) {
+      getLocalState().swingCtxTab = window.__tcPendingSwingCtxTab;
+      window.__tcPendingSwingCtxTab = null;
+    }
     if (opts && opts.swingTab) getLocalState().swingTab = opts.swingTab;
     if (opts && typeof opts.swingSectorFilter === "string") getLocalState().swingSectorFilter = opts.swingSectorFilter;
     if (opts && typeof opts.swingHighlightSymbol === "string") {

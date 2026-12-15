@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261215m";
+  const SECTOR_ASSET_VER = "20261215n";
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
@@ -4563,30 +4563,48 @@
   let quotesEtag = "";
   const KEY_QUOTE_INDICES = ["NIFTY 50", "NIFTY 500", "NIFTY MIDCAP 100", "NIFTY SMALLCAP 100", "NIFTY MIDSMALLCAP 400"];
 
-  function renderQuotesStrip(slot, stLabel, asofTxt, quotes) {
+  function renderQuotesStrip(slot, stLabel, asofTxt, quotes, mmInfo) {
     if (!slot || !Array.isArray(quotes) || !quotes.length) {
       slot?.classList.add("hidden");
       return;
     }
+    const mmVal = mmInfo && Number.isFinite(Number(mmInfo.mm_today)) ? Number(mmInfo.mm_today) : null;
+    const dotCls = mmVal == null ? "" : mmVal >= 15 ? "is-sup" : mmVal >= 9.5 ? "is-mix" : "is-cau";
+    const mmHtml = mmVal != null
+      ? `<button type="button" class="qs-mm-pill" id="qsMmJumpBtn" title="Market Momentum (10D sum of 4.5%+ movers / 100) · Click to view Market momentum"><span class="qs-mm-dot ${dotCls}"></span>MM ${mmVal.toFixed(2)}</button>`
+      : "";
     slot.classList.remove("hidden");
     slot.innerHTML = `
       <span class="qs-badge">${esc(stLabel)}${asofTxt ? ` &middot; ${esc(asofTxt)}` : ""}</span>
+      ${mmHtml}
       ${quotes.map((q) => {
         const chg = Number(q.chg_pct);
         const cls = Number.isFinite(chg) ? (chg >= 0 ? "pos" : "neg") : "";
         const chgTxt = Number.isFinite(chg) ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "—";
         return `<span class="qs-item"><strong>${esc(q.name)}</strong> <span class="${cls}">${esc(chgTxt)}</span></span>`;
       }).join("")}`;
+    slot.querySelector("#qsMmJumpBtn")?.addEventListener("click", () => {
+      if (window.TightCoilSector && window.TightCoilSector._ctx && window.TightCoilSector._ctx.localState) {
+        window.TightCoilSector._ctx.localState.swingCtxTab = "momentum";
+      } else {
+        window.__tcPendingSwingCtxTab = "momentum";
+      }
+      goTo("swing");
+    });
   }
 
   async function loadFallbackIndexQuotes(slot) {
     try {
-      const idxResp = await fetch(`data/sector/indices.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store", credentials: "omit" });
+      const [idxResp, mmResp] = await Promise.all([
+        fetch(`data/sector/indices.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store", credentials: "omit" }),
+        fetch(`data/sector/market_momentum.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store", credentials: "omit" }).catch(() => null),
+      ]);
       if (!idxResp.ok) {
         slot.classList.add("hidden");
         return;
       }
       const idxData = await idxResp.json();
+      const mmInfo = mmResp && mmResp.ok ? await mmResp.json().catch(() => null) : null;
       const rows = Array.isArray(idxData.indices) ? idxData.indices : [];
       const byName = new Map();
       rows.forEach((r) => {
@@ -4604,7 +4622,7 @@
       }
       const asof = String(idxData.asof || "").trim();
       const isStale = Boolean(asof && window.TightCoilAlerts?.isSectorDataStale?.(asof));
-      renderQuotesStrip(slot, isStale ? "STALE" : "STATIC", asof ? `${asof} EOD` : "", quotes);
+      renderQuotesStrip(slot, isStale ? "STALE" : "STATIC", asof ? `${asof} EOD` : "", quotes, mmInfo);
       if (quotesTimer) {
         clearInterval(quotesTimer);
         quotesTimer = null;
