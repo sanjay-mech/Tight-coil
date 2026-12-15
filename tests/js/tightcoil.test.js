@@ -547,3 +547,30 @@ test("Task I & V: formatDataHealthSummary builds health line and file status row
   assert.equal(info.rows[1].status, "OK");
   assert.equal(info.rows[2].status, "MISSING");
 });
+
+test("Task C: filterNearHighStocks computes close-basis 52W distance, new highs, and industry filter", () => {
+  const explorer = require(path.join(rootDir, "docs", "breadth-explorer.js"));
+  const closesAtHigh = Array.from({ length: 130 }, (_, i) => 100 + i);
+  const closesWithin3 = Array.from({ length: 130 }, (_, i) => (i === 129 ? 196 : 100 + i * 0.8)); // max ~202.4
+  const closesFar = Array.from({ length: 130 }, (_, i) => (i === 129 ? 120 : 100 + i));
+  const closesData = {
+    symbols: ["HI52", "NEAR3", "FAR"],
+    closes: [closesAtHigh, closesWithin3, closesFar],
+  };
+  const sectorMap = {
+    symbols: {
+      HI52: { sector: "IT", industry: "IT Services" },
+      NEAR3: { sector: "Finance", industry: "Banks" },
+      FAR: { sector: "IT", industry: "IT Services" },
+    },
+  };
+
+  const resWithin = explorer.filterNearHighStocks(closesData, sectorMap, {}, { nearKind: "within", nearPct: 5 });
+  assert.deepEqual(resWithin.matches.map((m) => m.symbol), ["HI52", "NEAR3"]);
+
+  const resNew52 = explorer.filterNearHighStocks(closesData, sectorMap, {}, { nearKind: "h52" });
+  assert.deepEqual(resNew52.matches.map((m) => m.symbol), ["HI52"]);
+
+  const resInd = explorer.filterNearHighStocks(closesData, sectorMap, {}, { nearKind: "within", nearPct: 5, industry: "Banks" });
+  assert.deepEqual(resInd.matches.map((m) => m.symbol), ["NEAR3"]);
+});

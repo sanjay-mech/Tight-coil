@@ -11,6 +11,9 @@
   ];
 
   const st = {
+    mode: "gainers", // "gainers" | "near52"
+    nearKind: "within", // "within" | "h52" | "h6m" | "h1m"
+    nearPct: 5,
     industry: "ALL",
     gain: 20,
     days: 60,
@@ -20,6 +23,78 @@
     sortKey: "ret_pct",
     sortAsc: false,
   };
+
+  function filterNearHighStocks(closesData, sectorMap, rsStocks, opts) {
+    const o = opts || {};
+    const kind = String(o.nearKind || "within");
+    const maxDistPct = Math.max(0, Math.min(25, Number.isFinite(Number(o.nearPct)) ? Number(o.nearPct) : 5));
+    const industryFilter = String(o.industry || "ALL");
+    const starredSet = o.starredSet || null;
+
+    const symbols = (closesData && closesData.symbols) || [];
+    const closes = (closesData && closesData.closes) || [];
+    const symMeta = (sectorMap && sectorMap.symbols) || {};
+    const matches = [];
+    const indBuckets = Object.create(null);
+    let evaluatedSelected = 0;
+
+    for (let i = 0; i < symbols.length; i += 1) {
+      const sym = symbols[i];
+      if (starredSet && !starredSet.has(sym)) continue;
+      const meta = symMeta[sym] || {};
+      const ind = meta.industry && meta.industry !== "Other" ? meta.industry : "Unclassified";
+      const sec = meta.sector && meta.sector !== "Other" ? meta.sector : "Unclassified";
+      if (industryFilter !== "ALL" && ind !== industryFilter) continue;
+
+      const arr = closes[i] || [];
+      const vals = [];
+      for (let j = 0; j < arr.length; j += 1) {
+        const v = Number(arr[j]);
+        if (Number.isFinite(v) && v > 0) vals.push(v);
+      }
+      if (vals.length < 21) continue;
+      evaluatedSelected += 1;
+
+      const cur = vals[vals.length - 1];
+      const w52 = vals.slice(-252);
+      const hi52 = Math.max(...w52);
+      const hi6m = vals.length >= 63 ? Math.max(...vals.slice(-126)) : null;
+      const hi1m = Math.max(...vals.slice(-21));
+      const from52 = hi52 > 0 ? ((cur / hi52 - 1) * 100) : -100;
+      const isNew52 = vals.length >= 126 && cur >= hi52 - 1e-9;
+      const isNew6m = hi6m != null && cur >= hi6m - 1e-9;
+      const isNew1m = cur >= hi1m - 1e-9;
+
+      let hit = false;
+      if (kind === "h52") hit = isNew52;
+      else if (kind === "h6m") hit = isNew6m;
+      else if (kind === "h1m") hit = isNew1m;
+      else hit = from52 >= -maxDistPct - 1e-9;
+
+      if (!indBuckets[ind]) indBuckets[ind] = { industry: ind, sector: sec, total: 0, hits: 0 };
+      indBuckets[ind].total += 1;
+      if (hit) {
+        indBuckets[ind].hits += 1;
+        const rsObj = (rsStocks && rsStocks[sym]) || {};
+        matches.push({
+          symbol: sym,
+          close: cur,
+          ret_pct: Number(from52.toFixed(2)),
+          from_52w_pct: Number(from52.toFixed(1)),
+          rs: rsObj.rs != null ? rsObj.rs : null,
+          sector: sec,
+          industry: ind,
+          basis_tag: isNew52 ? "52W High" : (isNew6m ? "6M High" : (isNew1m ? "1M High" : `${Math.abs(from52).toFixed(1)}% off`)),
+        });
+      }
+    }
+
+    const industries = Object.values(indBuckets)
+      .filter((b) => b.hits > 0)
+      .sort((a, b) => (b.hits / Math.max(1, b.total)) - (a.hits / Math.max(1, a.total)) || b.hits - a.hits);
+
+    return { evaluatedSelected, matches, industries };
+  }
 
   function getSavedPortfolioSet() {
     const out = new Set();
@@ -165,6 +240,29 @@
   }
 
   function runScanComputation(closesData, sectorMap, rsStocks) {
+    if (st.mode === "near52") {
+      const starredSet = st.starredOnly ? getSavedPortfolioSet() : null;
+      const resNear = filterNearHighStocks(closesData, sectorMap, rsStocks, {
+        nearKind: st.nearKind,
+        nearPct: st.nearPct,
+        industry: st.industry,
+        starredSet,
+      });
+      const ranking = resNear.industries.map((b) => ({
+        name: b.industry,
+        sector: b.sector,
+        pass: b.hits,
+        total: b.total,
+        pct: b.total > 0 ? Math.round((b.hits / b.total) * 1000) / 10 : 0,
+      }));
+      return Promise.resolve({
+        elapsedMs: 1,
+        evaluatedSelected: resNear.evaluatedSelected,
+        excludedSelected: 0,
+        matches: resNear.matches,
+        ranking,
+      });
+    }
     const syms = closesData.symbols || [];
     if (typeof Worker === "function" && syms.length > 500) {
       return new Promise((resolve) => {
@@ -268,6 +366,10 @@
         </div>
 
         <div class="tc-controls-row">
+          <div class="seg-group" role="group" aria-label="Explorer mode">
+            <button type="button" class="press seg-btn ${st.mode === "gainers" ? "active" : ""}" data-bx-mode="gainers">Gainers</button>
+            <button type="button" class="press seg-btn ${st.mode === "near52" ? "active" : ""}" data-bx-mode="near52">Near 52W / New Highs</button>
+          </div>
           <label class="tc-inline-select">
             <span>Industry</span>
             <select id="tcBxIndustry">
@@ -277,35 +379,58 @@
             </select>
           </label>
 
-          <label class="tc-inline-select">
-            <span>Min gain</span>
-            <select id="tcBxGain">
-              ${GAIN_OPTIONS.map((g) => `<option value="${g}" ${st.gain === g ? "selected" : ""}>+${g}%</option>`).join("")}
-            </select>
-          </label>
+          ${st.mode === "near52" ? `
+            <label class="tc-inline-select">
+              <span>High filter</span>
+              <select id="tcBxNearKind">
+                <option value="within" ${st.nearKind === "within" ? "selected" : ""}>Within X% of 52W High</option>
+                <option value="h52" ${st.nearKind === "h52" ? "selected" : ""}>New 52W High today</option>
+                <option value="h6m" ${st.nearKind === "h6m" ? "selected" : ""}>New 6M High today</option>
+                <option value="h1m" ${st.nearKind === "h1m" ? "selected" : ""}>New 1M High today</option>
+              </select>
+            </label>
+            ${st.nearKind === "within" ? `
+              <label class="tc-inline-select">
+                <span>Within <strong id="tcBxNearPctVal">${st.nearPct}%</strong></span>
+                <input type="range" id="tcBxNearPct" min="0" max="25" step="1" value="${st.nearPct}" />
+              </label>
+            ` : ""}
+          ` : `
+            <label class="tc-inline-select">
+              <span>Min gain</span>
+              <select id="tcBxGain">
+                ${GAIN_OPTIONS.map((g) => `<option value="${g}" ${st.gain === g ? "selected" : ""}>+${g}%</option>`).join("")}
+              </select>
+            </label>
 
-          <label class="tc-inline-select">
-            <span>Window</span>
-            <select id="tcBxDays">
-              ${DAY_OPTIONS.map((d) => `<option value="${d}" ${st.days === d ? "selected" : ""}>${d} trading days</option>`).join("")}
-            </select>
-          </label>
+            <label class="tc-inline-select">
+              <span>Window</span>
+              <select id="tcBxDays">
+                ${DAY_OPTIONS.map((d) => `<option value="${d}" ${st.days === d ? "selected" : ""}>${d} trading days</option>`).join("")}
+              </select>
+            </label>
+          `}
 
           <button type="button" class="press pill-btn ${st.starredOnly ? "active" : ""}" id="tcBxStarredOnly">
             &#9733; Starred &amp; Holdings
           </button>
         </div>
 
-        <div class="tc-controls-row" style="margin-top:0;">
-          <span class="hint">Presets:</span>
-          ${PRESETS.map((p, idx) => `
-            <button type="button" class="press btn-sm ${st.gain === p.gain && st.days === p.days ? "active" : ""}" data-bx-preset="${idx}">${esc(p.label)}</button>
-          `).join("")}
-        </div>
+        ${st.mode === "gainers" ? `
+          <div class="tc-controls-row" style="margin-top:0;">
+            <span class="hint">Presets:</span>
+            ${PRESETS.map((p, idx) => `
+              <button type="button" class="press btn-sm ${st.gain === p.gain && st.days === p.days ? "active" : ""}" data-bx-preset="${idx}">${esc(p.label)}</button>
+            `).join("")}
+          </div>
+        ` : ""}
 
         <div class="tc-bx-headline">
-          <strong>${hitCount} of ${evalCount} ${esc(scopeLabel)} (${pctShare}%)</strong> gained at least <strong>+${st.gain}%</strong> in <strong>${st.days} trading days</strong>.
-          ${res.excludedSelected > 0 ? `<span class="hint"> (${res.excludedSelected} excluded with &lt; ${st.days} trading days of history)</span>` : ""}
+          ${st.mode === "near52"
+            ? `<strong>${hitCount} of ${evalCount} ${esc(scopeLabel)} (${pctShare}%)</strong> match <strong>${esc(st.nearKind === "h52" ? "New 52W High today" : (st.nearKind === "h6m" ? "New 6M High today" : (st.nearKind === "h1m" ? "New 1M High today" : `Within ${st.nearPct}% of 52W High`)))}</strong> <span class="hint">(Close-basis)</span>.`
+            : `<strong>${hitCount} of ${evalCount} ${esc(scopeLabel)} (${pctShare}%)</strong> gained at least <strong>+${st.gain}%</strong> in <strong>${st.days} trading days</strong>.
+               ${res.excludedSelected > 0 ? `<span class="hint"> (${res.excludedSelected} excluded with &lt; ${st.days} trading days of history)</span>` : ""}`
+          }
         </div>
 
         ${matches.length
@@ -389,6 +514,25 @@
       });
     }
 
+    host.querySelectorAll("[data-bx-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        st.mode = btn.getAttribute("data-bx-mode") === "near52" ? "near52" : "gainers";
+        renderExplorerView(host);
+      });
+    });
+    host.querySelector("#tcBxNearKind")?.addEventListener("change", (e) => {
+      st.nearKind = e.target.value || "within";
+      renderExplorerView(host);
+    });
+    host.querySelector("#tcBxNearPct")?.addEventListener("input", (e) => {
+      st.nearPct = Number(e.target.value);
+      const lbl = host.querySelector("#tcBxNearPctVal");
+      if (lbl) lbl.textContent = `${st.nearPct}%`;
+    });
+    host.querySelector("#tcBxNearPct")?.addEventListener("change", (e) => {
+      st.nearPct = Number(e.target.value);
+      renderExplorerView(host);
+    });
     host.querySelector("#tcBxIndustry")?.addEventListener("change", (e) => {
       st.industry = e.target.value || "ALL";
       writeParamsToUrl();
@@ -459,7 +603,11 @@
 
   root.TightCoilExplorer = {
     renderExplorerView,
+    filterNearHighStocks,
     GAIN_OPTIONS,
     DAY_OPTIONS,
   };
-})(window);
+  if (typeof module === "object" && module.exports) {
+    module.exports = root.TightCoilExplorer;
+  }
+})(typeof window !== "undefined" ? window : globalThis);
