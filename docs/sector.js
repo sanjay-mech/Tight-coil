@@ -232,17 +232,20 @@
       return `<button type="button" class="sd-sess-sq ${cls}" title="${esc(tip)}" aria-label="${esc(tip)}" data-sess-tip="${esc(tip)}"></button>`;
     }).join("");
 
-    // Top 7 Industry cards (clean single sentence header + parent Sector badge + click Industry to filter Scanner)
+    // Top 7 Industry cards (rank badge + editorial body + score bar, click Industry to filter Scanner)
     const topCardsHtml = displayTop.map((sec) => {
       const delta = Number(sec.rank_delta || 0);
       const dStr = delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : "=";
+      const dSym = delta > 0 ? `▲${delta}` : delta < 0 ? `▼${Math.abs(delta)}` : "=";
       const dCls = delta > 0 ? "pos" : delta < 0 ? "neg" : "";
       const parentSec = getParentSec(sec.sector, sec.parent_sector);
       const scNum = Number(sec.score);
+      const scClamped = Number.isFinite(scNum) ? Math.max(0, Math.min(100, scNum)) : 0;
       const scFmt = Number.isInteger(scNum) ? String(scNum) : fmtNum(scNum, 2);
+      const rankNum = Number(sec.rank);
+      const rkCls = rankNum === 1 ? "sd-rk sd-rk-1" : rankNum <= 3 ? "sd-rk sd-rk-top" : "sd-rk";
       const streakTxt = String(sec.streak || "").trim();
       const trendTxt = formatSupportSentence(sec.support_text, sec.support_level);
-      const metaParts = [`Score ${esc(scFmt)}`, streakTxt ? esc(streakTxt) : "", `Trend: ${esc(trendTxt)}`].filter(Boolean);
 
       const stocksHtml = (sec.stocks || []).map((st) => `
         <div class="sd-stock-row" data-sd-sym="${esc(st.sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(st.sym)}">
@@ -259,30 +262,46 @@
 
       return `
         <article class="card-frame sd-sector-card${focus && sectorsMatch(sec.sector, focus) ? " sd-card-focused" : ""}">
-          <div class="sd-sc-head">
-            <div>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="idx-chip bg-mint">#${esc(sec.rank)} <span class="${dCls}">(${esc(dStr)})</span></span>
-                <span class="idx-chip bg-cyan" title="Broad parent Sector">Sector: ${esc(parentSec)}</span>
-              </div>
-              <h3 class="sd-sc-title">
-                <button type="button" class="sd-ind-title-btn" data-filter-ind="${esc(sec.sector)}" title="Click to filter Tight-Coil Scanner to Industry: ${esc(sec.sector)}">${esc(sec.sector)}</button>
-              </h3>
-              <div class="hint">${metaParts.join(" &middot; ")}</div>
+          <div class="sd-top-row">
+            <div class="sd-rk-col">
+              <div class="${rkCls}" aria-label="Rank ${esc(sec.rank)}">${esc(sec.rank)}</div>
+              <div class="sd-rk-delta num ${dCls}" title="Rank change vs previous session (${esc(dStr)})">${esc(dSym)}</div>
             </div>
-            <button type="button" class="press btn-sm" data-sec-swing="${esc(sec.sector)}">Swing Setups &rarr;</button>
-          </div>
-          <div class="sd-sc-stats num">
-            <div><span>1D</span><strong class="${Number(sec.ret_1d_pct) >= 0 ? "pos" : "neg"}">${Number(sec.ret_1d_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1d_pct, 1)}%</strong></div>
-            <div><span>1W</span><strong class="${Number(sec.ret_1w_pct) >= 0 ? "pos" : "neg"}">${Number(sec.ret_1w_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1w_pct, 1)}%</strong></div>
-            <div><span>1M</span><strong class="${Number(sec.ret_1m_pct) >= 0 ? "pos" : "neg"}">${Number(sec.ret_1m_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1m_pct, 1)}%</strong></div>
-            <div><span>Leaders</span><strong>${esc(sec.leaders_passed)}/${esc(sec.leaders_total)}</strong></div>
-            <div><span>Near 52W</span><strong>${esc(sec.near_52w_count)}/${esc(sec.near_52w_total)}</strong></div>
-            <div><span>Setups</span><strong>${esc(sec.in_setup_count)}</strong></div>
-          </div>
-          <div class="sd-sc-stocks">
-            <div class="label-mono">Strongest Leaders</div>
-            ${stocksHtml || '<div class="hint">No leader breakdown listed.</div>'}
+            <div class="sd-top-body">
+              <div class="sd-top-head">
+                <div class="sd-top-title-wrap">
+                  <h3 class="sd-sc-title">
+                    <button type="button" class="sd-ind-title-btn" data-filter-ind="${esc(sec.sector)}" title="Click to filter Tight-Coil Scanner to Industry: ${esc(sec.sector)}">${esc(sec.sector)}</button>
+                  </h3>
+                  <div class="sd-top-badges">
+                    <span class="idx-chip bg-cyan" title="Broad parent Sector">Sector: ${esc(parentSec)}</span>
+                    ${streakTxt ? `<span class="sd-streak-pill num">${esc(streakTxt)}</span>` : ""}
+                  </div>
+                </div>
+                <button type="button" class="press btn-sm sd-swing-btn" data-sec-swing="${esc(sec.sector)}">Swing Setups &rarr;</button>
+              </div>
+              <div class="sd-top-stats num">
+                <span><strong>${esc(sec.leaders_passed)}/${esc(sec.leaders_total)}</strong> momentum leaders</span>
+                <span><strong>${esc(sec.near_52w_count)}/${esc(sec.near_52w_total)}</strong> near 52W high</span>
+                <span><strong>${esc(sec.in_setup_count)}</strong> in a setup</span>
+                <span class="${Number(sec.ret_1d_pct) >= 0 ? "pos" : "neg"}">1D <strong>${Number(sec.ret_1d_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1d_pct, 1)}%</strong></span>
+                <span class="${Number(sec.ret_1w_pct) >= 0 ? "pos" : "neg"}">1W <strong>${Number(sec.ret_1w_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1w_pct, 1)}%</strong></span>
+                <span class="${Number(sec.ret_1m_pct) >= 0 ? "pos" : "neg"}">1M <strong>${Number(sec.ret_1m_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1m_pct, 1)}%</strong></span>
+              </div>
+              <div class="sd-top-support hint">Support: <strong>${esc(trendTxt)}</strong></div>
+              <details class="sd-top-leaders">
+                <summary class="sd-top-leaders-sum label-mono">Strongest Leaders (${(sec.stocks || []).length})</summary>
+                <div class="sd-sc-stocks">
+                  ${stocksHtml || '<div class="hint">No leader breakdown listed.</div>'}
+                </div>
+              </details>
+            </div>
+            <div class="sd-top-score">
+              <div class="sd-score-track" role="progressbar" aria-label="Sector score ${esc(scFmt)} out of 100" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(Math.round(scClamped))}">
+                <div class="sd-score-fill${rankNum === 1 ? " is-lead" : ""}" style="width:${scClamped}%"></div>
+              </div>
+              <div class="sd-score-val num">${esc(scFmt)}</div>
+            </div>
           </div>
         </article>`;
     }).join("");
