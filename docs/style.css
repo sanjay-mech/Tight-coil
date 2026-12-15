@@ -7750,9 +7750,40 @@ a.sd-more-item {
 
 @media (max-width: 760px) {
   .sw-flow-grid,
-  .sw-flow-charts {
+  .sw-flow-charts,
+  .sw-ipo-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.sw-reg-step.active.is-ipo {
+  background: #c2590a;
+  color: #fff;
+}
+
+.sw-reg-step.active.is-main {
+  background: #2563eb;
+  color: #fff;
+}
+
+.sw-sq.is-ipo { background: #c2590a; }
+.sw-sq.is-main { background: #2563eb; }
+
+.sw-win-ipo {
+  color: #c2590a;
+  font-weight: 700;
+}
+
+.sw-win-main {
+  color: #2563eb;
+  font-weight: 700;
+}
+
+.sw-ipo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
 }
 
 .sd-quote-foot {

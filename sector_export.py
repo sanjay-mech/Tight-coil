@@ -774,6 +774,19 @@ def refresh_sector_data(
             except Exception as flow_exc:
                 log.warning("Money flow build skipped (%s)", flow_exc)
             try:
+                ipo_syms_list = _read_sym_txt(lists_dir / "young_ipo_symbols.txt") if lists_dir.exists() else []
+                ipo_payload = compute_ipo_vs_main_payload(
+                    close_df=close_df,
+                    asof_ymd=data_asof,
+                    young_ipo_symbols=ipo_syms_list,
+                    indices_data=idx_latest,
+                )
+                if ipo_payload and ipo_payload.get("tests"):
+                    _atomic_write_json(sector_dir / "ipo_vs_main.json", ipo_payload, compact=True)
+                    summary["updated"].append("ipo_vs_main.json")
+            except Exception as ipo_exc:
+                log.warning("IPO vs Main build skipped (%s)", ipo_exc)
+            try:
                 if idx_latest and idx_latest.get("indices"):
                     add_index_family_tags(idx_latest)
                     _atomic_write_json(sector_dir / "indices.json", idx_latest, compact=True)
@@ -2199,6 +2212,167 @@ def compute_money_flow_payload(
         "segments": seg_rows,
         "indexed_1m": {"dates": dates_1m, "series": series_1m},
         "weekly_shares": weekly_shares,
+    }
+
+
+def compute_ipo_vs_main_payload(
+    close_df: "pd.DataFrame",
+    asof_ymd: str,
+    young_ipo_symbols: Optional[List[str]] = None,
+    indices_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Compare Young IPOs (<1Y) against Main Board stocks (>1Y) on close-basis breadth & returns."""
+    import pandas as pd
+
+    if close_df is None or close_df.empty or len(close_df) < 25:
+        return {"asof": asof_ymd, "tests": [], "verdict": "Even"}
+
+    ipo_set = {str(s).strip().upper() for s in (young_ipo_symbols or []) if str(s).strip()}
+    cols = list(close_df.columns)
+    counts = close_df.notna().sum()
+
+    if ipo_set:
+        ipo_cols = [c for c in cols if c in ipo_set and counts[c] >= 10]
+        main_cols = [c for c in cols if c not in ipo_set and counts[c] >= 200]
+    else:
+        ipo_cols = [c for c in cols if 10 <= counts[c] < 240]
+        main_cols = [c for c in cols if counts[c] >= 240]
+
+    if not ipo_cols or not main_cols:
+        return {"asof": asof_ymd, "tests": [], "verdict": "Even"}
+
+    new_ipo_cols = [c for c in ipo_cols if counts[c] <= 60]
+    year_ipo_cols = [c for c in ipo_cols if counts[c] > 60]
+
+    def _bucket_stats(df_slice: "pd.DataFrame", sym_list: List[str]) -> Dict[str, Any]:
+        if not sym_list or df_slice.empty:
+            return {"count": 0, "ret_1w_pct": None, "ret_10d_pct": None, "up_10d_pct": None}
+        sub = df_slice[sym_list].ffill(limit=3)
+        last = sub.iloc[-1]
+        r1w = ((last / sub.iloc[-6]) - 1.0) * 100.0 if len(sub) >= 6 else pd.Series(dtype=float)
+        r10 = ((last / sub.iloc[-11]) - 1.0) * 100.0 if len(sub) >= 11 else pd.Series(dtype=float)
+        r1w_clean = r1w.dropna()
+        r10_clean = r10.dropna()
+        up10 = float((r10_clean > 0).mean() * 100.0) if not r10_clean.empty else None
+        return {
+            "count": len(sym_list),
+            "ret_1w_pct": round(float(r1w_clean.median()), 2) if not r1w_clean.empty else None,
+            "ret_10d_pct": round(float(r10_clean.median()), 2) if not r10_clean.empty else None,
+            "up_10d_pct": round(up10, 1) if up10 is not None else None,
+        }
+
+    def _eval_day(df_slice: "pd.DataFrame") -> Dict[str, Any]:
+        i_sub = df_slice[ipo_cols].ffill(limit=2)
+        m_sub = df_slice[main_cols].ffill(limit=2)
+        i_last, m_last = i_sub.iloc[-1], m_sub.iloc[-1]
+
+        def _med_ret(sub: "pd.DataFrame", last: "pd.Series", back: int) -> float:
+            if len(sub) <= back:
+                return 0.0
+            s = ((last / sub.iloc[-(back + 1)]) - 1.0) * 100.0
+            s = s.dropna()
+            return round(float(s.median()), 2) if not s.empty else 0.0
+
+        def _above_sma(sub: "pd.DataFrame", last: "pd.Series", win: int) -> float:
+            tail = sub.tail(win)
+            valid = tail.count() >= max(5, win // 2)
+            sma = tail.mean()
+            ok = valid & sma.notna() & last.notna()
+            if not ok.any():
+                return 0.0
+            return round(float((last[ok] > sma[ok]).mean() * 100.0), 1)
+
+        i_1w, m_1w = _med_ret(i_sub, i_last, 5), _med_ret(m_sub, m_last, 5)
+        i_2w, m_2w = _med_ret(i_sub, i_last, 10), _med_ret(m_sub, m_last, 10)
+        i_20, m_20 = _above_sma(i_sub, i_last, 20), _above_sma(m_sub, m_last, 20)
+        i_50, m_50 = _above_sma(i_sub, i_last, 50), _above_sma(m_sub, m_last, 50)
+
+        # Standardized score: positive = IPOs stronger, negative = Main board stronger
+        score = ((i_1w - m_1w) / 1.5 + (i_2w - m_2w) / 2.0 + (i_20 - m_20) / 10.0 + (i_50 - m_50) / 10.0) / 2.0
+        return {
+            "score": round(score, 2),
+            "tests": [
+                {"label": "1-week move (median stock)", "ipo": i_1w, "main": m_1w, "unit": "%", "tol": 0.4},
+                {"label": "2-week move (median stock)", "ipo": i_2w, "main": m_2w, "unit": "%", "tol": 0.4},
+                {"label": "Stocks above 20-day average", "ipo": i_20, "main": m_20, "unit": "%", "tol": 3.0},
+                {"label": "Stocks above 50-day average", "ipo": i_50, "main": m_50, "unit": "%", "tol": 3.0},
+            ],
+        }
+
+    # Evaluate last 10 sessions for the 10-day strip and 3-day smoothed score
+    history_10d: List[Dict[str, Any]] = []
+    n_hist = min(10, max(1, len(close_df) - 25))
+    for k in range(n_hist, 0, -1):
+        sl = close_df.iloc[: len(close_df) - k + 1] if k > 1 else close_df
+        ev = _eval_day(sl)
+        sc = ev["score"]
+        ver = "IPOs leading" if sc >= 0.5 else ("Main board leading" if sc <= -0.5 else "Even")
+        history_10d.append({"date": str(sl.index[-1])[:10], "score": sc, "verdict": ver})
+
+    today_ev = _eval_day(close_df)
+    recent_scores = [h["score"] for h in history_10d[-3:]]
+    score_3d = round(sum(recent_scores) / len(recent_scores), 2) if recent_scores else today_ev["score"]
+    verdict = "IPOs leading" if score_3d >= 0.5 else ("Main board leading" if score_3d <= -0.5 else "Even")
+
+    tests_out: List[Dict[str, Any]] = []
+    ipo_wins = main_wins = 0
+    for t in today_ev["tests"]:
+        diff = float(t["ipo"]) - float(t["main"])
+        if abs(diff) < t["tol"]:
+            winner = "Too close"
+        elif diff > 0:
+            winner = "IPOs"
+            ipo_wins += 1
+        else:
+            winner = "Main board"
+            main_wins += 1
+        tests_out.append({
+            "label": t["label"],
+            "ipo": t["ipo"],
+            "main": t["main"],
+            "unit": t["unit"],
+            "winner": winner,
+        })
+
+    # 1M equal-weighted indexed curves (base 100)
+    win = close_df.tail(22).ffill(limit=3)
+    dates_1m = [str(d)[:10] for d in win.index]
+    series_1m: Dict[str, List[float]] = {}
+    for key, sym_list in (("ipo_stocks", ipo_cols), ("main_board", main_cols)):
+        s_win = win[sym_list]
+        base = s_win.iloc[0]
+        valid = base[(base.notna()) & (base > 0)].index
+        if len(valid):
+            rel = (s_win[valid].div(base[valid], axis=1) * 100.0).mean(axis=1)
+            series_1m[key] = [round(float(v), 2) if pd.notna(v) else 100.0 for v in rel]
+
+    # Index context from indices_data if available
+    idx_ctx: Dict[str, Any] = {}
+    if isinstance(indices_data, dict):
+        for r in (indices_data.get("indices") or []):
+            nm = str(r.get("name") or "").upper()
+            if "NIFTY IPO" in nm or "MIDCAP 100" in nm:
+                idx_ctx[r.get("name")] = {"ret_1w_pct": r.get("ret_1w_pct"), "ret_1m_pct": r.get("ret_1m_pct")}
+
+    return {
+        "asof": asof_ymd,
+        "verdict": verdict,
+        "score_3d": score_3d,
+        "score_today": today_ev["score"],
+        "ipo_wins": ipo_wins,
+        "main_wins": main_wins,
+        "ipo_count": len(ipo_cols),
+        "main_count": len(main_cols),
+        "tests": tests_out,
+        "buckets": {
+            "new_ipos": _bucket_stats(close_df, new_ipo_cols),
+            "year_ipos": _bucket_stats(close_df, year_ipo_cols),
+            "main_board": _bucket_stats(close_df, main_cols),
+        },
+        "history_10d": history_10d,
+        "indexed_1m": {"dates": dates_1m, "series": series_1m},
+        "index_context": idx_ctx,
+        "ipo_symbols": ipo_cols,
     }
 
 

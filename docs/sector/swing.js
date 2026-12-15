@@ -28,9 +28,9 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading Daily &amp; Weekly Swing Setups...</div></div>`;
     }
 
-    let dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, summaryData;
+    let dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, summaryData;
     try {
-      [dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, summaryData] = await Promise.all([
+      [dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, summaryData] = await Promise.all([
         app().fetchSectorJson("setups-daily"),
         app().fetchSectorJson("setups-weekly"),
         app().fetchSectorJson("read").catch(() => null),
@@ -39,6 +39,7 @@
         app().fetchSectorJson("indices").catch(() => null),
         app().fetchSectorJson("sectors").catch(() => null),
         app().fetchSectorJson("flow").catch(() => null),
+        app().fetchSectorJson("ipo_vs_main").catch(() => null),
         fetch("data/summary.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
     } catch (err) {
@@ -178,7 +179,7 @@
             <div class="seg-group" role="tablist" aria-label="Market context tabs">
               <button type="button" class="press seg-btn ${ctxTab === "conditions" ? "active" : ""}" data-sw-ctx="conditions">Situational awareness</button>
               <button type="button" class="press seg-btn ${ctxTab === "flow" ? "active" : ""}" data-sw-ctx="flow">Money flow</button>
-              <button type="button" class="press seg-btn ${ctxTab === "ipo" ? "active" : ""}" data-sw-ctx="ipo">Main board &amp; IPO</button>
+              <button type="button" class="press seg-btn ${ctxTab === "ipo" ? "active" : ""}" data-sw-ctx="ipo">IPO vs Main</button>
               <button type="button" class="press seg-btn ${ctxTab === "momentum" ? "active" : ""}" data-sw-ctx="momentum">Market momentum</button>
             </div>
           </div>
@@ -262,12 +263,208 @@
               <p class="hint" style="margin:4px 0 8px;">Derived from &gt;50-DMA (${fmtNum(p50Val, 1)}%), session thrust (${thrustVal}), and 1M net highs-lows (${n1Val}).</p>
               <button type="button" class="press btn-sm" id="swJumpToolsBtn">Open Position Size Calculator &rarr;</button>
             </div>
-          ` : ctxTab === "ipo" ? `
-            <div style="margin-top:10px;">
-              <strong>Main Board vs Tracked Equity Breadth (${allStocks.length} stocks)</strong>
-              <p class="hint" style="margin:4px 0 0;">${near52Share}% of tracked stocks sit within 10% of their 52-week high (close-basis). Use the Scanner's <strong>Young IPOs (&lt;1Y)</strong> universe filter for recent listings.</p>
-            </div>
-          ` : (() => {
+          ` : ctxTab === "ipo" ? (() => {
+            if (!ipoData || !Array.isArray(ipoData.tests) || !ipoData.tests.length) {
+              return `<div class="hint" style="margin-top:10px;">IPO vs Main Board dataset unavailable.</div>`;
+            }
+            const ver = ipoData.verdict || "Even";
+            const sc3 = Number(ipoData.score_3d || 0);
+            const sc1 = Number(ipoData.score_today || 0);
+            const headline = ver === "IPOs leading"
+              ? "IPOS ARE STRONGER RIGHT NOW"
+              : ver === "Main board leading"
+                ? "MAIN BOARD IS STRONGER RIGHT NOW"
+                : "EVEN: BOTH SIDES SIMILAR";
+            const descLine = ver === "IPOs leading"
+              ? "Young IPOs are showing stronger relative breadth and returns than the broader main board."
+              : ver === "Main board leading"
+                ? "Established main-board stocks are holding stronger relative breadth and returns than recent IPOs."
+                : "Recent IPOs and main-board stocks are performing closely; compare individual setups by RS and structure.";
+
+            const h10 = Array.isArray(ipoData.history_10d) ? ipoData.history_10d : [];
+            const ipoDays = h10.filter((x) => x.verdict === "IPOs leading").length;
+            const mainDays = h10.filter((x) => x.verdict === "Main board leading").length;
+            const evenDays = h10.length - ipoDays - mainDays;
+
+            const bks = ipoData.buckets || {};
+            const bucketCards = [
+              { title: "New IPOs", sub: `listed recently &middot; ${bks.new_ipos?.count || 0} stocks`, dot: "#c2590a", d: bks.new_ipos || {} },
+              { title: "IPOs of the last year", sub: `listed earlier in the last year &middot; ${bks.year_ipos?.count || 0} stocks`, dot: "#e09f67", d: bks.year_ipos || {} },
+              { title: "Main board", sub: `listed over 1 year ago &middot; ${bks.main_board?.count || 0} stocks`, dot: "#2563eb", d: bks.main_board || {} },
+            ];
+
+            const idx1m = ipoData.indexed_1m || {};
+            const iDates = Array.isArray(idx1m.dates) ? idx1m.dates : [];
+            const iSeries = idx1m.series || {};
+            const ipoArr = Array.isArray(iSeries.ipo_stocks) ? iSeries.ipo_stocks : [];
+            const mainArr = Array.isArray(iSeries.main_board) ? iSeries.main_board : [];
+            const allV = [...ipoArr, ...mainArr].filter((v) => Number.isFinite(Number(v))).map(Number);
+            const yMin = allV.length ? Math.floor(Math.min(...allV, 100) - 0.5) : 96;
+            const yMax = allV.length ? Math.ceil(Math.max(...allV, 100) + 0.5) : 104;
+            const ySpan = Math.max(1, yMax - yMin);
+            const svgW = 680;
+            const svgH = 200;
+            const padL = 36;
+            const padR = 110;
+            const padT = 14;
+            const padB = 26;
+            const plotW = svgW - padL - padR;
+            const plotH = svgH - padT - padB;
+            const yP = (v) => padT + ((yMax - v) / ySpan) * plotH;
+            const xP = (i, n) => (n <= 1 ? padL : padL + (i / (n - 1)) * plotW);
+            const yTicks = [yMin, Math.round((yMin + yMax) / 2), yMax];
+            if (!yTicks.includes(100) && 100 > yMin && 100 < yMax) yTicks.push(100);
+            yTicks.sort((a, b) => a - b);
+            const fmtD = (ymd) => {
+              if (!ymd) return "";
+              const dt = new Date(`${ymd}T00:00:00Z`);
+              return Number.isNaN(dt.getTime()) ? ymd : dt.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
+            };
+            const ipoChg = ipoArr.length ? (Number(ipoArr[ipoArr.length - 1]) - 100) : 0;
+            const mainChg = mainArr.length ? (Number(mainArr[mainArr.length - 1]) - 100) : 0;
+
+            const ipoChartSvg = iDates.length >= 2 ? `
+              <svg viewBox="0 0 ${svgW} ${svgH}" class="sw-flow-svg" role="img" aria-label="1-month IPO vs Main board performance starting at 100">
+                ${yTicks.map((t) => {
+                  const y = yP(t).toFixed(1);
+                  return `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--edge)" stroke-width="1" ${t === 100 ? 'stroke-dasharray="3 3"' : 'opacity="0.4"'} />
+                    <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${t}</text>`;
+                }).join("")}
+                ${[
+                  { arr: ipoArr, col: "#c2590a", lbl: `IPO stocks ${ipoChg >= 0 ? "+" : ""}${fmtNum(ipoChg, 1)}%` },
+                  { arr: mainArr, col: "#2563eb", lbl: `Main board ${mainChg >= 0 ? "+" : ""}${fmtNum(mainChg, 1)}%` },
+                ].map((line) => {
+                  if (line.arr.length < 2) return "";
+                  const pts = line.arr.map((v, i) => `${xP(i, line.arr.length).toFixed(1)},${yP(Number(v)).toFixed(1)}`).join(" ");
+                  const lx = xP(line.arr.length - 1, line.arr.length).toFixed(1);
+                  const ly = yP(Number(line.arr[line.arr.length - 1])).toFixed(1);
+                  return `<polyline fill="none" stroke="${line.col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+                    <circle cx="${lx}" cy="${ly}" r="3" fill="${line.col}" />
+                    <text x="${Number(lx) + 6}" y="${Number(ly) + 3}" font-size="10" font-weight="600" fill="${line.col}">${esc(line.lbl)}</text>`;
+                }).join("")}
+                <text x="${padL}" y="${svgH - 6}" text-anchor="start" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[0]))}</text>
+                <text x="${padL + plotW / 2}" y="${svgH - 6}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[Math.floor(iDates.length / 2)]))}</text>
+                <text x="${svgW - padR}" y="${svgH - 6}" text-anchor="end" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[iDates.length - 1]))}</text>
+              </svg>
+            ` : `<div class="hint">1-month comparison series unavailable.</div>`;
+
+            const ipoSet = new Set(Array.isArray(ipoData.ipo_symbols) ? ipoData.ipo_symbols : []);
+            const setupMap = new Map();
+            [...(dailyData.setups || []), ...(weeklyData.setups || [])].forEach((r) => {
+              const s = String(r.sym || r.symbol || "").toUpperCase();
+              if (s && ipoSet.has(s) && !setupMap.has(s)) {
+                setupMap.set(s, {
+                  sym: s,
+                  rs: rsData?.stocks?.[s]?.rs ?? r.rs ?? null,
+                  tag: r.setup_type || r.tag || "setup",
+                });
+              }
+            });
+            const ipoSetupList = Array.from(setupMap.values()).sort((a, b) => Number(b.rs || 0) - Number(a.rs || 0)).slice(0, 18);
+
+            const idxCtxEntries = Object.entries(ipoData.index_context || {});
+
+            return `
+              <div class="sw-flow-banner">
+                <div class="eyebrow">WHERE IS THE MOMENTUM: IPOS OR MAIN BOARD? &middot; CLOSE-BASIS</div>
+                <div class="sw-flow-headline">${esc(headline)}</div>
+                <div class="sw-regime-pills" role="group" aria-label="IPO vs Main board regime" style="margin-bottom:8px;">
+                  <span class="sw-reg-step${ver === "Main board leading" ? " active is-main" : ""}">Main board leading</span>
+                  <span class="sw-reg-step${ver === "Even" ? " active is-mix" : ""}">Even: mixed breadth</span>
+                  <span class="sw-reg-step${ver === "IPOs leading" ? " active is-ipo" : ""}">IPOs leading</span>
+                </div>
+                <p class="sw-flow-sub">${esc(descLine)}</p>
+                <p class="hint" style="margin:4px 0 8px;">Breadth score ${sc3 > 0 ? "+" : ""}${fmtNum(sc3, 2)} (3-day average; today ${sc1 > 0 ? "+" : ""}${fmtNum(sc1, 2)}; above +0.50 IPOs lead, below &minus;0.50 Main board leads). IPOs led on ${esc(ipoData.ipo_wins)} of 4 tests, Main board on ${esc(ipoData.main_wins)}.</p>
+                ${h10.length ? `
+                  <div class="sw-strip-row">
+                    <span class="hint">Last ${h10.length} sessions:</span>
+                    <span class="sw-10-strip" aria-label="Last 10 sessions IPO vs Main">
+                      ${h10.map((d) => {
+                        const cls = d.verdict === "IPOs leading" ? "is-ipo" : d.verdict === "Main board leading" ? "is-main" : "is-mix";
+                        return `<span class="sw-sq ${cls}" title="${esc(d.date)}: ${esc(d.verdict)} (score ${d.score > 0 ? "+" : ""}${fmtNum(d.score, 2)})"></span>`;
+                      }).join("")}
+                    </span>
+                    <span class="hint">IPOs stronger on ${ipoDays}, Main board on ${mainDays}, level on ${evenDays}.</span>
+                  </div>` : ""}
+              </div>
+
+              <div class="sw-diag-card" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>The score: IPO stocks vs main board stocks</strong>
+                  <span class="hint">Close-basis &middot; ${esc(ipoData.asof)}</span>
+                </div>
+                <p class="hint" style="margin:0 0 8px;">Fair test: ${esc(ipoData.ipo_count)} Young IPO stocks (&lt;1Y) vs ${esc(ipoData.main_count)} Main board stocks (listed &gt;1Y). A test is counted only when the gap exceeds day-to-day noise.</p>
+                <div class="table-scroll">
+                  <table class="sd-flow-tbl">
+                    <thead><tr><th>TEST</th><th class="r">IPO STOCKS</th><th class="r">MAIN BOARD</th><th class="r">LEADER</th></tr></thead>
+                    <tbody>
+                      ${ipoData.tests.map((t) => {
+                        const iVal = Number(t.ipo);
+                        const mVal = Number(t.main);
+                        const isRet = String(t.label).includes("move");
+                        const iStr = `${isRet && iVal > 0 ? "+" : ""}${fmtNum(iVal, isRet ? 1 : 0)}${esc(t.unit || "%")}`;
+                        const mStr = `${isRet && mVal > 0 ? "+" : ""}${fmtNum(mVal, isRet ? 1 : 0)}${esc(t.unit || "%")}`;
+                        const wHtml = t.winner === "IPOs"
+                          ? `<span class="sw-win-ipo">&#10003; IPO stocks</span>`
+                          : t.winner === "Main board"
+                            ? `<span class="sw-win-main">&#10003; Main board</span>`
+                            : `<span class="hint">Too close</span>`;
+                        return `<tr>
+                          <td>${esc(t.label)}</td>
+                          <td class="r num ${isRet ? (iVal >= 0 ? "pos" : "neg") : ""}">${iStr}</td>
+                          <td class="r num ${isRet ? (mVal >= 0 ? "pos" : "neg") : ""}">${mStr}</td>
+                          <td class="r">${wHtml}</td>
+                        </tr>`;
+                      }).join("")}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td><strong>Score ${sc3 > 0 ? "+" : ""}${fmtNum(sc3, 2)}</strong></td>
+                        <td class="r num"><strong>${esc(ipoData.ipo_wins)}</strong></td>
+                        <td class="r num"><strong>${esc(ipoData.main_wins)}</strong></td>
+                        <td class="r"><strong>${esc(ver)}</strong></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                ${idxCtxEntries.length ? `<div class="hint" style="margin-top:8px;">${idxCtxEntries.map(([nm, v]) => `<strong>${esc(nm)}:</strong> 1W ${v.ret_1w_pct != null ? `${v.ret_1w_pct > 0 ? "+" : ""}${fmtNum(v.ret_1w_pct, 1)}%` : "-"}, 1M ${v.ret_1m_pct != null ? `${v.ret_1m_pct > 0 ? "+" : ""}${fmtNum(v.ret_1m_pct, 1)}%` : "-"}`).join(" &middot; ")}</div>` : ""}
+              </div>
+
+              <div class="sw-ipo-grid">
+                ${bucketCards.map((c) => `
+                  <div class="sw-flow-card">
+                    <div class="sw-flow-card-head"><span class="sw-flow-dot" style="background:${c.dot}"></span><strong>${esc(c.title)}</strong></div>
+                    <div class="hint" style="margin-bottom:8px;">${c.sub}</div>
+                    <div class="sw-flow-rows">
+                      <div class="sw-flow-row"><span>1 week (median)</span><span class="num ${Number(c.d.ret_1w_pct) >= 0 ? "pos" : "neg"}">${c.d.ret_1w_pct != null ? `${Number(c.d.ret_1w_pct) > 0 ? "+" : ""}${fmtNum(c.d.ret_1w_pct, 1)}%` : "&mdash;"}</span></div>
+                      <div class="sw-flow-row"><span>10 days (median)</span><span class="num ${Number(c.d.ret_10d_pct) >= 0 ? "pos" : "neg"}">${c.d.ret_10d_pct != null ? `${Number(c.d.ret_10d_pct) > 0 ? "+" : ""}${fmtNum(c.d.ret_10d_pct, 1)}%` : "&mdash;"}</span></div>
+                      <div class="sw-flow-row"><span>Up over 10 days</span><span class="num">${c.d.up_10d_pct != null ? `${fmtNum(c.d.up_10d_pct, 0)}%` : "&mdash;"}</span></div>
+                    </div>
+                  </div>`).join("")}
+              </div>
+
+              <div class="sw-flow-chart-card" style="margin-top:12px;">
+                <strong>Last 1 month: who is rising faster?</strong>
+                <div class="hint" style="margin:2px 0 8px;">Average tracked stock on each side, starting at 100.</div>
+                <div class="sw-flow-legend">
+                  <span class="sw-flow-leg-item"><span class="sw-flow-dot" style="background:#c2590a"></span>IPO stocks</span>
+                  <span class="sw-flow-leg-item"><span class="sw-flow-dot" style="background:#2563eb"></span>Main board stocks</span>
+                </div>
+                ${ipoChartSvg}
+              </div>
+
+              <div class="sw-diag-card" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>Young IPOs in a Tight-Coil setup now (${ipoSetupList.length})</strong>
+                  <span class="hint">Click any symbol to inspect its chart</span>
+                </div>
+                ${ipoSetupList.length ? `
+                  <div class="sd-chip-wrap" style="margin-top:8px;">
+                    ${ipoSetupList.map((st) => `<button type="button" class="press btn-sm" data-sd-sym="${esc(st.sym)}">${esc(st.sym)}${st.rs != null ? ` &middot; RS ${esc(st.rs)}` : ""} &middot; ${esc(st.tag)}</button>`).join("")}
+                  </div>` : `<div class="hint" style="margin-top:6px;">No Young IPOs currently appear in the Daily or Weekly Tight-Coil setups list.</div>`}
+              </div>
+            `;
+          })() : (() => {
             if (!flowData || !Array.isArray(flowData.segments) || !flowData.segments.length) {
               return `<div class="hint" style="margin-top:10px;">Cap-size flow dataset unavailable.</div>`;
             }
