@@ -636,6 +636,22 @@ def refresh_sector_data(
         read_latest = _read_existing_json(read_path)
         idx_latest = _read_existing_json(idx_path)
         if not close_df.empty:
+            from data_quality import validate_close_matrix
+
+            dq = validate_close_matrix(close_df)
+            if dq.get("broad_failure"):
+                log.warning(
+                    "Data quality broad failure (%d/%d flagged); keeping last good sector dataset as STALE",
+                    len(dq.get("flagged_symbols") or {}),
+                    dq.get("total_checked") or 0,
+                )
+                if read_latest:
+                    read_latest["state"] = "STALE"
+                    _atomic_write_json(read_path, read_latest, compact=True)
+                summary["kept_seeded"].extend(["read.json", "rs.json", "sectors.json", "leaders.json", "clusters.json", "closes.json", "rrg.json"])
+                return summary
+
+            close_df = dq["clean_df"]
             data_asof = str(close_df.index[-1])[:10]
             # 4a. Live weighted RS 1-99 percentile + 52W High%
             rs_live = compute_live_rs_payload(close_df, sector_map, rs_existing, data_asof)
