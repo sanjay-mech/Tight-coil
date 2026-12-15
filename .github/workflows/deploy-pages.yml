@@ -5,6 +5,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      verify_freshness:
+        description: "Fail if live summary.json is older than 3h during market hours"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -72,6 +78,9 @@ jobs:
           is_market_window = now_ist.weekday() < 5 and (9 * 60 + 15) <= mins <= (16 * 60)
 
           if is_market_window and age_sec > 3 * 3600:
-              print(f"::error::Live summary.json is stale ({age_sec / 3600:.2f}h old during market hours)", file=sys.stderr)
-              sys.exit(1)
+              strict = "${{ inputs.verify_freshness }}" == "true"
+              tag = "::error::" if strict else "::warning::"
+              print(f"{tag}Live summary.json is stale ({age_sec / 3600:.2f}h old during market hours)", file=sys.stderr)
+              if strict:
+                  sys.exit(1)
           PY

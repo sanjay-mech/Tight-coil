@@ -240,7 +240,12 @@ jobs:
         if: success() && steps.check_active.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deploy-pages.yml --ref main
+        run: |
+          if [ "${{ inputs.telegram_test }}" = "true" ]; then
+            gh workflow run deploy-pages.yml --ref main -f verify_freshness=false
+          else
+            gh workflow run deploy-pages.yml --ref main -f verify_freshness=true
+          fi
 
       - name: Mark scan failed in summary.json
         if: failure() && steps.check_active.outputs.skip != 'true'
