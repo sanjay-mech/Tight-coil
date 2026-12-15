@@ -42,8 +42,9 @@
       : allRows.filter((r) => r.h3m_count > 0 || r.h1m_count > 0);
     const visibleRows = activeRows.length ? activeRows : allRows;
 
+    const staleCl = window.TightCoilAlerts?.countTradingDaysSince ? window.TightCoilAlerts.countTradingDaysSince(data.asof) > 1 : false;
     const basisLabel = window.TightCoilStatusBadge?.formatBreadthBasisTag
-      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: data.asof || "-", basis: data.basis || "close", state: data.state })
+      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: data.asof || "-", basis: data.basis || "close", state: data.state, isStale: staleCl })
       : `Close-basis · FINAL as of ${data.asof || "-"}`;
 
     host.innerHTML = `

@@ -351,8 +351,9 @@
     const sortArrow = (k) => (st.sortKey === k ? (st.sortAsc ? " &#9650;" : " &#9660;") : "");
     const ariaSort = (k) => (st.sortKey === k ? (st.sortAsc ? "ascending" : "descending") : "none");
 
+    const staleBx = window.TightCoilAlerts?.countTradingDaysSince ? window.TightCoilAlerts.countTradingDaysSince(closesData.asof) > 1 : false;
     const basisLabel = window.TightCoilStatusBadge?.formatBreadthBasisTag
-      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: closesData.asof || "-", basis: closesData.basis || "close", state: closesData.state })
+      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ asOf: closesData.asof || "-", basis: closesData.basis || "close", state: closesData.state, isStale: staleBx })
       : `Close-basis · FINAL as of ${closesData.asof || "-"}`;
 
     host.innerHTML = `

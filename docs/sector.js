@@ -290,8 +290,12 @@
     const hasNifty = readData.nifty_pct_from_high != null && Number.isFinite(Number(readData.nifty_pct_from_high));
     const trackedN = Number(readData.total_stocks || 0);
     const trackedFmt = trackedN ? `${trackedN.toLocaleString("en-IN")} tracked` : "Sectors";
+    const isSecStale = (dStr) => {
+      const fn = window.TightCoilAlerts && window.TightCoilAlerts.countTradingDaysSince;
+      return typeof fn === "function" && dStr ? fn(dStr) > 1 : false;
+    };
     const basisTag = (opts) => (window.TightCoilStatusBadge && typeof window.TightCoilStatusBadge.formatBreadthBasisTag === "function")
-      ? window.TightCoilStatusBadge.formatBreadthBasisTag(opts)
+      ? window.TightCoilStatusBadge.formatBreadthBasisTag({ ...opts, isStale: opts && opts.isStale != null ? opts.isStale : isSecStale(opts && opts.asOf) })
       : `${(opts && opts.basis === "intraday") ? "Intraday-basis" : "Close-basis"} \u00b7 FINAL as of ${(opts && opts.asOf) || "-"}`;
     const readBasisLabel = basisTag({ asOf: readData.asof || "-", basis: readData.basis || "close", state: readData.state });
     const hlBasisLabel = basisTag({ asOf: highsData.asof || readData.asof || "-", basis: highsData.basis || "close", state: highsData.state });
