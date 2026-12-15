@@ -2445,13 +2445,13 @@ def compute_market_momentum_payload(
 
     latest = series_30d[-1]
     mm_now = latest["mm"]
-    if mm_now >= 25.0:
+    if mm_now >= 10.0:
         zone, zone_note = "Strong", "Broad thrust across multiple sectors"
-    elif mm_now >= 15.0:
+    elif mm_now >= 6.5:
         zone, zone_note = "Healthy", "Constructive momentum participation"
-    elif mm_now >= 12.0:
+    elif mm_now >= 5.0:
         zone, zone_note = "Moderate", "Selective setups working"
-    elif mm_now >= 9.5:
+    elif mm_now >= 3.8:
         zone, zone_note = "Cautious", "Narrow participation, keep risk tight"
     else:
         zone, zone_note = "Very weak", "Choppy / defensive conditions"

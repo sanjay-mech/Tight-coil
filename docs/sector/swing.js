@@ -272,10 +272,10 @@
             const mmNow = Number(mmData.mm_today || 0);
             const brNow = Number(mmData.breadth || 0);
             const brLabel = brNow >= 0.60 ? "Strong" : brNow >= 0.45 ? "Mixed" : "Weak";
-            const regimeName = mmNow >= 25 ? "Broad Thrust" : mmNow >= 15 ? "Constructive" : mmNow >= 12 ? "Moderate" : mmNow >= 9.5 ? "Selective" : "Defensive";
-            const regimeCls = mmNow >= 15 ? "is-sup" : mmNow >= 9.5 ? "is-mix" : "is-cau";
+            const regimeName = mmNow >= 10.0 ? "Broad Thrust" : mmNow >= 6.5 ? "Constructive" : mmNow >= 5.0 ? "Moderate" : mmNow >= 3.8 ? "Selective" : "Defensive";
+            const regimeCls = mmNow >= 6.5 ? "is-sup" : mmNow >= 3.8 ? "is-mix" : "is-cau";
 
-            const maxMm = Math.max(30, ...s30.map((d) => Number(d.mm || 0)) ) + 2;
+            const maxMm = Math.max(13, ...s30.map((d) => Number(d.mm || 0))) + 1.5;
             const svgW = 720;
             const svgH = 210;
             const padL = 12;
@@ -288,11 +288,11 @@
             const xP = (i) => (s30.length <= 1 ? padL : padL + (i / (s30.length - 1)) * plotW);
 
             const bands = [
-              { lo: 25, hi: maxMm, fill: "rgba(234, 148, 70, 0.34)" },
-              { lo: 15, hi: 25, fill: "rgba(110, 198, 154, 0.30)" },
-              { lo: 12, hi: 15, fill: "rgba(120, 180, 232, 0.28)" },
-              { lo: 9.5, hi: 12, fill: "rgba(232, 130, 130, 0.28)" },
-              { lo: 0, hi: 9.5, fill: "rgba(160, 160, 155, 0.20)" },
+              { lo: 10.0, hi: maxMm, fill: "rgba(234, 148, 70, 0.34)" },
+              { lo: 6.5, hi: 10.0, fill: "rgba(110, 198, 154, 0.30)" },
+              { lo: 5.0, hi: 6.5, fill: "rgba(120, 180, 232, 0.28)" },
+              { lo: 3.8, hi: 5.0, fill: "rgba(232, 130, 130, 0.28)" },
+              { lo: 0, hi: 3.8, fill: "rgba(160, 160, 155, 0.20)" },
             ];
             const pts = s30.map((d, i) => `${xP(i).toFixed(1)},${yP(Number(d.mm || 0)).toFixed(1)}`).join(" ");
             const labelIdxs = [0, 5, 11, 17, 23, s30.length - 1].filter((v, idx, a) => v >= 0 && v < s30.length && a.indexOf(v) === idx);
@@ -346,12 +346,12 @@
               </div>
 
               <div class="sw-mm-zones">
-                <span class="eyebrow">ZONES</span>
-                <span class="sw-z-pill" style="background:rgba(234,148,70,0.34)">25+</span>
-                <span class="sw-z-pill" style="background:rgba(110,198,154,0.30)">15&ndash;25</span>
-                <span class="sw-z-pill" style="background:rgba(120,180,232,0.28)">12&ndash;15</span>
-                <span class="sw-z-pill" style="background:rgba(232,130,130,0.28)">9.5&ndash;12</span>
-                <span class="sw-z-pill" style="background:rgba(160,160,155,0.20)">below 9.5</span>
+                <span class="eyebrow">ZONES (LIQUID UNIVERSE)</span>
+                <span class="sw-z-pill" style="background:rgba(234,148,70,0.34)">10+</span>
+                <span class="sw-z-pill" style="background:rgba(110,198,154,0.30)">6.5&ndash;10</span>
+                <span class="sw-z-pill" style="background:rgba(120,180,232,0.28)">5.0&ndash;6.5</span>
+                <span class="sw-z-pill" style="background:rgba(232,130,130,0.28)">3.8&ndash;5.0</span>
+                <span class="sw-z-pill" style="background:rgba(160,160,155,0.20)">below 3.8</span>
               </div>
 
               <div class="sw-mm-flat-note">
