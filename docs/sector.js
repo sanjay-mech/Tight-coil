@@ -432,7 +432,7 @@
             <button type="button" class="press btn-sm" id="sdCopyTop7TvBtn">Copy Top 7 for TradingView</button>
           </div>
         </div>
-        ${displayTop.length ? `<div class="sd-sectors-grid">${topCardsHtml}</div>` : `<div class="empty-state-box"><strong>${esc(focus)} is outside the current Top 7</strong><div>See full NSE sector &amp; industry ranking in the table below.</div></div>`}
+        ${displayTop.length ? `<div class="card-frame sd-top-ledger"><div class="sd-sectors-grid">${topCardsHtml}</div></div>` : `<div class="empty-state-box"><strong>${esc(focus)} is outside the current Top 7</strong><div>See full NSE sector &amp; industry ranking in the table below.</div></div>`}
       </section>
 
       <section class="sec-block">

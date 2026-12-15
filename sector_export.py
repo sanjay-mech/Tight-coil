@@ -1656,6 +1656,7 @@ def compute_live_sectors_and_setups(
         cur = vals[-1]
         r1d = _ret_pct(vals, 1) or 0.0
         r1w = _ret_pct(vals, 5) or 0.0
+        r2w = _ret_pct(vals, 10) or 0.0
         r1m = _ret_pct(vals, 21) or 0.0
         sma50 = sum(vals[-50:]) / len(vals[-50:]) if len(vals) >= 50 else sum(vals) / len(vals)
         above50 = cur > sma50
@@ -1668,6 +1669,7 @@ def compute_live_sectors_and_setups(
             "sym": sym,
             "rs": rs_val,
             "above50": above50,
+            "up5_2w": r2w >= 5.0,
             "near52": from52 >= -10.0,
             "ret_1d_pct": round(r1d, 2),
             "ret_1w_pct": round(r1w, 2),
@@ -1718,6 +1720,7 @@ def compute_live_sectors_and_setups(
         r1m_avg = round(sum(m["ret_1m_pct"] for m in scoring_members) / tot, 2)
 
         score = int(round(min(99, max(1, w_rs * rs_avg + w_50 * above50_pct + w_52 * (near_cnt / tot * 100.0)))))
+        up5_2w_pct = sum(1 for m in scoring_members if m.get("up5_2w")) / tot * 100.0
         if above50_pct >= 65:
             sup_lvl, sup_txt = "strong", "most of the group is in an uptrend"
         elif above50_pct >= 40:
@@ -1737,6 +1740,9 @@ def compute_live_sectors_and_setups(
             "sector": ind,
             "parent_sector": ind_parents.get(ind, "Other"),
             "score": score,
+            "_lcnt": leaders_passed,
+            "_lshr": leaders_passed / tot * 100.0,
+            "_u2w": up5_2w_pct,
             "leaders_passed": leaders_passed,
             "leaders_total": tot,
             "near_52w_count": near_cnt,
@@ -1758,6 +1764,32 @@ def compute_live_sectors_and_setups(
                 for m in top_stocks
             ],
         })
+
+    if active_ver == "v2" and len(scored_inds) >= 2:
+        def _pct_ranks(vals_list: List[float]) -> List[float]:
+            n_v = len(vals_list)
+            order = sorted(range(n_v), key=lambda k: vals_list[k])
+            ranks = [0.0] * n_v
+            pos = 0
+            while pos < n_v:
+                end = pos
+                while end + 1 < n_v and vals_list[order[end + 1]] == vals_list[order[pos]]:
+                    end += 1
+                rk = 100.0 if n_v == 1 else (pos + end) / 2.0 * 100.0 / (n_v - 1)
+                for k in range(pos, end + 1):
+                    ranks[order[k]] = rk
+                pos = end + 1
+            return ranks
+
+        p_cnt = _pct_ranks([float(r["_lcnt"]) for r in scored_inds])
+        p_shr = _pct_ranks([float(r["_lshr"]) for r in scored_inds])
+        p_u2w = _pct_ranks([float(r["_u2w"]) for r in scored_inds])
+        for idx_r, r in enumerate(scored_inds):
+            r["score"] = int(round(min(99, max(1, 0.40 * p_cnt[idx_r] + 0.30 * p_shr[idx_r] + 0.30 * p_u2w[idx_r]))))
+    for r in scored_inds:
+        r.pop("_lcnt", None)
+        r.pop("_lshr", None)
+        r.pop("_u2w", None)
 
     scored_inds.sort(key=lambda r: (-r["score"], -r["ret_1m_pct"], -r["ret_1w_pct"], r["sector"].lower()))
     top7: List[Dict[str, Any]] = []
@@ -1803,10 +1835,15 @@ def compute_live_sectors_and_setups(
                 "in_top7": in7,
             }
 
+    formula_str = (
+        f"40% leader count + 30% leader share + 30% 2W >=5% share ({'liquid' if use_liq else 'all'}, min {min_sz})"
+        if active_ver == "v2"
+        else f"{w_rs:.2f}*RS + {w_50:.2f}*>50DMA + {w_52:.2f}*Near52W ({'liquid' if use_liq else 'all'}, min {min_sz})"
+    )
     sectors_out = {
         "asof": asof_ymd,
         "score_version": active_ver,
-        "score_formula": f"{w_rs:.2f}*RS + {w_50:.2f}*>50DMA + {w_52:.2f}*Near52W ({'liquid' if use_liq else 'all'}, min {min_sz})",
+        "score_formula": formula_str,
         "top_sectors": top7,
         "lookup_by_symbol": lookup_by_sym,
     }
