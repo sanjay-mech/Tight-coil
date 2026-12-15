@@ -4529,6 +4529,58 @@
 
   let quotesTimer = null;
   let quotesEtag = "";
+  const KEY_QUOTE_INDICES = ["NIFTY 50", "NIFTY 500", "NIFTY MIDCAP 100", "NIFTY SMALLCAP 100", "NIFTY MIDSMALLCAP 400"];
+
+  function renderQuotesStrip(slot, stLabel, asofTxt, quotes) {
+    if (!slot || !Array.isArray(quotes) || !quotes.length) {
+      slot?.classList.add("hidden");
+      return;
+    }
+    slot.classList.remove("hidden");
+    slot.innerHTML = `
+      <span class="qs-badge">${esc(stLabel)}${asofTxt ? ` &middot; ${esc(asofTxt)}` : ""}</span>
+      ${quotes.map((q) => {
+        const chg = Number(q.chg_pct);
+        const cls = Number.isFinite(chg) ? (chg >= 0 ? "pos" : "neg") : "";
+        const chgTxt = Number.isFinite(chg) ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "—";
+        return `<span class="qs-item"><strong>${esc(q.name)}</strong> <span class="${cls}">${esc(chgTxt)}</span></span>`;
+      }).join("")}`;
+  }
+
+  async function loadFallbackIndexQuotes(slot) {
+    try {
+      const idxResp = await fetch(`data/sector/indices.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store", credentials: "omit" });
+      if (!idxResp.ok) {
+        slot.classList.add("hidden");
+        return;
+      }
+      const idxData = await idxResp.json();
+      const rows = Array.isArray(idxData.indices) ? idxData.indices : [];
+      const byName = new Map();
+      rows.forEach((r) => {
+        const nm = String(r.sector || r.name || "").trim().toUpperCase();
+        if (nm) byName.set(nm, r);
+      });
+      const quotes = KEY_QUOTE_INDICES
+        .map((k) => byName.get(k))
+        .filter(Boolean)
+        .slice(0, 4)
+        .map((r) => ({ name: r.sector || r.name, chg_pct: r.ret_1d_pct }));
+      if (!quotes.length) {
+        slot.classList.add("hidden");
+        return;
+      }
+      const asof = String(idxData.asof || "").trim();
+      const isStale = Boolean(asof && window.TightCoilAlerts?.isSectorDataStale?.(asof));
+      renderQuotesStrip(slot, isStale ? "STALE" : "STATIC", asof ? `${asof} EOD` : "", quotes);
+      if (quotesTimer) {
+        clearInterval(quotesTimer);
+        quotesTimer = null;
+      }
+    } catch (e) {
+      slot.classList.add("hidden");
+    }
+  }
 
   async function pollQuotesOnce() {
     const slot = document.getElementById("quotesStrip");
@@ -4538,32 +4590,26 @@
       const resp = await fetch("data/quotes.json", { headers, cache: "no-store", credentials: "omit" });
       if (resp.status === 304) return;
       if (!resp.ok) {
-        slot.classList.add("hidden");
+        await loadFallbackIndexQuotes(slot);
         return;
       }
       quotesEtag = resp.headers.get("ETag") || quotesEtag;
       const data = await resp.json();
       const quotes = Array.isArray(data.quotes) ? data.quotes : [];
       if (!quotes.length) {
-        slot.classList.add("hidden");
+        await loadFallbackIndexQuotes(slot);
         return;
       }
       const rawSt = String(data.state || "FINAL").toUpperCase();
       const stLabel = (rawSt === "FINAL" || rawSt === "STALE" || rawSt === "DELAYED") ? rawSt : "DELAYED";
-      slot.classList.remove("hidden");
-      slot.innerHTML = `
-        <span class="qs-badge">${esc(stLabel)} &middot; ${esc(data.asof_ist || "")}</span>
-        ${quotes.map((q) => {
-          const chg = Number(q.chg_pct);
-          const cls = Number.isFinite(chg) ? (chg >= 0 ? "pos" : "neg") : "";
-          const chgTxt = Number.isFinite(chg) ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "—";
-          return `<span class="qs-item"><strong>${esc(q.name)}</strong> <span class="${cls}">${esc(chgTxt)}</span></span>`;
-        }).join("")}`;
+      renderQuotesStrip(slot, stLabel, data.asof_ist || "", quotes);
       if (stLabel === "FINAL" && quotesTimer) {
         clearInterval(quotesTimer);
         quotesTimer = null;
       }
-    } catch (e) {}
+    } catch (e) {
+      await loadFallbackIndexQuotes(slot);
+    }
   }
 
   function initQuotesStrip() {
