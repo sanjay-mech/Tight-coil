@@ -642,6 +642,45 @@
     return { line, rows, isStale: Boolean(stamp.isStale) };
   }
 
+  function buildSignalExplanation(ev) {
+    const e = ev && typeof ev === "object" ? ev : {};
+    const cw = Number.isFinite(Number(e.coil_width_pct)) ? `${Number(e.coil_width_pct).toFixed(2)}%` : "narrow";
+    const bars = Number.isFinite(Number(e.coil_bars)) ? `${Number(e.coil_bars)} bars` : "multi-bar";
+    const vol = Number.isFinite(Number(e.rvol_ratio))
+      ? `${Number(e.rvol_ratio).toFixed(2)}x RVol`
+      : (Number.isFinite(Number(e.vol_ratio)) ? `${Number(e.vol_ratio).toFixed(2)}x vol` : "");
+    const dryTxt = e.coil_dry_vol ? " with dry volume inside the coil" : "";
+    const bo = Number.isFinite(Number(e.breakout_level)) ? Number(e.breakout_level).toFixed(2) : "trigger";
+    const stop = Number.isFinite(Number(e.coil_low)) ? Number(e.coil_low).toFixed(2) : "coil low";
+
+    const why = e.is_coiling_watchlist
+      ? `Price is coiling in a ${cw} (${bars}) range${dryTxt}, ${Number.isFinite(Number(e.dist_to_breakout_pct)) ? `${Number(e.dist_to_breakout_pct).toFixed(2)}%` : "just"} below the ${bo} trigger level.`
+      : `Price closed above the ${bo} trigger after a ${cw} (${bars}) contraction${dryTxt}${vol ? ` on ${vol}` : ""}.`;
+    const invalidate = `A close below the coil low (${stop}) invalidates this setup structure. Educational only, not investment advice.`;
+    return { why, invalidate };
+  }
+
+  function computeMultiTimeframeAlignment(symbol, summary) {
+    const sym = String(symbol || "").trim().toUpperCase();
+    const results = (summary && summary.results) || {};
+    const order = ["1w", "1d", "1h", "15m"];
+    const active = [];
+    for (const tf of order) {
+      const bucket = results[tf] || {};
+      const inBk = Array.isArray(bucket.breakouts) && bucket.breakouts.some((r) => String(r.symbol || "").toUpperCase() === sym);
+      const inWl = Array.isArray(bucket.watchlist) && bucket.watchlist.some((r) => String(r.symbol || "").toUpperCase() === sym);
+      if (inBk || inWl) {
+        active.push({ tf: tf.toUpperCase(), kind: inBk ? "Breakout" : "Coil" });
+      }
+    }
+    return {
+      activeTfs: active.map((a) => a.tf),
+      details: active,
+      count: active.length,
+      label: active.length ? active.map((a) => `${a.tf} (${a.kind})`).join(" · ") : "None",
+    };
+  }
+
   root.TightCoilAlerts = {
     NSE_HOLIDAYS,
     EXPORT_DISCLAIMER,
@@ -654,6 +693,8 @@
     formatUniverseCountsLine,
     resolveFaqItems,
     formatDataHealthSummary,
+    buildSignalExplanation,
+    computeMultiTimeframeAlignment,
     getFreshnessStamps,
     parseDeepLinkParams,
     buildDeepLinkSearch,

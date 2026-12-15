@@ -2814,6 +2814,12 @@
           return `<div class="rule-item ${cls}"><div class="rule-top"><strong>${label} &middot; ${esc(humanRule(name))}</strong>${readyNote}</div><div>${esc(body)}</div></div>`;
         })
         .join("");
+      const exp = window.TightCoilAlerts?.buildSignalExplanation?.(ev);
+      const mtf = window.TightCoilAlerts?.computeMultiTimeframeAlignment?.(state.selectedSymbol, state.summary);
+      if (exp) {
+        const mtfHtml = mtf && mtf.count > 0 ? `<div style="margin-top:4px;"><strong>MTF alignment:</strong> ${esc(mtf.label)}</div>` : "";
+        listEl.innerHTML = `<div class="rule-item rule-pass" style="margin-bottom:8px;"><div class="rule-top"><strong>Setup Context</strong></div><div><strong>Why it fired:</strong> ${esc(exp.why)}</div><div style="margin-top:4px;"><strong>Invalidation:</strong> ${esc(exp.invalidate)}</div>${mtfHtml}</div>` + listEl.innerHTML;
+      }
     }
     updatePositionSizeHelper(ev);
   }

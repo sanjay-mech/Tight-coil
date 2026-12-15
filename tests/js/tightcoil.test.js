@@ -603,3 +603,31 @@ test("Tasks P & Q: computeOpenPortfolioRisk groups by sector/industry and valida
   assert.deepEqual(validated.starred, ["TCS"]);
   assert.throws(() => journal.validateBackupPayload({ foo: "bar" }));
 });
+
+test("Tasks N & O: buildSignalExplanation and computeMultiTimeframeAlignment use scanner values", () => {
+  const exp = alerts.buildSignalExplanation({
+    coil_width_pct: 3.1,
+    coil_bars: 11,
+    coil_dry_vol: true,
+    rvol_ratio: 2.1,
+    breakout_level: 401.0,
+    coil_low: 378.45,
+    is_coiling_watchlist: false,
+  });
+  assert.ok(exp.why.includes("401.00"));
+  assert.ok(exp.why.includes("3.10%"));
+  assert.ok(exp.invalidate.includes("378.45"));
+  assert.ok(exp.invalidate.includes("Educational only"));
+
+  const mtf = alerts.computeMultiTimeframeAlignment("INFY", {
+    results: {
+      "1w": { breakouts: [{ symbol: "INFY" }], watchlist: [] },
+      "1d": { breakouts: [], watchlist: [{ symbol: "INFY" }] },
+      "1h": { breakouts: [], watchlist: [] },
+      "15m": { breakouts: [], watchlist: [] },
+    },
+  });
+  assert.equal(mtf.count, 2);
+  assert.deepEqual(mtf.activeTfs, ["1W", "1D"]);
+  assert.equal(mtf.label, "1W (Breakout) · 1D (Coil)");
+});
