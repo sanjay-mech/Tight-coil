@@ -8,4 +8,5 @@ database_name = "tightcoil-analytics"
 database_id = "ad0a3f90-33e8-471a-91a5-2acf0c3c36f6"
 
 [vars]
-ALLOWED_ORIGIN = "*"
+ALLOWED_ORIGIN = "https://trade-matrix.pages.dev"
+GITHUB_REPO = "sanjay-mech/Tight-coil"

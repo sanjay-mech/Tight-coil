@@ -483,7 +483,7 @@
     btn.disabled = true;
     try {
       if (state.mode === "live") {
-        const resp = await fetch(`${state.apiBase}/api/admin/promotions`, {
+        let resp = await fetch(`${state.apiBase}/api/admin/publish-promotions`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -491,10 +491,22 @@
           },
           body: JSON.stringify(state.promotions),
         });
+        if (resp.status === 404) {
+          resp = await fetch(`${state.apiBase}/api/admin/promotions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${state.secret}`,
+            },
+            body: JSON.stringify(state.promotions),
+          });
+        }
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
         state.promotions = data.promotions;
-        statusEl.textContent = `Published live at ${new Date().toLocaleTimeString()} — every visitor sees this immediately!`;
+        statusEl.textContent = data.gitCommitted
+          ? `Published to Worker + committed docs/data/promotions.json at ${new Date().toLocaleTimeString()}!`
+          : `Published live at ${new Date().toLocaleTimeString()} — every visitor sees this immediately!`;
       } else if (state.mode === "github") {
         const contentB64 = encodeUtf8Base64(`${JSON.stringify(state.promotions, null, 2)}\n`);
         const putBody = {
@@ -714,26 +726,36 @@
   async function sendTelegramTestMessage() {
     const btn = document.getElementById("tgSendTestBtn");
     const msgEl = document.getElementById("tgBotActionMsg");
-    if (!state.ghToken) {
-      if (msgEl) msgEl.textContent = "Sign in with a GitHub token to dispatch a private test message.";
+    const useWorker = state.mode === "live" && state.apiBase && state.secret;
+    if (!useWorker && !state.ghToken) {
+      if (msgEl) msgEl.textContent = "Sign in with the Admin Worker or a GitHub token to dispatch a private test message.";
       return;
     }
     const repo = state.ghRepo || "sanjay-mech/Tight-coil";
     if (btn) btn.disabled = true;
     if (msgEl) msgEl.textContent = "Dispatching private test workflow…";
     try {
-      const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/update-site.yml/dispatches`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${state.ghToken}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          ref: "main",
-          inputs: { telegram_test: true },
-        }),
-      });
+      const resp = useWorker
+        ? await fetch(`${state.apiBase}/api/admin/telegram-test`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${state.secret}`,
+              "Content-Type": "application/json",
+            },
+            body: "{}",
+          })
+        : await fetch(`https://api.github.com/repos/${repo}/actions/workflows/update-site.yml/dispatches`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${state.ghToken}`,
+              Accept: "application/vnd.github+json",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              ref: "main",
+              inputs: { telegram_test: true },
+            }),
+          });
       if (!resp.ok) {
         const errData = await resp.json().catch(() => ({}));
         throw new Error(errData.message || `HTTP ${resp.status}`);

@@ -408,6 +408,113 @@ export default {
       return jsonResp({ ok: true, updatedAt: nowIso, promotions: clean }, 200, env, request);
     }
 
+    if (path === "/api/admin/publish-promotions" && request.method === "POST") {
+      const rl = await checkAdminRateLimit(request, env);
+      if (rl.limited) {
+        return jsonResp(
+          { ok: false, error: "Too many failed attempts. Try again later." },
+          429,
+          env,
+          request,
+          { "Retry-After": String(rl.retryAfter) }
+        );
+      }
+      if (!isAuthorized(request, env)) {
+        await recordAdminAuthFailure(rl.ipHash, path, env);
+        return jsonResp({ ok: false, error: "Unauthorized — invalid Admin Secret" }, 401, env, request);
+      }
+      await clearAdminAuthFailures(rl.ipHash, env);
+      let body = {};
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env, request);
+      }
+      const clean = sanitizePromotions(body);
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO app_config (key, value, updated_at) VALUES ('promotions', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      )
+        .bind(JSON.stringify(clean), nowIso)
+        .run();
+
+      const ghPat = String(env.GITHUB_PAT || "").trim();
+      const repo = String(env.GITHUB_REPO || "sanjay-mech/Tight-coil").trim();
+      if (!ghPat) {
+        return jsonResp({ ok: true, updatedAt: nowIso, promotions: clean, gitCommitted: false }, 200, env, request);
+      }
+
+      const targetFile = "docs/data/promotions.json";
+      const ghHeaders = {
+        Authorization: `Bearer ${ghPat}`,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "TradeMatrix-Admin-Worker",
+      };
+      const getResp = await fetch(`https://api.github.com/repos/${repo}/contents/${targetFile}`, { headers: ghHeaders });
+      let sha = "";
+      if (getResp.ok) {
+        const curObj = await getResp.json().catch(() => ({}));
+        sha = curObj.sha || "";
+      }
+      const bytes = new TextEncoder().encode(`${JSON.stringify(clean, null, 2)}\n`);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+      const putBody = {
+        message: "chore(admin): update Telegram promo and sponsors via Worker",
+        content: btoa(bin),
+        ...(sha ? { sha } : {}),
+      };
+      const putResp = await fetch(`https://api.github.com/repos/${repo}/contents/${targetFile}`, {
+        method: "PUT",
+        headers: { ...ghHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify(putBody),
+      });
+      if (!putResp.ok) {
+        const errObj = await putResp.json().catch(() => ({}));
+        return jsonResp({ ok: false, error: errObj.message || `GitHub HTTP ${putResp.status}` }, 502, env, request);
+      }
+      return jsonResp({ ok: true, updatedAt: nowIso, promotions: clean, gitCommitted: true }, 200, env, request);
+    }
+
+    if (path === "/api/admin/telegram-test" && request.method === "POST") {
+      const rl = await checkAdminRateLimit(request, env);
+      if (rl.limited) {
+        return jsonResp(
+          { ok: false, error: "Too many failed attempts. Try again later." },
+          429,
+          env,
+          request,
+          { "Retry-After": String(rl.retryAfter) }
+        );
+      }
+      if (!isAuthorized(request, env)) {
+        await recordAdminAuthFailure(rl.ipHash, path, env);
+        return jsonResp({ ok: false, error: "Unauthorized — invalid Admin Secret" }, 401, env, request);
+      }
+      await clearAdminAuthFailures(rl.ipHash, env);
+      const ghPat = String(env.GITHUB_PAT || "").trim();
+      const repo = String(env.GITHUB_REPO || "sanjay-mech/Tight-coil").trim();
+      if (!ghPat) {
+        return jsonResp({ ok: false, error: "Worker GITHUB_PAT secret is not configured" }, 501, env, request);
+      }
+      const dispResp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/update-site.yml/dispatches`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ghPat}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+          "User-Agent": "TradeMatrix-Admin-Worker",
+        },
+        body: JSON.stringify({ ref: "main", inputs: { telegram_test: true } }),
+      });
+      if (!dispResp.ok) {
+        const errObj = await dispResp.json().catch(() => ({}));
+        return jsonResp({ ok: false, error: errObj.message || `GitHub HTTP ${dispResp.status}` }, 502, env, request);
+      }
+      return jsonResp({ ok: true, message: "Test requested, refresh in about a minute" }, 200, env, request);
+    }
+
     return jsonResp({ ok: false, error: "Not found" }, 404, env, request);
   },
 };
