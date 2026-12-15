@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "reviewed": "2026-12-15",
+  "disclaimer": "Educational only. Not investment advice and not SEBI-registered. All examples are hypothetical illustrations.",
+  "chapters": [
+    {
+      "id": "ch01-focus",
+      "num": 1,
+      "title": "What to Learn and What to Skip",
+      "readTimeMin": 3,
+      "takeaways": [
+        "Focus on repeatable price-and-volume structure rather than predicting news headlines.",
+        "Limit your watchlist to liquid stocks so entries and exits remain practical."
+      ],
+      "body": "Beginners often try to track dozens of indicators at once. A simpler approach is to master four basics: trend direction, volatility contraction, volume confirmation, and fixed risk per trade. Skip unverified tips, illiquid penny stocks, and chasing extended candles far above support."
+    },
+    {
+      "id": "ch02-charts",
+      "num": 2,
+      "title": "Reading Charts: Candles, Trend & Levels",
+      "readTimeMin": 4,
+      "takeaways": [
+        "An uptrend shows higher highs and higher lows above rising moving averages.",
+        "Support is where buyers previously absorbed selling; resistance is where supply appeared."
+      ],
+      "body": "Each candlestick summarizes open, high, low, and close for one period. When price holds above rising 50-day and 200-day moving averages, pullbacks tend to find support near prior swing lows or the 21-EMA."
+    },
+    {
+      "id": "ch03-volume-rs",
+      "num": 3,
+      "title": "Volume and Relative Strength (RS)",
+      "readTimeMin": 4,
+      "takeaways": [
+        "Quiet, below-average volume during a pause shows selling pressure is drying up.",
+        "Relative Strength compares a stock's multi-quarter performance against liquid peers."
+      ],
+      "body": "TradeMatrix ranks liquid stocks 1 to 99 using weighted 3M, 6M, 9M, and 12M returns. Combining higher RS with contraction helps focus attention on stocks already showing institutional demand rather than lagging names."
+    },
+    {
+      "id": "ch04-coils",
+      "num": 4,
+      "title": "Base Patterns & Tight-Coil Breakouts",
+      "readTimeMin": 5,
+      "takeaways": [
+        "A tight coil forms when recent bar ranges shrink compared to earlier swings.",
+        "TradeMatrix checks trend alignment, contraction ratio, coil width, and breakout close."
+      ],
+      "body": "In TradeMatrix's screener.py rules, a valid setup requires an uptrend (close above rising EMA 50 and EMA 200, EMA 21 rising), volatility contraction (contraction ratio <= 0.80 on daily), and a narrow coil box (tight coil thresholds on 1W, 1D, 1H, and 15M). A breakout triggers only when a candle closes above the coil ceiling."
+    },
+    {
+      "id": "ch05-entries-stops",
+      "num": 5,
+      "title": "Reference Entries and Stop-Losses",
+      "readTimeMin": 4,
+      "takeaways": [
+        "Always define the invalidation level (stop) before evaluating a setup.",
+        "Chasing far above the trigger increases risk% and shrinks reward-to-risk."
+      ],
+      "body": "In a hypothetical setup, the coil ceiling acts as the trigger level and the coil low acts as the structural invalidation point. Measuring risk% = (Entry - Stop) / Entry keeps position sizing objective."
+    },
+    {
+      "id": "ch06-sizing",
+      "num": 6,
+      "title": "Position Sizing in R-Multiples",
+      "readTimeMin": 4,
+      "takeaways": [
+        "1R is the fixed rupee risk you decide before entering a trade.",
+        "Quantity = floor(Risk Budget / (Entry - Stop))."
+      ],
+      "body": "Suppose a hypothetical account of Rs 1,00,000 sets a 1% risk budget (Rs 1,000 = 1R). If Entry is 500 and Stop is 480 (risk Rs 20/share), 50 shares keeps the planned loss near 1R regardless of stock price. Use the Tools calculator to model 1R to 5R scenarios."
+    },
+    {
+      "id": "ch07-portfolio-risk",
+      "num": 7,
+      "title": "Portfolio Risk & Sector Concentration",
+      "readTimeMin": 3,
+      "takeaways": [
+        "Three open trades in the same industry often behave like one large correlated bet.",
+        "Track total open risk across all active positions."
+      ],
+      "body": "The Journal's Open Portfolio Risk panel sums your open risk in rupees and % of account, grouped by sector and industry, and warns when two or more open trades sit in the same industry."
+    },
+    {
+      "id": "ch08-exits",
+      "num": 8,
+      "title": "Exits, Targets & Trailing Discipline",
+      "readTimeMin": 4,
+      "takeaways": [
+        "Positive expectancy comes from keeping losses near 1R while letting winners reach 2R+.",
+        "Never widen a stop-loss after price moves against your plan."
+      ],
+      "body": "Track Record statistics show why cutting losers quickly matters: if average losses exceed 1R while targets sit at 2R, even a 45% win rate can turn negative after brokerage and slippage."
+    },
+    {
+      "id": "ch09-environment",
+      "num": 9,
+      "title": "Reading the Market Environment",
+      "readTimeMin": 4,
+      "takeaways": [
+        "Individual breakouts follow through more reliably when >50-DMA breadth is supportive.",
+        "Cautious breadth regimes call for extra selectivity."
+      ],
+      "body": "Check the Sectors Market Read and Swing Market Context tabs (>50-DMA %, 1M net highs-lows, and 10-session regime strip) before reviewing individual charts."
+    },
+    {
+      "id": "ch10-routine",
+      "num": 10,
+      "title": "Routine, Checklists & Journaling",
+      "readTimeMin": 3,
+      "takeaways": [
+        "Review closed trades weekly by setup type and market regime.",
+        "Export your Journal JSON backup regularly since browser storage is local."
+      ],
+      "body": "A repeatable post-close routine takes 15 minutes: scan the Sectors leaders, inspect tight coils in leading industries, log hypothetical or real trades in the Journal, and export a backup JSON file."
+    }
+  ]
+}

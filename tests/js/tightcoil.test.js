@@ -649,3 +649,19 @@ test("Task AD: calcPositionHtml computes 1R-5R ladder and break-even price", () 
   assert.ok(res.ladder.includes("5R"));
   assert.ok(Math.abs(res.breakEven - (500 + 40 / 48)) < 1e-6);
 });
+
+test("Task AB: Learning Library chapters schema, progress tracking, and search", () => {
+  const learn = require(path.join(rootDir, "docs", "learn.js"));
+  const data = JSON.parse(fs.readFileSync(path.join(rootDir, "docs", "data", "learn", "chapters.json"), "utf8"));
+  assert.equal(data.chapters.length, 10);
+  assert.ok(data.disclaimer.toLowerCase().includes("educational only"));
+
+  const prog = learn.computeProgress(data.chapters, new Set(["ch01-focus", "ch04-coils"]));
+  assert.equal(prog.readCount, 2);
+  assert.equal(prog.total, 10);
+  assert.equal(prog.pct, 20);
+
+  const hits = learn.filterChapters(data.chapters, "contraction ratio");
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].id, "ch04-coils");
+});
