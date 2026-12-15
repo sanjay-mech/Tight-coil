@@ -1,4 +1,4 @@
-# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-15 14:21:32 IST
+# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-15 15:21:30 IST
 20MICRONS
 360ONE
 3BBLACKBIO
@@ -569,6 +569,7 @@ HEMIPROP
 HERITGFOOD
 HEROMOTOCO
 HEROMOTORS
+HESTERBIO
 HEXAGON
 HEXT
 HFCL
