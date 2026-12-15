@@ -689,6 +689,7 @@ def refresh_sector_data(
                 rs_stocks=rs_stocks,
                 existing_sectors=sectors_existing,
                 asof_ymd=data_asof,
+                liquid_symbols=liq_syms,
             )
             _atomic_write_json(sector_dir / "sectors.json", sectors_live, compact=True)
             _atomic_write_json(sector_dir / "setups-daily.json", setups_daily_live, compact=True)
@@ -700,13 +701,14 @@ def refresh_sector_data(
             entries = [e for e in (hist_old.get("entries") or []) if isinstance(e, dict) and e.get("date") != data_asof]
             entries.append({
                 "date": data_asof,
+                "score_version": sectors_live.get("score_version", "v2"),
                 "top_n": [
                     {"sector": s.get("sector"), "rank": s.get("rank"), "score": s.get("score")}
                     for s in (sectors_live.get("top_sectors") or [])
                 ],
             })
             entries = sorted(entries, key=lambda r: str(r.get("date") or ""))[-60:]
-            _atomic_write_json(hist_path, {"version": 1, "asof": data_asof, "entries": entries}, compact=True)
+            _atomic_write_json(hist_path, {"version": 1, "score_version": sectors_live.get("score_version", "v2"), "asof": data_asof, "entries": entries}, compact=True)
             summary["updated"].extend(["sectors.json", "setups-daily.json", "setups-weekly.json"])
 
             # 4d. Leaders, Clusters, Closes, RRG
@@ -1572,15 +1574,33 @@ def compute_live_read_sessions_highs(
     return read_out, sessions_out, hl_out
 
 
+SECTOR_SCORE_CONFIG: Dict[str, Any] = {
+    "default_version": "v2",
+    "v1": {"liquid_only": False, "min_group_size": 3, "weights": (0.45, 0.30, 0.25)},
+    "v2": {"liquid_only": True, "min_group_size": 5, "weights": (0.45, 0.30, 0.25)},
+}
+
+
 def compute_live_sectors_and_setups(
     close_df: "pd.DataFrame",
     sector_map: Dict[str, Any],
     rs_stocks: Dict[str, Any],
     existing_sectors: Dict[str, Any],
     asof_ymd: str,
+    liquid_symbols: Optional[Set[str]] = None,
+    score_version: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """Compute live Top 7 industries (sectors.json) and Daily/Weekly Swing Setups from 250d closes."""
+    import os
     import pandas as pd
+
+    ver_req = str(score_version or os.environ.get("SECTOR_SCORE_VERSION") or SECTOR_SCORE_CONFIG["default_version"]).strip().lower()
+    active_ver = ver_req if ver_req in ("v1", "v2") else "v2"
+    ver_cfg = SECTOR_SCORE_CONFIG[active_ver]
+    w_rs, w_50, w_52 = ver_cfg["weights"]
+    use_liq = bool(ver_cfg["liquid_only"] and liquid_symbols)
+    min_sz = int(ver_cfg["min_group_size"]) if use_liq else 3
+    liq_set = {str(s).strip().upper() for s in (liquid_symbols or set()) if str(s).strip()}
 
     sym_meta = sector_map.get("symbols") or {}
     ind_parents = dict(sector_map.get("industries") or {})
@@ -1658,19 +1678,20 @@ def compute_live_sectors_and_setups(
         daily_by_ind_count[ind] = daily_by_ind_count.get(ind, 0) + 1
 
     for ind, members in ind_members.items():
-        if len(members) < 3:
+        scoring_members = [m for m in members if m["sym"] in liq_set] if use_liq else members
+        if len(scoring_members) < min_sz:
             continue
-        tot = len(members)
-        rated_rs = [m["rs"] for m in members if m["rs"] is not None]
+        tot = len(scoring_members)
+        rated_rs = [m["rs"] for m in scoring_members if m["rs"] is not None]
         rs_avg = (sum(rated_rs) / len(rated_rs)) if rated_rs else 50.0
-        leaders_passed = sum(1 for m in members if m["rs"] is not None and m["rs"] >= 70 and m["above50"])
-        near_cnt = sum(1 for m in members if m["near52"])
-        above50_pct = sum(1 for m in members if m["above50"]) / tot * 100.0
-        r1d_avg = round(sum(m["ret_1d_pct"] for m in members) / tot, 2)
-        r1w_avg = round(sum(m["ret_1w_pct"] for m in members) / tot, 2)
-        r1m_avg = round(sum(m["ret_1m_pct"] for m in members) / tot, 2)
+        leaders_passed = sum(1 for m in scoring_members if m["rs"] is not None and m["rs"] >= 70 and m["above50"])
+        near_cnt = sum(1 for m in scoring_members if m["near52"])
+        above50_pct = sum(1 for m in scoring_members if m["above50"]) / tot * 100.0
+        r1d_avg = round(sum(m["ret_1d_pct"] for m in scoring_members) / tot, 2)
+        r1w_avg = round(sum(m["ret_1w_pct"] for m in scoring_members) / tot, 2)
+        r1m_avg = round(sum(m["ret_1m_pct"] for m in scoring_members) / tot, 2)
 
-        score = int(round(min(99, max(1, 0.45 * rs_avg + 0.30 * above50_pct + 0.25 * (near_cnt / tot * 100.0)))))
+        score = int(round(min(99, max(1, w_rs * rs_avg + w_50 * above50_pct + w_52 * (near_cnt / tot * 100.0)))))
         if above50_pct >= 65:
             sup_lvl, sup_txt = "strong", "most of the group is in an uptrend"
         elif above50_pct >= 40:
@@ -1678,7 +1699,7 @@ def compute_live_sectors_and_setups(
         else:
             sup_lvl, sup_txt = "weak", "few stocks in an uptrend"
 
-        top_stocks = sorted(members, key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -m["ret_1m_pct"]))[:8]
+        top_stocks = sorted(scoring_members, key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -m["ret_1m_pct"]))[:8]
         scored_inds.append({
             "sector": ind,
             "parent_sector": ind_parents.get(ind, "Other"),
@@ -1749,7 +1770,13 @@ def compute_live_sectors_and_setups(
                 "in_top7": in7,
             }
 
-    sectors_out = {"asof": asof_ymd, "top_sectors": top7, "lookup_by_symbol": lookup_by_sym}
+    sectors_out = {
+        "asof": asof_ymd,
+        "score_version": active_ver,
+        "score_formula": f"{w_rs:.2f}*RS + {w_50:.2f}*>50DMA + {w_52:.2f}*Near52W ({'liquid' if use_liq else 'all'}, min {min_sz})",
+        "top_sectors": top7,
+        "lookup_by_symbol": lookup_by_sym,
+    }
 
     # Build setups-daily.json
     daily_groups_map: Dict[str, List[Tuple[str, int, str]]] = {}

@@ -384,8 +384,8 @@
       <section class="sec-block">
         <div class="sec-head">
           <div>
-            <div class="eyebrow">INDUSTRY LEADERS &middot; TOP 7</div>
-            <h2 class="sec-title">Industries &mdash; ranked by Tight-Coil sector score <span class="th-help" tabindex="0" aria-label="Tight-Coil sector score method" data-tip="Ranks fine industries (sectors.json) 0-100 using equal-weight 1W/1M/3M returns, % of stocks above 50-DMA, and average RS rating.">?</span></h2>
+            <div class="eyebrow">INDUSTRY LEADERS &middot; TOP 7${sectorsData.score_version ? ` &middot; ${esc(String(sectorsData.score_version).toUpperCase())}` : ""}</div>
+            <h2 class="sec-title">Industries &mdash; ranked by Tight-Coil sector score <span class="th-help" tabindex="0" aria-label="Tight-Coil sector score method" data-tip="${esc(sectorsData.score_formula || "Ranks fine industries (sectors.json) 0-100 using 45% average RS, 30% >50-DMA breadth, and 25% near-52W-high share.")}">?</span></h2>
             <p class="hint">Showing the current Top 7 industries and their strongest stocks. Click an Industry name to filter the Tight-Coil Scanner, or click any stock to inspect its chart.</p>
           </div>
           <div class="card-actions">
