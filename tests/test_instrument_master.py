@@ -81,13 +81,22 @@ def test_safe_refresh_keeps_last_good_and_rollback(tmp_path):
     assert len(json.loads(target.read_text(encoding="utf-8"))["instruments"]) == 60
 
 
-def test_live_universe_mapping_and_unsubscribable_reporting():
-    uni = im.resolve_live_universe(Path("."))
+def test_live_universe_mapping_and_unsubscribable_reporting(tmp_path: Path):
+    lists_dir = tmp_path / "docs" / "data" / "lists"
+    lists_dir.mkdir(parents=True)
+    fno = [f"FNO{i}" for i in range(220)]
+    ipo = [f"IPO{i}" for i in range(380)]
+    liq = fno[:100] + [f"LIQ{i}" for i in range(1700)]
+    (lists_dir / "fno_symbols.txt").write_text("\n".join(fno), encoding="utf-8")
+    (lists_dir / "young_ipo_symbols.txt").write_text("\n".join(ipo), encoding="utf-8")
+    (lists_dir / "liquid_mcap_300_symbols.txt").write_text("\n".join(liq), encoding="utf-8")
+
+    uni = im.resolve_live_universe(tmp_path)
     assert uni["filter_coverage"]["F&O"]["realtime_covered"] is True
     assert uni["filter_coverage"]["YoungIPO"]["realtime_covered"] is True
     assert uni["filter_coverage"]["ALL"]["realtime_covered"] is False
-    assert 500 <= uni["live_count"] <= 1000
-    assert uni["scheduled_only_count"] > 0
+    assert uni["live_count"] == 600
+    assert uni["scheduled_only_count"] == 1700
 
     master = {
         "generated_at_utc": "2026-12-14T03:30:00Z",
