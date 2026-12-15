@@ -1241,6 +1241,7 @@
           </div>`).join("")}
       </div>
       ${ov.hasSmallSample ? '<div class="sd-tr-sum-note" style="margin-top:6px;">Caveat: Timeframes marked <strong>n &lt; 30</strong> have small sample sizes and wider variance until more closed sessions accumulate.</div>' : ""}
+      <div class="sd-tr-sum-note" style="margin-top:4px;">Assumptions (n=${esc(out.evaluated_signals || (out.forward_trades || []).length)}): trigger close entry, coil-low stop, 2R target, 7-session window, <strong>0% gross</strong> (no brokerage, STT, or slippage deducted).</div>
     `;
   }
 
