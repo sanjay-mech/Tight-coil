@@ -1921,6 +1921,53 @@ th.sortable:hover {
   color: var(--ink-3);
 }
 
+.footer-health-line {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.footer-data-check {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.footer-data-check summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink);
+  user-select: none;
+}
+
+.footer-data-check-body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dc-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.dc-file { font-weight: 700; color: var(--ink); min-width: 150px; }
+.dc-badge { padding: 1px 7px; border-radius: 999px; border: 1.5px solid var(--edge); font-weight: 700; }
+.dc-ok { background: var(--lime); color: #15130F; }
+.dc-stale { background: var(--promo-tint); color: #15130F; }
+.dc-miss { background: var(--neutral-tag); color: var(--ink); }
+.dc-asof { color: var(--ink-2); }
+.dc-det { color: var(--ink-3); }
+
 .footer-link {
   font-weight: 800;
   color: var(--cyan);

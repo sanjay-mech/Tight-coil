@@ -525,3 +525,25 @@ test("Task J: SEO canonical, og:image, sitemap.xml, and robots.txt exclude admin
   assert.ok(sitemap.includes("https://trade-matrix.pages.dev/"));
   assert.equal(sitemap.includes("hashvika"), false);
 });
+
+test("Task I & V: formatDataHealthSummary builds health line and file status rows", () => {
+  const sum = {
+    generated_at_utc: new Date().toISOString(),
+    generated_at_ist: "2026-12-15 11:30 IST",
+    evaluated_count: 1790,
+    skipped_count: 10,
+    universe_counts: { TotalUnique: 1800 },
+    provider: "yfinance",
+  };
+  const info = alerts.formatDataHealthSummary(sum, {
+    read: { asof: "2026-12-14", total_stocks: 1815 },
+    rs: null,
+    sectors: null,
+  });
+  assert.ok(info.line.includes("1,790 of 1,800 symbols evaluated"));
+  assert.ok(info.line.includes("10 skipped"));
+  assert.equal(info.rows.length, 4);
+  assert.equal(info.rows[0].status, "OK");
+  assert.equal(info.rows[1].status, "OK");
+  assert.equal(info.rows[2].status, "MISSING");
+});

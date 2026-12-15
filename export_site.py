@@ -1811,6 +1811,72 @@ def build_premarket_digest(output_dir: Path) -> str:
     return "\n".join(lines)
 
 
+def check_pipeline_heartbeat(
+    output_dir: Path,
+    max_age_minutes: int = 45,
+    now_ist_dt: Optional[dt.datetime] = None,
+    holidays_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Check summary.json freshness during NSE hours; alert private Telegram chat if overdue."""
+    now = (now_ist_dt or now_ist()).astimezone(IST)
+    today_ymd = now.strftime("%Y-%m-%d")
+    hol_file = holidays_path or (Path(__file__).resolve().parent / "nse_holidays.json")
+    holidays: Set[str] = set()
+    if hol_file.exists():
+        try:
+            raw_h = json.loads(hol_file.read_text(encoding="utf-8"))
+            if isinstance(raw_h, list):
+                holidays = {str(x) for x in raw_h}
+            elif isinstance(raw_h, dict):
+                holidays = {str(x) for x in (raw_h.get("holidays") or [])}
+        except Exception:
+            pass
+
+    if now.weekday() >= 5 or today_ymd in holidays:
+        return {"ok": True, "market_open": False, "skipped_reason": "holiday_or_weekend", "alert_sent": False}
+    if not (dt.time(9, 20) <= now.time() <= dt.time(15, 40)):
+        return {"ok": True, "market_open": False, "skipped_reason": "outside_market_hours", "alert_sent": False}
+
+    sum_path = Path(output_dir) / "summary.json"
+    status_path = Path(output_dir) / "telegram_status.json"
+    age_min: Optional[float] = None
+    reason = ""
+    if not sum_path.exists():
+        reason = "summary.json missing"
+    else:
+        try:
+            data = json.loads(sum_path.read_text(encoding="utf-8"))
+            if str(data.get("scan_status") or "").lower() == "failed":
+                reason = "last scan_status is failed"
+            utc_s = str(data.get("generated_at_utc") or "").strip()
+            if utc_s:
+                gen_dt = dt.datetime.fromisoformat(utc_s.replace("Z", "+00:00")).astimezone(IST)
+                age_min = max(0.0, (now - gen_dt).total_seconds() / 60.0)
+                if age_min > max_age_minutes:
+                    reason = f"last refresh {age_min:.0f}m ago (> {max_age_minutes}m)"
+            elif not reason:
+                reason = "generated_at_utc missing"
+        except Exception as exc:
+            reason = f"summary.json unreadable ({exc.__class__.__name__})"
+
+    if not reason:
+        return {"ok": True, "market_open": True, "age_minutes": round(age_min or 0.0, 1), "alert_sent": False}
+
+    msg = (
+        f"⚠️ TradeMatrix Pipeline Heartbeat Alert ({now.strftime('%H:%M IST')})\n"
+        f"Reason: {reason}\n"
+        f"Check GitHub Actions (update-site.yml) & Google Apps Script trigger."
+    )
+    sent = send_telegram_with_status(msg, kind="breakout", status_path=status_path, private_only=True)
+    return {
+        "ok": False,
+        "market_open": True,
+        "age_minutes": None if age_min is None else round(age_min, 1),
+        "reason": reason,
+        "alert_sent": sent,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Export static JSON data for Tight Coil GitHub Pages site")
     parser.add_argument("--output-dir", default="docs/data", help="Output folder (default: docs/data)")
@@ -1826,6 +1892,8 @@ def main() -> int:
     parser.add_argument("--trim-existing", action="store_true", help="Compact existing summary.json and charts/*.json in output-dir")
     parser.add_argument("--premarket-digest", action="store_true", help="Send 08:55 IST pre-market Telegram digest and exit")
     parser.add_argument("--telegram-test", action="store_true", help="Send private Telegram test message and update telegram_status.json")
+    parser.add_argument("--check-heartbeat", action="store_true", help="Check summary.json freshness during NSE hours and alert private chat if overdue")
+    parser.add_argument("--max-age-minutes", type=int, default=45, help="Max allowed refresh age in minutes for --check-heartbeat (default: 45)")
     parser.add_argument("--tier", choices=["tier_1a", "tier_1b", "tier_2"], default=None, help="Configured scan tier from snapshot_config.json")
     parser.add_argument("--snapshot-only", action="store_true", help="Write only small snapshot_summary.json and snapshot_priority.json (skip charts & signal outcomes)")
     parser.add_argument("--two-pass-15m", action="store_true", help="Fetch 15m only for symbols in 1w/1d/1h watchlist or breakouts")
@@ -1837,6 +1905,10 @@ def main() -> int:
         res = send_private_test_message(Path(args.output_dir) / "telegram_status.json")
         log.info("Telegram private test finished (sent=%s, error=%s)", res.get("sent"), res.get("last_error_code"))
         return 0
+    if args.check_heartbeat:
+        hb = check_pipeline_heartbeat(Path(args.output_dir), max_age_minutes=args.max_age_minutes)
+        log.info("Pipeline heartbeat check: %s", hb)
+        return 0 if hb.get("ok") else 1
     if args.premarket_digest:
         msg = build_premarket_digest(Path(args.output_dir))
         sent = send_telegram_with_status(msg, kind="digest", status_path=Path(args.output_dir) / "telegram_status.json")

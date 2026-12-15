@@ -596,6 +596,52 @@
     });
   }
 
+  function formatDataHealthSummary(summary, sectorMeta) {
+    const sum = summary && typeof summary === "object" ? summary : null;
+    const meta = sectorMeta && typeof sectorMeta === "object" ? sectorMeta : {};
+    const evaluated = Number(sum && sum.evaluated_count != null ? sum.evaluated_count : 0);
+    const skipped = Number(sum && sum.skipped_count != null ? sum.skipped_count : 0);
+    const total = Number(
+      (sum && sum.universe_counts && (sum.universe_counts.TotalUnique ?? sum.universe_counts.ALL ?? sum.universe_counts.AllNSE))
+      ?? (evaluated + skipped)
+    );
+    const stamp = sum ? getFreshnessStamps(sum) : { isStale: false, reason: "" };
+    const hhmm = sum ? formatIstHhmm(sum.generated_at_utc || sum.generated_at_ist) : "";
+    const timeTxt = hhmm ? `${hhmm} IST` : (sum && sum.generated_at_ist ? String(sum.generated_at_ist) : "—");
+    const staleTag = stamp.isStale ? " · STALE" : "";
+    const line = sum
+      ? `Last refresh ${timeTxt} · ${evaluated.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} symbols evaluated · ${skipped.toLocaleString("en-IN")} skipped${staleTag}`
+      : "Data status unavailable (summary.json not loaded)";
+
+    const rows = [
+      {
+        file: "summary.json",
+        status: !sum ? "MISSING" : (stamp.isStale ? "STALE" : "OK"),
+        asOf: (sum && (sum.generated_at_ist || sum.generated_at_utc)) || "—",
+        details: sum ? `${evaluated} evaluated, ${skipped} skipped · source: ${sum.provider || "yfinance"}` : "Not loaded",
+      },
+      {
+        file: "sector/read.json",
+        status: meta.read ? "OK" : "MISSING",
+        asOf: (meta.read && meta.read.asof) || "—",
+        details: meta.read ? `${meta.read.total_stocks || 0} stocks in breadth (close-basis)` : "Open Sectors or expand to load",
+      },
+      {
+        file: "sector/rs.json",
+        status: meta.rs ? "OK" : "MISSING",
+        asOf: (meta.rs && meta.rs.asof) || "—",
+        details: meta.rs ? `${Object.keys(meta.rs.stocks || {}).length} RS entries` : "Open Sectors or expand to load",
+      },
+      {
+        file: "sector/sectors.json",
+        status: meta.sectors ? "OK" : "MISSING",
+        asOf: (meta.sectors && meta.sectors.asof) || "—",
+        details: meta.sectors ? `${(meta.sectors.top_sectors || []).length} top industries` : "Open Sectors or expand to load",
+      },
+    ];
+    return { line, rows, isStale: Boolean(stamp.isStale) };
+  }
+
   root.TightCoilAlerts = {
     NSE_HOLIDAYS,
     EXPORT_DISCLAIMER,
@@ -607,6 +653,7 @@
     universeDisplayName,
     formatUniverseCountsLine,
     resolveFaqItems,
+    formatDataHealthSummary,
     getFreshnessStamps,
     parseDeepLinkParams,
     buildDeepLinkSearch,

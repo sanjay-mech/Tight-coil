@@ -3711,6 +3711,7 @@
       errEl?.classList.add("hidden");
       renderTopAndHero();
       renderTables();
+      renderDataCheckFooter(false);
       if (state.selectedSymbol && !state.chartDataCache.has(state.selectedSymbol) && !state.chartFetchPromises.has(state.selectedSymbol)) {
         selectSymbol(state.selectedSymbol, state.chartTf, false);
       }
@@ -4401,6 +4402,33 @@
     await loadSummary(false);
     loadSectorMetaLight();
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
+    document.getElementById("dataCheckFooter")?.addEventListener("toggle", (e) => {
+      if (e.target && e.target.open) renderDataCheckFooter(true);
+    });
+  }
+
+  function renderDataCheckFooter(fetchMissingSector) {
+    const lineEl = document.getElementById("dataHealthLine");
+    const bodyEl = document.getElementById("dataCheckBody");
+    const fmt = window.TightCoilAlerts && window.TightCoilAlerts.formatDataHealthSummary;
+    if (!fmt) return;
+
+    const readCached = (name) => {
+      if (!state.sectorJsonCache.has(name)) return Promise.resolve(null);
+      return state.sectorJsonCache.get(name).catch(() => null);
+    };
+    const loadOrCached = (name) => (fetchMissingSector ? fetchSectorJson(name).catch(() => null) : readCached(name));
+
+    Promise.all([loadOrCached("read"), loadOrCached("rs"), loadOrCached("sectors")]).then(([read, rs, sectors]) => {
+      const info = fmt(state.summary, { read, rs, sectors });
+      if (lineEl) lineEl.textContent = info.line;
+      if (bodyEl) {
+        bodyEl.innerHTML = info.rows.map((r) => {
+          const cls = r.status === "OK" ? "dc-ok" : (r.status === "STALE" ? "dc-stale" : "dc-miss");
+          return `<div class="dc-row"><span class="dc-file">${esc(r.file)}</span><span class="dc-badge ${cls}">${esc(r.status)}</span><span class="dc-asof">${esc(r.asOf)}</span><span class="dc-det">${esc(r.details)}</span></div>`;
+        }).join("");
+      }
+    });
   }
 
   init();
