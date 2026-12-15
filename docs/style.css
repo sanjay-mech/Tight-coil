@@ -8042,6 +8042,81 @@ a.sd-more-item {
   font-size: 13px;
 }
 
+.sd-j-quote-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+.sd-j-cfg-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sd-j-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.sd-j-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sd-j-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sd-j-bar-row {
+  display: grid;
+  grid-template-columns: 140px 1fr 82px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.sd-j-bar-lbl {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sd-j-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--edge);
+  overflow: hidden;
+}
+
+.sd-j-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.sd-j-bar-fill.is-pos { background: var(--up); }
+.sd-j-bar-fill.is-neg { background: var(--down); }
+
+@media (max-width: 820px) {
+  .sd-j-2col {
+    grid-template-columns: 1fr;
+  }
+}
+
 .sd-quote-foot {
   display: flex;
   align-items: center;

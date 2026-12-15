@@ -16,6 +16,44 @@
   const STARRED_KEY = "tightcoil-starred";
   const POS_CFG_KEY = "tightcoil-pos-cfg";
   const ACCOUNT_KEY = "tightcoil-journal-acct";
+  const JCFG_KEY = "tightcoil-journal-cfg";
+
+  const JOURNAL_QUOTES = [
+    { text: "Losers average losers.", author: "Paul Tudor Jones" },
+    { text: "The elements of good trading are: cutting losses, cutting losses, and cutting losses.", author: "Ed Seykota" },
+    { text: "Amateurs think about how much money they can make. Professionals think about how much money they could lose.", author: "Jack Schwager" },
+    { text: "It's not whether you're right or wrong, it's how much money you make when you're right and how much you lose when you're wrong.", author: "George Soros" },
+    { text: "Risk comes from not knowing what you're doing.", author: "Warren Buffett" },
+  ];
+
+  function loadJournalCfg() {
+    try {
+      const c = JSON.parse(localStorage.getItem(JCFG_KEY) || "null");
+      if (c && typeof c === "object") {
+        return {
+          brokerage: Number.isFinite(Number(c.brokerage)) ? Number(c.brokerage) : 20,
+          countCharges: c.countCharges !== false,
+        };
+      }
+    } catch (e) {}
+    return { brokerage: 20, countCharges: true };
+  }
+
+  function saveJournalCfg(cfg) {
+    try { localStorage.setItem(JCFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  function estimateDeliveryCharges(buyVal, sellVal, brokeragePerOrder) {
+    const turn = buyVal + sellVal;
+    const brok = Number(brokeragePerOrder || 0) * 2;
+    const stt = turn * 0.001; // 0.1% each side on delivery
+    const exch = turn * 0.0000325;
+    const sebi = turn * 0.000001;
+    const stamp = buyVal * 0.00015;
+    const gst = (brok + exch + sebi) * 0.18;
+    const dp = 15.93;
+    return brok + stt + exch + sebi + stamp + gst + dp;
+  }
 
   function loadAccountSize() {
     try {
@@ -131,7 +169,7 @@
     try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(arr || [])); } catch (e) {}
   }
 
-  function computeTradeStats(t) {
+  function computeTradeStats(t, cfg) {
     const entry = Number(t.entry || 0);
     const sl = Number(t.stop || 0);
     const qty = Number(t.qty || 0);
@@ -139,75 +177,293 @@
     const isShort = String(t.side || "Long") === "Short";
     const riskPerShare = isShort ? (sl - entry) : (entry - sl);
     if (t.status !== "Closed" || !entry || !exit || !qty) {
-      return { pnl: null, rMult: null };
+      return { pnl: null, grossPnl: null, charges: 0, rMult: null, holdDays: null };
     }
     const diff = isShort ? (entry - exit) : (exit - entry);
-    const pnl = diff * qty;
+    const grossPnl = diff * qty;
+    const buyVal = (isShort ? exit : entry) * qty;
+    const sellVal = (isShort ? entry : exit) * qty;
+    const charges = cfg && cfg.countCharges ? estimateDeliveryCharges(buyVal, sellVal, cfg.brokerage) : 0;
+    const pnl = grossPnl - charges;
     const rMult = riskPerShare > 0 ? (diff / riskPerShare) : null;
-    return { pnl, rMult };
-  }
-
-  function renderEquitySvg(closedTrades) {
-    if (!closedTrades.length) {
-      return '<div class="empty-state-box">Close at least one trade to plot your cumulative R-Multiple equity curve.</div>';
-    }
-    let cumR = 0;
-    const pts = [{ label: "Start", val: 0 }];
-    const ordered = closedTrades.slice().sort((a, b) => String(a.exitDate || a.entryDate || "").localeCompare(String(b.exitDate || b.entryDate || "")));
-    for (const t of ordered) {
-      const st = computeTradeStats(t);
-      if (st.rMult != null) {
-        cumR += st.rMult;
-        pts.push({ label: `${t.symbol} (${st.rMult >= 0 ? "+" : ""}${st.rMult.toFixed(2)}R)`, val: cumR });
+    let holdDays = null;
+    if (t.entryDate && t.exitDate) {
+      const d1 = new Date(`${t.entryDate}T00:00:00Z`);
+      const d2 = new Date(`${t.exitDate}T00:00:00Z`);
+      if (!Number.isNaN(d1.getTime()) && !Number.isNaN(d2.getTime())) {
+        holdDays = Math.max(0, Math.round((d2 - d1) / 86400000));
       }
     }
-    if (pts.length < 2) return '<div class="empty-state-box">Need closed trades with valid Stop-Loss to compute R equity curve.</div>';
+    return { pnl, grossPnl, charges, rMult, holdDays };
+  }
 
-    const vals = pts.map((p) => p.val);
-    const minV = Math.min(0, ...vals);
-    const maxV = Math.max(0.5, ...vals);
-    const range = Math.max(1, maxV - minV);
+  function renderEquityAndDrawdownSvg(closedTrades, capital, cfg) {
+    if (closedTrades.length < 2) {
+      return '<div class="empty-state-box">Close at least 2 trades to see your equity curve and drawdown chart.</div>';
+    }
+    const ordered = closedTrades.slice().sort((a, b) => String(a.exitDate || a.entryDate || "").localeCompare(String(b.exitDate || b.entryDate || "")));
+    let eq = Number(capital) > 0 ? Number(capital) : 100000;
+    let peak = eq;
+    const pts = [{ label: "Start", eq, ddPct: 0 }];
+    for (const t of ordered) {
+      const st = computeTradeStats(t, cfg);
+      if (st.pnl != null) {
+        eq += st.pnl;
+        if (eq > peak) peak = eq;
+        const ddPct = peak > 0 ? ((eq - peak) / peak) * 100 : 0;
+        pts.push({ label: `${t.symbol} (${st.pnl >= 0 ? "+" : ""}₹${Math.round(st.pnl).toLocaleString("en-IN")})`, eq, ddPct });
+      }
+    }
+    if (pts.length < 3) return '<div class="empty-state-box">Close at least 2 valid trades to plot your equity curve.</div>';
+
+    const eqVals = pts.map((p) => p.eq);
+    const minE = Math.min(...eqVals);
+    const maxE = Math.max(...eqVals);
+    const spanE = Math.max(100, maxE - minE);
     const W = 680;
-    const H = 170;
-    const padX = 24;
-    const padY = 18;
-    const toX = (i) => padX + (i / (pts.length - 1)) * (W - padX * 2);
-    const toY = (v) => padY + ((maxV - v) / range) * (H - padY * 2);
-    const zeroY = toY(0);
-    const dPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.val).toFixed(1)}`).join(" ");
-    const strokeCol = cumR >= 0 ? "var(--up)" : "var(--down)";
+    const H1 = 150;
+    const H2 = 75;
+    const padX = 52;
+    const padY = 14;
+    const toX = (i) => padX + (i / (pts.length - 1)) * (W - padX - 18);
+    const toY1 = (v) => padY + ((maxE - v) / spanE) * (H1 - padY * 2);
+    const minDd = Math.min(-0.5, ...pts.map((p) => p.ddPct));
+    const toY2 = (v) => 8 + ((0 - v) / Math.max(0.5, -minDd)) * (H2 - 18);
+
+    const dEq = pts.map((p, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY1(p.eq).toFixed(1)}`).join(" ");
+    const dDd = `M${toX(0).toFixed(1)},8 ` + pts.map((p, i) => `L${toX(i).toFixed(1)},${toY2(p.ddPct).toFixed(1)}`).join(" ") + ` L${toX(pts.length - 1).toFixed(1)},8 Z`;
+    const eqCol = eq >= (Number(capital) || 100000) ? "var(--up)" : "var(--down)";
 
     return `
-      <svg viewBox="0 0 ${W} ${H}" class="sd-eq-svg" role="img" aria-label="Cumulative R-multiple equity curve">
-        <line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${W - padX}" y2="${zeroY.toFixed(1)}" stroke="var(--ink-3)" stroke-dasharray="4 4" stroke-width="1"/>
-        <path d="${dPath}" fill="none" stroke="${strokeCol}" stroke-width="2.5" stroke-linejoin="round"/>
-        ${pts.map((p, i) => `<circle cx="${toX(i).toFixed(1)}" cy="${toY(p.val).toFixed(1)}" r="3.5" fill="${strokeCol}"><title>${esc(p.label)} | Cum: ${p.val.toFixed(2)}R</title></circle>`).join("")}
+      <svg viewBox="0 0 ${W} ${H1}" class="sd-eq-svg" role="img" aria-label="Capital equity curve">
+        <line x1="${padX}" y1="${toY1(capital).toFixed(1)}" x2="${W - 18}" y2="${toY1(capital).toFixed(1)}" stroke="var(--ink-3)" stroke-dasharray="3 3" stroke-width="1"/>
+        <text x="${padX - 6}" y="${toY1(maxE).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">&#8377;${Math.round(maxE / 1000)}k</text>
+        <text x="${padX - 6}" y="${toY1(minE).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--ink-3)">&#8377;${Math.round(minE / 1000)}k</text>
+        <path d="${dEq}" fill="none" stroke="${eqCol}" stroke-width="2.2" stroke-linejoin="round"/>
+        ${pts.map((p, i) => `<circle cx="${toX(i).toFixed(1)}" cy="${toY1(p.eq).toFixed(1)}" r="3" fill="${eqCol}"><title>${esc(p.label)} | Capital: ₹${Math.round(p.eq).toLocaleString("en-IN")}</title></circle>`).join("")}
+      </svg>
+      <svg viewBox="0 0 ${W} ${H2}" class="sd-eq-svg" style="margin-top:6px;" role="img" aria-label="Drawdown below peak">
+        <line x1="${padX}" y1="8" x2="${W - 18}" y2="8" stroke="var(--edge)" stroke-width="1"/>
+        <text x="${padX - 6}" y="12" text-anchor="end" font-size="10" fill="var(--ink-3)">0%</text>
+        <text x="${padX - 6}" y="${H2 - 10}" text-anchor="end" font-size="10" fill="var(--ink-3)">${minDd.toFixed(1)}%</text>
+        <path d="${dDd}" fill="rgba(220, 38, 38, 0.22)" stroke="var(--down)" stroke-width="1.5"/>
       </svg>`;
   }
 
+  function mondayOfYmd(ymd) {
+    if (!ymd) return "Unknown";
+    const d = new Date(`${ymd}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return "Unknown";
+    const day = d.getUTCDay();
+    const diff = day === 0 ? -6 : 1 - day;
+    d.setUTCDate(d.getUTCDate() + diff);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function parseZerodhaCsv(text) {
+    const lines = String(text || "").split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length < 2) return [];
+    const headers = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, "").toLowerCase());
+    const idxSym = headers.findIndex((h) => h.includes("symbol") || h.includes("tradingsymbol"));
+    const idxType = headers.findIndex((h) => h.includes("trade_type") || h === "type" || h.includes("buy/sell"));
+    const idxQty = headers.findIndex((h) => h.includes("quantity") || h === "qty");
+    const idxPrice = headers.findIndex((h) => h.includes("price"));
+    const idxDate = headers.findIndex((h) => h.includes("trade_date") || h.includes("date"));
+    const idxTime = headers.findIndex((h) => h.includes("execution_time") || h.includes("time"));
+    if (idxSym < 0 || idxType < 0 || idxQty < 0 || idxPrice < 0) return [];
+
+    const fills = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+      const sym = (cols[idxSym] || "").toUpperCase();
+      const side = (cols[idxType] || "").toLowerCase();
+      const qty = Number(cols[idxQty] || 0);
+      const price = Number(cols[idxPrice] || 0);
+      const dt = idxDate >= 0 ? (cols[idxDate] || "").slice(0, 10) : "";
+      const tm = idxTime >= 0 ? (cols[idxTime] || "").slice(11, 16) || (cols[idxTime] || "").slice(0, 5) : "";
+      if (sym && qty > 0 && price > 0 && (side.startsWith("b") || side.startsWith("s"))) {
+        fills.push({ sym, isBuy: side.startsWith("b"), qty, price, dt, tm });
+      }
+    }
+    const bySym = new Map();
+    fills.sort((a, b) => `${a.dt} ${a.tm}`.localeCompare(`${b.dt} ${b.tm}`));
+    const out = [];
+    for (const f of fills) {
+      if (!bySym.has(f.sym)) bySym.set(f.sym, []);
+      const q = bySym.get(f.sym);
+      if (f.isBuy) {
+        q.push(f);
+      } else if (q.length) {
+        const b = q.shift();
+        const mQty = Math.min(b.qty, f.qty);
+        out.push({
+          id: `z_${f.sym}_${b.dt}_${f.dt}_${mQty}_${b.price}`,
+          symbol: f.sym,
+          side: "Long",
+          entryDate: b.dt,
+          entryTime: b.tm,
+          entry: b.price,
+          stop: Number((b.price * 0.95).toFixed(2)),
+          target: null,
+          qty: mQty,
+          status: "Closed",
+          exit: f.price,
+          exitDate: f.dt,
+          setup: "Zerodha Import",
+          mistakes: "",
+          notes: "Imported from CSV",
+        });
+      }
+    }
+    for (const [sym, rem] of bySym.entries()) {
+      for (const b of rem) {
+        out.push({
+          id: `z_${sym}_${b.dt}_${b.qty}_${b.price}`,
+          symbol: sym,
+          side: "Long",
+          entryDate: b.dt,
+          entryTime: b.tm,
+          entry: b.price,
+          stop: Number((b.price * 0.95).toFixed(2)),
+          target: null,
+          qty: b.qty,
+          status: "Open",
+          exit: null,
+          exitDate: "",
+          setup: "Zerodha Import",
+          mistakes: "",
+          notes: "Imported open position",
+        });
+      }
+    }
+    return out;
+  }
+
+  const SAMPLE_TRADES = [
+    { id: "smp_1", symbol: "KITEX", side: "Long", entryDate: "2026-11-10", entryTime: "09:45", entry: 612, stop: 585, target: 690, qty: 40, status: "Closed", exit: 688, exitDate: "2026-11-19", setup: "Tight Coil", mistakes: "", notes: "Clean breakout on volume" },
+    { id: "smp_2", symbol: "ICIL", side: "Long", entryDate: "2026-11-14", entryTime: "10:15", entry: 410, stop: 392, target: 460, qty: 50, status: "Closed", exit: 446, exitDate: "2026-11-24", setup: "Pullback", mistakes: "", notes: "Bounced off 10 EMA" },
+    { id: "smp_3", symbol: "INDOMIM", side: "Long", entryDate: "2026-11-21", entryTime: "09:20", entry: 325, stop: 310, target: 370, qty: 60, status: "Closed", exit: 309, exitDate: "2026-11-25", setup: "Tight Coil", mistakes: "Chased open", notes: "Stopped on gap fade" },
+    { id: "smp_4", symbol: "FINEORG", side: "Long", entryDate: "2026-11-28", entryTime: "11:10", entry: 5120, stop: 4940, target: 5550, qty: 5, status: "Closed", exit: 5490, exitDate: "2026-12-05", setup: "VCP", mistakes: "", notes: "Trailed 10 EMA" },
+    { id: "smp_5", symbol: "SHARDAMOTR", side: "Long", entryDate: "2026-12-03", entryTime: "14:20", entry: 2150, stop: 2070, target: 2350, qty: 12, status: "Closed", exit: 2065, exitDate: "2026-12-08", setup: "Breakout", mistakes: "Wide stop", notes: "Sector faded" },
+    { id: "smp_6", symbol: "WELSPUNLIV", side: "Long", entryDate: "2026-12-06", entryTime: "10:05", entry: 182, stop: 173, target: 205, qty: 120, status: "Closed", exit: 201, exitDate: "2026-12-12", setup: "Pullback", mistakes: "", notes: "Booked partial at 2R" },
+    { id: "smp_7", symbol: "SYMBIOTEC", side: "Long", entryDate: "2026-12-14", entryTime: "09:50", entry: 488, stop: 465, target: 540, qty: 40, status: "Open", exit: null, exitDate: "", setup: "Tight Coil", mistakes: "", notes: "Holding above pivot" },
+    { id: "smp_8", symbol: "MINDACORP", side: "Long", entryDate: "2026-12-15", entryTime: "13:15", entry: 794, stop: 760, target: 865, qty: 25, status: "Open", exit: null, exitDate: "", setup: "VCP", mistakes: "", notes: "Auto sector leader" },
+  ];
+
   async function renderJournalView(host) {
     host.setAttribute("data-sd-mounted", "1");
+    const ls = getLocalState();
+    if (ls.journalQuoteIdx == null) ls.journalQuoteIdx = 0;
+    if (!ls.journalSplitTab) ls.journalSplitTab = "setup";
     const trades = loadJournal();
     const closed = trades.filter((t) => t.status === "Closed");
     const open = trades.filter((t) => t.status !== "Closed");
     const acctSize = loadAccountSize();
+    const jCfg = loadJournalCfg();
     let sectorMap = null;
     try { sectorMap = await app()?.fetchSectorJson?.("sector_map").catch(() => null); } catch (e) {}
     const portRisk = computeOpenPortfolioRisk(open, acctSize, sectorMap);
-    const statsList = closed.map((t) => ({ t, ...computeTradeStats(t) }));
-    const wins = statsList.filter((s) => s.pnl != null && s.pnl > 0).length;
+    const statsList = closed.map((t) => ({ t, ...computeTradeStats(t, jCfg) }));
+    const winList = statsList.filter((s) => s.pnl != null && s.pnl > 0);
+    const lossList = statsList.filter((s) => s.pnl != null && s.pnl <= 0);
+    const wins = winList.length;
+    const grossWin = winList.reduce((a, s) => a + s.pnl, 0);
+    const grossLoss = Math.abs(lossList.reduce((a, s) => a + s.pnl, 0));
+    const profitFactor = grossLoss > 0 ? (grossWin / grossLoss) : (grossWin > 0 ? 99 : null);
+    const avgWin = winList.length ? (grossWin / winList.length) : null;
+    const avgLoss = lossList.length ? (-grossLoss / lossList.length) : null;
     const rVals = statsList.map((s) => s.rMult).filter((r) => r != null && Number.isFinite(r));
     const avgR = rVals.length ? (rVals.reduce((a, b) => a + b, 0) / rVals.length) : null;
     const netPnl = statsList.reduce((a, s) => a + (s.pnl || 0), 0);
+    const expectancyRs = closed.length ? (netPnl / closed.length) : null;
     const winRate = closed.length ? (wins / closed.length) * 100 : null;
 
-    const editing = getLocalState().journalEditingId ? trades.find((t) => t.id === getLocalState().journalEditingId) : null;
+    // Max drawdown on closed equity
+    let eqRun = acctSize;
+    let eqPeak = acctSize;
+    let maxDdRs = 0;
+    let maxDdPct = 0;
+    statsList.slice().sort((a, b) => String(a.t.exitDate || a.t.entryDate || "").localeCompare(String(b.t.exitDate || b.t.entryDate || ""))).forEach((s) => {
+      if (s.pnl != null) {
+        eqRun += s.pnl;
+        if (eqRun > eqPeak) eqPeak = eqRun;
+        const dd = eqPeak - eqRun;
+        if (dd > maxDdRs) {
+          maxDdRs = dd;
+          maxDdPct = eqPeak > 0 ? (dd / eqPeak) * 100 : 0;
+        }
+      }
+    });
+
+    const investedNow = open.reduce((a, t) => a + (Number(t.entry || 0) * Number(t.qty || 0)), 0);
+    const investedPct = acctSize > 0 ? (investedNow / acctSize) * 100 : 0;
+    const quoteObj = JOURNAL_QUOTES[ls.journalQuoteIdx % JOURNAL_QUOTES.length];
+
+    // Weekly review buckets
+    const weekMap = new Map();
+    statsList.forEach((s) => {
+      const wk = mondayOfYmd(s.t.exitDate || s.t.entryDate);
+      if (!weekMap.has(wk)) weekMap.set(wk, []);
+      weekMap.get(wk).push(s);
+    });
+    const weeklyRows = Array.from(weekMap.entries()).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8);
+
+    // Split breakdowns
+    const splitTab = ls.journalSplitTab;
+    const splitMap = new Map();
+    const addBucket = (k, s) => {
+      const key = k || "Unspecified";
+      if (!splitMap.has(key)) splitMap.set(key, { name: key, pnl: 0, count: 0, wins: 0 });
+      const b = splitMap.get(key);
+      b.pnl += (s.pnl || 0);
+      b.count += 1;
+      if ((s.pnl || 0) > 0) b.wins += 1;
+    };
+    statsList.forEach((s) => {
+      const t = s.t;
+      if (splitTab === "setup") addBucket(t.setup || "No setup", s);
+      else if (splitTab === "mistakes") addBucket(t.mistakes || "No mistake logged", s);
+      else if (splitTab === "day") {
+        const dt = t.entryDate ? new Date(`${t.entryDate}T00:00:00Z`) : null;
+        addBucket(dt && !Number.isNaN(dt.getTime()) ? dt.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }) : "Unknown", s);
+      } else if (splitTab === "hold") {
+        const d = s.holdDays;
+        addBucket(d == null ? "Unknown" : d <= 1 ? "0–1 days" : d <= 5 ? "2–5 days" : d <= 15 ? "6–15 days" : "16+ days", s);
+      } else if (splitTab === "stocks") addBucket(t.symbol, s);
+      else if (splitTab === "month") addBucket((t.exitDate || t.entryDate || "").slice(0, 7) || "Unknown", s);
+      else if (splitTab === "rmult") {
+        const r = s.rMult;
+        addBucket(r == null ? "No SL" : r < 0 ? "< 0R (Loss)" : r < 1 ? "0R to 1R" : r < 2 ? "1R to 2R" : r < 3 ? "2R to 3R" : "3R+", s);
+      }
+    });
+    const splitRows = Array.from(splitMap.values()).sort((a, b) => b.pnl - a.pnl);
+    const maxAbsSplit = Math.max(1, ...splitRows.map((r) => Math.abs(r.pnl)));
+
+    // Report insights (5+ closed trades)
+    const setupAgg = new Map();
+    const mistakeAgg = new Map();
+    statsList.forEach((s) => {
+      const su = s.t.setup || "Unspecified";
+      if (!setupAgg.has(su)) setupAgg.set(su, { name: su, pnl: 0, count: 0 });
+      setupAgg.get(su).pnl += (s.pnl || 0);
+      setupAgg.get(su).count += 1;
+      if (s.t.mistakes) {
+        const mk = s.t.mistakes;
+        if (!mistakeAgg.has(mk)) mistakeAgg.set(mk, { name: mk, pnl: 0, count: 0 });
+        mistakeAgg.get(mk).pnl += (s.pnl || 0);
+        mistakeAgg.get(mk).count += 1;
+      }
+    });
+    const bestSetup = Array.from(setupAgg.values()).sort((a, b) => b.pnl - a.pnl)[0];
+    const costlyMistake = Array.from(mistakeAgg.values()).sort((a, b) => a.pnl - b.pnl)[0];
+
+    const editing = ls.journalEditingId ? trades.find((t) => t.id === ls.journalEditingId) : null;
     const todayYmd = new Date().toISOString().slice(0, 10);
 
     const q = (app()?.getSearch?.() || "").trim().toUpperCase();
     const shown = trades.filter((t) => {
-      if (getLocalState().journalFilter === "Open" && t.status === "Closed") return false;
-      if (getLocalState().journalFilter === "Closed" && t.status !== "Closed") return false;
+      if (ls.journalFilter === "Open" && t.status === "Closed") return false;
+      if (ls.journalFilter === "Closed" && t.status !== "Closed") return false;
       if (q && !String(t.symbol || "").toUpperCase().includes(q) && !String(t.setup || "").toUpperCase().includes(q)) return false;
       return true;
     });
@@ -216,45 +472,126 @@
       <section class="sec-block">
         <div class="sec-head">
           <div>
-            <div class="eyebrow">PRIVATE BROWSER LEDGER</div>
+            <div class="eyebrow">PRIVATE BROWSER LEDGER &middot; YOUR TRADES STAY ON THIS DEVICE</div>
             <h2 class="sec-title">Trade Journal</h2>
-            <p class="hint">Log entries, stop-losses, R-multiples, and mistakes. Data persists locally in your browser; export JSON anytime for backup.</p>
+            <p class="hint">Your trades and imported CSVs stay strictly in this browser&mdash;never uploaded anywhere.</p>
           </div>
-          <div class="card-actions">
-            <button type="button" class="press btn-sm" id="sdJournalExportBtn">Export JSON</button>
-            <label class="press btn-sm" style="cursor:pointer;">Import JSON<input type="file" id="sdJournalImportInp" accept=".json,application/json" style="display:none;"/></label>
+          <div class="sd-j-quote-bar">
+            <span>&ldquo;${esc(quoteObj.text)}&rdquo; <span class="hint">&mdash; ${esc(quoteObj.author)}</span></span>
+            <button type="button" class="press btn-sm" id="sdJNextQuote">Next</button>
           </div>
-        </div>
-
-        <div class="bento-grid sd-bento-4" style="margin-bottom:14px;">
-          <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Total Trades</span><span class="bento-tag bg-cyan">LOG</span></div><div class="bento-val">${trades.length}</div><div class="bento-sub">${open.length} open / ${closed.length} closed</div></div>
-          <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Win Rate</span><span class="bento-tag bg-mint">WIN</span></div><div class="bento-val">${winRate != null ? `${fmtNum(winRate, 1)}%` : "-"}</div><div class="bento-sub">${wins} of ${closed.length} closed</div></div>
-          <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Avg R-Multiple</span><span class="bento-tag bg-yellow">R</span></div><div class="bento-val ${avgR != null && avgR >= 0 ? "pos" : avgR != null ? "neg" : ""}">${avgR != null ? `${avgR >= 0 ? "+" : ""}${fmtNum(avgR, 2)}R` : "-"}</div><div class="bento-sub">Expectancy per risk unit</div></div>
-          <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Net P&amp;L</span><span class="bento-tag ${netPnl >= 0 ? "bg-mint" : "bg-coral"}">INR</span></div><div class="bento-val ${netPnl >= 0 ? "pos" : "neg"}">&#8377;${Math.round(netPnl).toLocaleString("en-IN")}</div><div class="bento-sub">Closed gross total</div></div>
         </div>
 
         <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
           <div class="sd-sub-head">
             <div>
-              <strong>Open Portfolio Risk (In-Browser)</strong>
-              <span class="hint"> · Calculator only, not a recommendation; nothing is sent anywhere.</span>
+              <strong>Performance</strong>
+              <span class="hint"> &middot; Closed trades ${jCfg.countCharges ? "after estimated charges" : "(gross)"}. Open trades show capital invested and at risk.</span>
             </div>
-            <label class="tc-inline-select" style="font-size:12px;">
-              <span>Account (&#8377;)</span>
-              <input type="number" id="sdJAccountInp" class="num-input" min="1000" step="1000" value="${acctSize}" style="width:120px;" />
-            </label>
+            <div class="sd-j-cfg-row">
+              <label class="tc-inline-select" style="font-size:12px;"><span>Capital &#8377;</span><input type="number" id="sdJAccountInp" class="num-input" min="1000" step="1000" value="${acctSize}" style="width:105px;"/></label>
+              <label class="tc-inline-select" style="font-size:12px;"><span>Brokerage &#8377;</span><input type="number" id="sdJBrokInp" class="num-input" min="0" step="5" value="${jCfg.brokerage}" style="width:65px;"/></label>
+              <label class="toggle-pill" style="font-size:12px;"><input type="checkbox" id="sdJChargesChk" ${jCfg.countCharges ? "checked" : ""}/><span>Count charges</span></label>
+            </div>
+          </div>
+
+          <div class="bento-grid sd-bento-4" style="margin-top:10px;">
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Net P&amp;L</span><span class="bento-tag ${netPnl >= 0 ? "bg-mint" : "bg-coral"}">INR</span></div><div class="bento-val ${netPnl >= 0 ? "pos" : "neg"}">${closed.length ? `${netPnl >= 0 ? "+" : ""}&#8377;${Math.round(netPnl).toLocaleString("en-IN")}` : "&ndash;"}</div><div class="bento-sub">${closed.length ? `${closed.length} closed trades` : "no closed trades"}</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Win rate</span><span class="bento-tag bg-mint">WIN</span></div><div class="bento-val">${winRate != null ? `${fmtNum(winRate, 1)}%` : "&ndash;"}</div><div class="bento-sub">${wins} of ${closed.length} closed</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Profit factor</span><span class="bento-tag bg-cyan">PF</span></div><div class="bento-val">${profitFactor != null ? (profitFactor >= 99 ? "&infin;" : fmtNum(profitFactor, 2)) : "&ndash;"}</div><div class="bento-sub">profit &divide; loss</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Expectancy</span><span class="bento-tag bg-yellow">EXP</span></div><div class="bento-val ${expectancyRs != null && expectancyRs >= 0 ? "pos" : expectancyRs != null ? "neg" : ""}">${expectancyRs != null ? `&#8377;${Math.round(expectancyRs).toLocaleString("en-IN")}` : "&ndash;"}</div><div class="bento-sub">${avgR != null ? `${avgR >= 0 ? "+" : ""}${fmtNum(avgR, 2)}R per trade` : "per trade"}</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Avg win / loss</span></div><div class="bento-val" style="font-size:16px;">${avgWin != null ? `+&#8377;${Math.round(avgWin).toLocaleString("en-IN")}` : "&ndash;"} / ${avgLoss != null ? `-&#8377;${Math.abs(Math.round(avgLoss)).toLocaleString("en-IN")}` : "&ndash;"}</div><div class="bento-sub">per closed trade</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Max drawdown</span></div><div class="bento-val neg">${maxDdRs > 0 ? `-&#8377;${Math.round(maxDdRs).toLocaleString("en-IN")}` : "&ndash;"}</div><div class="bento-sub">${maxDdRs > 0 ? `${fmtNum(maxDdPct, 2)}% from peak` : "no drawdown yet"}</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Invested now</span></div><div class="bento-val">&#8377;${Math.round(investedNow).toLocaleString("en-IN")}</div><div class="bento-sub">${open.length} open trades &middot; ${fmtNum(investedPct, 1)}% of capital</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Open risk</span></div><div class="bento-val">&#8377;${portRisk.totalRiskRs.toLocaleString("en-IN")}</div><div class="bento-sub">${portRisk.totalRiskPct}% of capital</div></div>
+          </div>
+
+          <div class="sd-j-actions">
+            <button type="button" class="press btn-sm" id="sdJJumpFormBtn">+ Add a trade</button>
+            <button type="button" class="press btn-sm" id="sdJLoadSamplesBtn">Load sample trades</button>
+            <label class="press btn-sm" style="cursor:pointer;">Import from Zerodha<input type="file" id="sdJZerodhaInp" accept=".csv,text/csv" style="display:none;"/></label>
+            <button type="button" class="press btn-sm" id="sdJJumpReportBtn">See your report</button>
+          </div>
+          <p class="hint" style="margin:6px 0 0;">Zerodha: Console &rarr; Reports &rarr; Tradebook &rarr; Segment <strong>Equity</strong> &rarr; Download CSV, then tap <strong>Import from Zerodha</strong>. Re-importing skips duplicate trades.</p>
+        </div>
+
+        <div class="sd-j-2col" style="margin-bottom:16px;">
+          <div class="card-frame sd-panel-pad" id="sdJWeekly">
+            <div class="sd-sub-head"><strong>Weekly review</strong><span class="hint">Every week on its own</span></div>
+            ${weeklyRows.length ? `
+              <div class="table-scroll" style="margin-top:8px;">
+                <table class="sd-flow-tbl">
+                  <thead><tr><th>Week of</th><th class="r">Trades</th><th class="r">W/L</th><th class="r">Avg R</th><th class="r">Net P&amp;L</th></tr></thead>
+                  <tbody>
+                    ${weeklyRows.map(([wk, list]) => {
+                      const wCnt = list.filter((x) => (x.pnl || 0) > 0).length;
+                      const wPnl = list.reduce((a, x) => a + (x.pnl || 0), 0);
+                      const rs = list.map((x) => x.rMult).filter((r) => r != null);
+                      const wR = rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null;
+                      return `<tr>
+                        <td><strong>${esc(wk)}</strong></td>
+                        <td class="r num">${list.length}</td>
+                        <td class="r num">${wCnt}/${list.length - wCnt}</td>
+                        <td class="r num">${wR != null ? `${wR >= 0 ? "+" : ""}${fmtNum(wR, 2)}R` : "-"}</td>
+                        <td class="r num ${wPnl >= 0 ? "pos" : "neg"}">${wPnl >= 0 ? "+" : ""}&#8377;${Math.round(wPnl).toLocaleString("en-IN")}</td>
+                      </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>` : `<div class="empty-state-box" style="margin-top:8px;">Your first weekly review shows after you close a trade.</div>`}
+          </div>
+
+          <div class="card-frame sd-panel-pad">
+            <div class="sd-sub-head"><strong>Equity curve &amp; drawdown</strong><span class="hint">Capital after each closed trade</span></div>
+            <div style="margin-top:8px;">${renderEquityAndDrawdownSvg(closed, acctSize, jCfg)}</div>
+          </div>
+        </div>
+
+        <div class="sd-j-2col" style="margin-bottom:16px;">
+          <div class="card-frame sd-panel-pad" id="sdJReport">
+            <div class="sd-sub-head"><strong>Your report</strong><span class="hint">Read from your own closed trades</span></div>
+            ${closed.length >= 5 ? `
+              <div class="sw-flow-rows" style="margin-top:8px;">
+                <div class="sw-flow-row"><span>Best performing setup</span><span class="pos"><strong>${esc(bestSetup?.name || "-")}</strong> (${bestSetup?.pnl >= 0 ? "+" : ""}&#8377;${Math.round(bestSetup?.pnl || 0).toLocaleString("en-IN")} across ${bestSetup?.count || 0})</span></div>
+                <div class="sw-flow-row"><span>Most costly mistake</span><span class="${costlyMistake ? "neg" : "hint"}">${costlyMistake ? `<strong>${esc(costlyMistake.name)}</strong> (&#8377;${Math.round(costlyMistake.pnl).toLocaleString("en-IN")} across ${costlyMistake.count})` : "No mistakes tagged yet"}</span></div>
+                <div class="sw-flow-row"><span>Overall expectancy</span><span class="${avgR >= 0 ? "pos" : "neg"}">${avgR != null ? `${avgR >= 0 ? "+" : ""}${fmtNum(avgR, 2)}R` : "-"} &middot; &#8377;${Math.round(expectancyRs || 0).toLocaleString("en-IN")}/trade</span></div>
+              </div>` : `<div class="empty-state-box" style="margin-top:8px;">Your report unlocks after <strong>5 closed trades</strong> (you have ${closed.length}). Add entry times, stop-losses, setups, and mistakes to spot your edge and leaks.</div>`}
+          </div>
+
+          <div class="card-frame sd-panel-pad">
+            <div class="sd-sub-head">
+              <strong>Where you make and lose money</strong>
+              <div class="seg-group" style="margin-top:4px;">
+                ${[["setup", "Setup"], ["mistakes", "Mistakes"], ["day", "Day"], ["hold", "Holding days"], ["stocks", "Stocks"], ["month", "Month"], ["rmult", "R-multiples"]].map(([k, lbl]) => `<button type="button" class="press seg-btn${splitTab === k ? " active" : ""}" data-j-split="${k}">${lbl}</button>`).join("")}
+              </div>
+            </div>
+            ${splitRows.length ? `
+              <div class="sd-j-bars" style="margin-top:10px;">
+                ${splitRows.slice(0, 8).map((r) => {
+                  const wPct = Math.max(4, Math.round((Math.abs(r.pnl) / maxAbsSplit) * 100));
+                  return `<div class="sd-j-bar-row">
+                    <span class="sd-j-bar-lbl">${esc(r.name)} (${r.count})</span>
+                    <div class="sd-j-bar-track"><span class="sd-j-bar-fill ${r.pnl >= 0 ? "is-pos" : "is-neg"}" style="width:${wPct}%"></span></div>
+                    <span class="num ${r.pnl >= 0 ? "pos" : "neg"}">${r.pnl >= 0 ? "+" : ""}&#8377;${Math.round(r.pnl).toLocaleString("en-IN")}</span>
+                  </div>`;
+                }).join("")}
+              </div>` : `<div class="empty-state-box" style="margin-top:8px;">Close some trades to see where you make and lose money.</div>`}
+          </div>
+        </div>
+
+        <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
+          <div class="sd-sub-head">
+            <div>
+              <strong>Open trades and risk</strong>
+              <span class="hint"> &middot; Calculator only, not a recommendation; nothing is sent anywhere.</span>
+            </div>
           </div>
           <div class="bento-grid sd-bento-3" style="margin-top:8px;">
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Open Trades</span></div><div class="bento-val">${portRisk.openCount}</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Total Open Risk</span></div><div class="bento-val">&#8377;${portRisk.totalRiskRs.toLocaleString("en-IN")}</div><div class="bento-sub">${portRisk.totalRiskPct}% of account</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Concentration</span></div><div class="bento-val">${portRisk.warnings.length ? `${portRisk.warnings.length} alert` : "Balanced"}</div><div class="bento-sub">${portRisk.warnings.length ? esc(portRisk.warnings[0]) : "No industry has 2+ open trades"}</div></div>
           </div>
-          ${portRisk.industries.length ? `<div class="hint" style="margin-top:8px;">By Industry: ${portRisk.industries.map((g) => `${esc(g.name)} (${g.count}, ${g.riskPct.toFixed(2)}%)`).join(" · ")}</div>` : ""}
-        </div>
-
-        <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
-          <div class="sd-sub-head"><strong>Cumulative Equity Curve (R-Multiple)</strong></div>
-          ${renderEquitySvg(closed)}
+          ${portRisk.industries.length ? `<div class="hint" style="margin-top:8px;">By Industry: ${portRisk.industries.map((g) => `${esc(g.name)} (${g.count}, ${g.riskPct.toFixed(2)}%)`).join(" &middot; ")}</div>` : `<div class="hint" style="margin-top:8px;">No open trades. Add a trade without an exit price to track it here.</div>`}
         </div>
 
         <form class="card-frame sd-panel-pad sd-j-form" id="sdJournalForm" style="margin-bottom:16px;">
@@ -266,6 +603,7 @@
             <label><span>Symbol</span><input type="text" class="search-input sd-inp-sm" id="sdJSym" value="${esc(editing?.symbol || "")}" placeholder="INFY" required/></label>
             <label><span>Side</span><select class="search-input sd-inp-sm" id="sdJSide"><option value="Long"${editing?.side !== "Short" ? " selected" : ""}>Long</option><option value="Short"${editing?.side === "Short" ? " selected" : ""}>Short</option></select></label>
             <label><span>Entry Date</span><input type="date" class="search-input sd-inp-sm" id="sdJEntryDate" value="${esc(editing?.entryDate || todayYmd)}"/></label>
+            <label><span>Entry Time</span><input type="time" class="search-input sd-inp-sm" id="sdJEntryTime" value="${esc(editing?.entryTime || "")}"/></label>
             <label><span>Entry Price</span><input type="number" step="0.05" class="num-input" id="sdJEntry" value="${esc(editing?.entry || "")}" required/></label>
             <label><span>Stop Loss</span><input type="number" step="0.05" class="num-input" id="sdJStop" value="${esc(editing?.stop || "")}" required/></label>
             <label><span>Target</span><input type="number" step="0.05" class="num-input" id="sdJTarget" value="${esc(editing?.target || "")}"/></label>
@@ -273,8 +611,9 @@
             <label><span>Status</span><select class="search-input sd-inp-sm" id="sdJStatus"><option value="Open"${editing?.status !== "Closed" ? " selected" : ""}>Open</option><option value="Closed"${editing?.status === "Closed" ? " selected" : ""}>Closed</option></select></label>
             <label><span>Exit Price</span><input type="number" step="0.05" class="num-input" id="sdJExit" value="${esc(editing?.exit || "")}"/></label>
             <label><span>Exit Date</span><input type="date" class="search-input sd-inp-sm" id="sdJExitDate" value="${esc(editing?.exitDate || "")}"/></label>
-            <label><span>Setup Tag</span><input type="text" class="search-input sd-inp-sm" id="sdJSetup" value="${esc(editing?.setup || "")}" placeholder="Tight Coil / Wedge"/></label>
-            <label><span>Notes / Mistakes</span><input type="text" class="search-input sd-inp-sm" id="sdJNotes" value="${esc(editing?.notes || "")}" placeholder="Clean volume expansion"/></label>
+            <label><span>Setup Tag</span><input type="text" class="search-input sd-inp-sm" id="sdJSetup" value="${esc(editing?.setup || "")}" placeholder="Tight Coil / VCP"/></label>
+            <label><span>Mistake Tag</span><input type="text" class="search-input sd-inp-sm" id="sdJMistake" value="${esc(editing?.mistakes || "")}" placeholder="Chased open / Wide stop"/></label>
+            <label><span>Notes</span><input type="text" class="search-input sd-inp-sm" id="sdJNotes" value="${esc(editing?.notes || "")}" placeholder="Clean volume expansion"/></label>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">
             <button type="submit" class="press btn-sm">${editing ? "Update Trade" : "+ Save Trade"}</button>
@@ -283,9 +622,9 @@
 
         <div class="card-frame">
           <div class="sd-sub-head sd-panel-pad" style="border-bottom:1.5px solid var(--edge);">
-            <strong>Trades (${shown.length})</strong>
+            <strong>Trade log (${shown.length})</strong>
             <div class="seg-group">
-              ${["ALL", "Open", "Closed"].map((f) => `<button type="button" class="press seg-btn${getLocalState().journalFilter === f ? " active" : ""}" data-j-filt="${f}">${f}</button>`).join("")}
+              ${["ALL", "Open", "Closed"].map((f) => `<button type="button" class="press seg-btn${ls.journalFilter === f ? " active" : ""}" data-j-filt="${f}">${f}</button>`).join("")}
             </div>
           </div>
           <div class="table-scroll">
@@ -293,9 +632,9 @@
               <thead><tr><th>Symbol</th><th>Side</th><th>Date</th><th>Qty</th><th>Entry</th><th>SL</th><th>Exit</th><th>R</th><th>P&amp;L</th><th>Setup / Notes</th><th>Actions</th></tr></thead>
               <tbody>
                 ${shown.length ? shown.map((t) => {
-                  const st = computeTradeStats(t);
+                  const st = computeTradeStats(t, jCfg);
                   const rBadge = st.rMult != null ? `<strong class="${st.rMult >= 0 ? "pos" : "neg"}">${st.rMult >= 0 ? "+" : ""}${st.rMult.toFixed(2)}R</strong>` : `<span class="tag tag-forming">${esc(t.status || "Open")}</span>`;
-                  const pnlTxt = st.pnl != null ? `<strong class="${st.pnl >= 0 ? "pos" : "neg"}">&#8377;${Math.round(st.pnl).toLocaleString("en-IN")}</strong>` : "-";
+                  const pnlTxt = st.pnl != null ? `<strong class="${st.pnl >= 0 ? "pos" : "neg"}">${st.pnl >= 0 ? "+" : ""}&#8377;${Math.round(st.pnl).toLocaleString("en-IN")}</strong>` : "-";
                   return `
                     <tr data-sd-sym="${esc(t.symbol)}" tabindex="0">
                       <td><strong>${esc(t.symbol)}</strong></td>
@@ -307,7 +646,7 @@
                       <td class="num">${t.exit ? fmtNum(t.exit) : "-"}</td>
                       <td class="num">${rBadge}</td>
                       <td class="num">${pnlTxt}</td>
-                      <td><strong>${esc(t.setup || "-")}</strong>${t.notes ? ` <span class="hint">&middot; ${esc(t.notes)}</span>` : ""}</td>
+                      <td><strong>${esc(t.setup || "-")}</strong>${t.mistakes ? ` <span class="tag tag-wide">${esc(t.mistakes)}</span>` : ""}${t.notes ? ` <span class="hint">&middot; ${esc(t.notes)}</span>` : ""}</td>
                       <td>
                         <div style="display:flex;gap:4px;" data-stop-row>
                           <button type="button" class="press btn-sm" data-j-edit="${esc(t.id)}">Edit</button>
@@ -315,13 +654,100 @@
                         </div>
                       </td>
                     </tr>`;
-                }).join("") : `<tr><td colspan="11" class="empty-row"><div class="empty-state-box">No trades in your journal yet. Log your first trade above.</div></td></tr>`}
+                }).join("") : `<tr><td colspan="11" class="empty-row"><div class="empty-state-box">No trades yet. Log a trade above, or click <strong>Load sample trades</strong> to see how the journal works.</div></td></tr>`}
               </tbody>
             </table>
+          </div>
+          <div class="sd-panel-pad" style="border-top:1.5px solid var(--edge);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div class="card-actions">
+              <button type="button" class="press btn-sm" id="sdJournalCsvBtn">Download backup (CSV)</button>
+              <button type="button" class="press btn-sm" id="sdJournalExportBtn">Export JSON</button>
+              <label class="press btn-sm" style="cursor:pointer;">Import backup<input type="file" id="sdJournalImportInp" accept=".json,application/json" style="display:none;"/></label>
+              <button type="button" class="press btn-sm" id="sdJournalClearBtn">Delete all trades</button>
+            </div>
+            <span class="hint">Clearing browser data erases local trades unless exported.</span>
           </div>
         </div>
       </section>
     `;
+
+    host.querySelector("#sdJNextQuote")?.addEventListener("click", () => {
+      ls.journalQuoteIdx = (Number(ls.journalQuoteIdx || 0) + 1) % JOURNAL_QUOTES.length;
+      renderJournalView(host);
+    });
+    host.querySelector("#sdJJumpFormBtn")?.addEventListener("click", () => {
+      host.querySelector("#sdJournalForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      host.querySelector("#sdJSym")?.focus();
+    });
+    host.querySelector("#sdJJumpReportBtn")?.addEventListener("click", () => {
+      host.querySelector("#sdJReport")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    host.querySelector("#sdJLoadSamplesBtn")?.addEventListener("click", () => {
+      const cur = loadJournal();
+      const ids = new Set(cur.map((x) => x.id));
+      let added = 0;
+      for (const s of SAMPLE_TRADES) {
+        if (!ids.has(s.id)) { cur.push({ ...s }); added += 1; }
+      }
+      saveJournal(cur);
+      renderJournalView(host);
+      app()?.announce?.(added ? `Loaded ${added} sample trades` : "Sample trades already loaded");
+    });
+    host.querySelector("#sdJZerodhaInp")?.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const imported = parseZerodhaCsv(reader.result);
+        if (!imported.length) {
+          alert("Could not recognize Zerodha/broker CSV columns (needs symbol, trade_type, quantity, price).");
+          return;
+        }
+        const cur = loadJournal();
+        const ids = new Set(cur.map((x) => x.id));
+        let added = 0;
+        for (const r of imported) {
+          if (!ids.has(r.id)) { cur.unshift(r); ids.add(r.id); added += 1; }
+        }
+        saveJournal(cur);
+        renderJournalView(host);
+        app()?.announce?.(`Imported ${added} trade(s) from CSV`);
+      };
+      reader.readAsText(file);
+    });
+    host.querySelector("#sdJBrokInp")?.addEventListener("change", (e) => {
+      const v = Math.max(0, Number(e.target.value || 0));
+      saveJournalCfg({ ...loadJournalCfg(), brokerage: v });
+      renderJournalView(host);
+    });
+    host.querySelector("#sdJChargesChk")?.addEventListener("change", (e) => {
+      saveJournalCfg({ ...loadJournalCfg(), countCharges: !!e.target.checked });
+      renderJournalView(host);
+    });
+    host.querySelectorAll("[data-j-split]").forEach((b) => {
+      b.addEventListener("click", () => {
+        ls.journalSplitTab = b.getAttribute("data-j-split") || "setup";
+        renderJournalView(host);
+      });
+    });
+    host.querySelector("#sdJournalCsvBtn")?.addEventListener("click", () => {
+      const rows = loadJournal();
+      const hdr = ["id", "symbol", "side", "entryDate", "entryTime", "entry", "stop", "target", "qty", "status", "exit", "exitDate", "setup", "mistakes", "notes"];
+      const csvLines = [hdr.join(","), ...rows.map((r) => hdr.map((k) => `"${String(r[k] ?? "").replace(/"/g, '""')}"`).join(","))];
+      const blob = new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tradematrix_journal_${todayYmd}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+    host.querySelector("#sdJournalClearBtn")?.addEventListener("click", () => {
+      if (!window.confirm("Delete all trades from this browser's Trade Journal?")) return;
+      saveJournal([]);
+      ls.journalEditingId = null;
+      renderJournalView(host);
+    });
 
     host.querySelector("#sdJCancelEdit")?.addEventListener("click", () => {
       getLocalState().journalEditingId = null;
@@ -335,6 +761,7 @@
         symbol: String(host.querySelector("#sdJSym").value || "").trim().toUpperCase(),
         side: host.querySelector("#sdJSide").value || "Long",
         entryDate: host.querySelector("#sdJEntryDate").value || todayYmd,
+        entryTime: host.querySelector("#sdJEntryTime").value || "",
         entry: Number(host.querySelector("#sdJEntry").value),
         stop: Number(host.querySelector("#sdJStop").value),
         target: Number(host.querySelector("#sdJTarget").value) || null,
@@ -343,6 +770,7 @@
         exit: Number(host.querySelector("#sdJExit").value) || null,
         exitDate: host.querySelector("#sdJExitDate").value || "",
         setup: String(host.querySelector("#sdJSetup").value || "").trim(),
+        mistakes: String(host.querySelector("#sdJMistake").value || "").trim(),
         notes: String(host.querySelector("#sdJNotes").value || "").trim(),
       };
       const list = loadJournal();
