@@ -2395,10 +2395,8 @@ def compute_market_momentum_payload(
 
     df = close_df.ffill(limit=2)
     ret_1d = df.pct_change() * 100.0
-    valid_cnt = ret_1d.notna().sum(axis=1).replace(0, float("nan")).astype(float)
-    up_45_cnt = (ret_1d >= 4.5).sum(axis=1)
-    up_45_pct = ((up_45_cnt / valid_cnt) * 100.0).astype(float)
-    mm_series = up_45_pct.rolling(window=10, min_periods=5).mean()
+    up_45_cnt = (ret_1d >= 4.5).sum(axis=1).astype(float)
+    mm_series = up_45_cnt.rolling(window=10, min_periods=5).sum() / 100.0
 
     # 52W rolling high/low (up to 252 sessions) and >50-DMA breadth
     win_52w = min(252, len(df))
@@ -2416,9 +2414,9 @@ def compute_market_momentum_payload(
         dt_ymd = str(df.index[pos])[:10]
         mm_val = float(mm_series.iloc[pos]) if pd.notna(mm_series.iloc[pos]) else 0.0
         c45 = int(up_45_cnt.iloc[pos])
-        # If tomorrow is flat (0 new 4.5%+ movers), 10-day window drops oldest of the 10 days
-        prev9 = up_45_pct.iloc[max(0, pos - 8) : pos + 1].dropna()
-        if_flat = float(prev9.sum() / 10.0) if len(prev9) else 0.0
+        # If tomorrow is flat (0 new 4.5%+ movers), 10-day window keeps only the most recent 9 days
+        prev9 = up_45_cnt.iloc[max(0, pos - 8) : pos + 1].dropna()
+        if_flat = float(prev9.sum() / 100.0) if len(prev9) else 0.0
 
         c_row = df.iloc[pos]
         hi_row = roll_hi.iloc[pos]
@@ -2445,13 +2443,13 @@ def compute_market_momentum_payload(
 
     latest = series_30d[-1]
     mm_now = latest["mm"]
-    if mm_now >= 10.0:
+    if mm_now >= 25.0:
         zone, zone_note = "Strong", "Broad thrust across multiple sectors"
-    elif mm_now >= 6.5:
+    elif mm_now >= 15.0:
         zone, zone_note = "Healthy", "Constructive momentum participation"
-    elif mm_now >= 5.0:
+    elif mm_now >= 12.0:
         zone, zone_note = "Moderate", "Selective setups working"
-    elif mm_now >= 3.8:
+    elif mm_now >= 9.5:
         zone, zone_note = "Cautious", "Narrow participation, keep risk tight"
     else:
         zone, zone_note = "Very weak", "Choppy / defensive conditions"
