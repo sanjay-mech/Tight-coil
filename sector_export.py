@@ -653,8 +653,14 @@ def refresh_sector_data(
 
             close_df = dq["clean_df"]
             data_asof = str(close_df.index[-1])[:10]
-            # 4a. Live weighted RS 1-99 percentile + 52W High%
-            rs_live = compute_live_rs_payload(close_df, sector_map, rs_existing, data_asof)
+            # 4a. Live weighted RS 1-99 percentile (liquid set) + 52W High%
+            lists_dir = sector_dir.parent / "lists"
+            liq_syms: Optional[Set[str]] = None
+            if lists_dir.exists():
+                liq_pool = set(_read_sym_txt(lists_dir / "liquid_mcap_300_symbols.txt")) | set(_read_sym_txt(lists_dir / "fno_symbols.txt"))
+                if liq_pool:
+                    liq_syms = liq_pool
+            rs_live = compute_live_rs_payload(close_df, sector_map, rs_existing, data_asof, liquid_symbols=liq_syms)
             _atomic_write_json(rs_path, rs_live, compact=True)
             if "rs.json" not in summary["updated"]:
                 summary["updated"].append("rs.json")
@@ -1255,11 +1261,15 @@ def compute_live_rs_payload(
     sector_map: Dict[str, Any],
     existing_rs: Dict[str, Any],
     asof_ymd: str,
+    liquid_symbols: Optional[Set[str]] = None,
+    liquid_only: bool = True,
 ) -> Dict[str, Any]:
     """Compute weighted multi-horizon RS (1-99 percentile) and 52W High% from 250d closes."""
     stocks = {k: dict(v) for k, v in (existing_rs.get("stocks") or {}).items()}
     sym_meta = sector_map.get("symbols") or {}
-    raw_scores: Dict[str, float] = {}
+    raw_scores_all: Dict[str, float] = {}
+    raw_scores_liquid: Dict[str, float] = {}
+    liq_set = {str(s).upper() for s in liquid_symbols} if liquid_symbols else None
 
     for sym in close_df.columns:
         ser = close_df[sym].dropna()
@@ -1290,22 +1300,50 @@ def compute_live_rs_payload(
             r6 = _ret_pct(vals, min(126, len(vals) - 1)) or r3
             r9 = _ret_pct(vals, min(189, len(vals) - 1)) or r6
             r12 = _ret_pct(vals, min(250, len(vals) - 1)) or r9
-            raw_scores[sym] = 0.4 * r3 + 0.2 * r6 + 0.2 * r9 + 0.2 * r12
+            score_val = 0.4 * r3 + 0.2 * r6 + 0.2 * r9 + 0.2 * r12
+            raw_scores_all[sym] = score_val
+            if liq_set is None or str(sym).upper() in liq_set:
+                raw_scores_liquid[sym] = score_val
         else:
             row["rs"] = None
+            row["rs_all"] = None
+            row["rs_status"] = "not_rated"
 
     for sym, row in stocks.items():
-        if sym not in raw_scores:
+        if sym not in raw_scores_all:
             row["rs"] = None
+            row["rs_all"] = None
+            row["rs_status"] = "not_rated"
 
-    if raw_scores:
-        ordered = sorted(raw_scores.items(), key=lambda x: x[1])
+    if raw_scores_all:
+        ordered_all = sorted(raw_scores_all.items(), key=lambda x: x[1])
+        n_all = len(ordered_all)
+        for rank_idx, (sym, _) in enumerate(ordered_all):
+            pct_all = max(1, min(99, int(round(1 + (rank_idx / max(1, n_all - 1)) * 98))))
+            stocks[sym]["rs_all"] = pct_all
+
+    active_scores = raw_scores_liquid if (liquid_only and liq_set is not None) else raw_scores_all
+    for sym in raw_scores_all:
+        if sym not in active_scores:
+            stocks[sym]["rs"] = None
+            stocks[sym]["rs_status"] = "not_rated"
+
+    if active_scores:
+        ordered = sorted(active_scores.items(), key=lambda x: x[1])
         n = len(ordered)
         for rank_idx, (sym, _) in enumerate(ordered):
             pct = max(1, min(99, int(round(1 + (rank_idx / max(1, n - 1)) * 98))))
             stocks[sym]["rs"] = pct
+            stocks[sym]["rs_status"] = "rated"
 
-    return {"asof": asof_ymd, "count": len(stocks), "stocks": stocks}
+    return {
+        "asof": asof_ymd,
+        "count": len(stocks),
+        "rated_count": len(active_scores),
+        "rated_all_count": len(raw_scores_all),
+        "liquidity_rule": "MCap > Rs 300 Cr & 30d avg turnover >= Rs 1 Cr (or F&O)" if (liquid_only and liq_set is not None) else "All tracked (>=60 bars)",
+        "stocks": stocks,
+    }
 
 
 def compute_live_read_sessions_highs(
@@ -1461,7 +1499,8 @@ def compute_live_sectors_and_setups(
         above50 = cur > sma50
         hi52 = max(vals[-252:])
         from52 = (cur / hi52 - 1.0) * 100.0 if hi52 > 0 else -50.0
-        rs_val = int((rs_stocks.get(sym) or {}).get("rs") or 50)
+        rs_raw = (rs_stocks.get(sym) or {}).get("rs")
+        rs_val = int(rs_raw) if rs_raw is not None else None
 
         ind_members.setdefault(raw_ind, []).append({
             "sym": sym,
@@ -1475,7 +1514,7 @@ def compute_live_sectors_and_setups(
         })
 
         # Daily tight base near highs
-        if len(vals) >= 60 and rs_val >= 65 and above50 and from52 >= -12.0:
+        if rs_val is not None and len(vals) >= 60 and rs_val >= 65 and above50 and from52 >= -12.0:
             box10 = vals[-10:]
             rng10 = (max(box10) - min(box10)) / cur * 100.0 if cur > 0 else 99.0
             if rng10 <= 7.5:
@@ -1484,7 +1523,7 @@ def compute_live_sectors_and_setups(
         # Weekly tight base near highs
         if sym in df_wk.columns:
             w_vals = [float(x) for x in df_wk[sym].dropna().tolist() if x is not None and float(x) > 0]
-            if len(w_vals) >= 20 and rs_val >= 65 and from52 >= -15.0:
+            if rs_val is not None and len(w_vals) >= 20 and rs_val >= 65 and from52 >= -15.0:
                 sma10w = sum(w_vals[-10:]) / 10.0
                 if w_vals[-1] > sma10w:
                     box4w = w_vals[-4:]
@@ -1506,8 +1545,9 @@ def compute_live_sectors_and_setups(
         if len(members) < 3:
             continue
         tot = len(members)
-        rs_avg = sum(m["rs"] for m in members) / tot
-        leaders_passed = sum(1 for m in members if m["rs"] >= 70 and m["above50"])
+        rated_rs = [m["rs"] for m in members if m["rs"] is not None]
+        rs_avg = (sum(rated_rs) / len(rated_rs)) if rated_rs else 50.0
+        leaders_passed = sum(1 for m in members if m["rs"] is not None and m["rs"] >= 70 and m["above50"])
         near_cnt = sum(1 for m in members if m["near52"])
         above50_pct = sum(1 for m in members if m["above50"]) / tot * 100.0
         r1d_avg = round(sum(m["ret_1d_pct"] for m in members) / tot, 2)
@@ -1522,7 +1562,7 @@ def compute_live_sectors_and_setups(
         else:
             sup_lvl, sup_txt = "weak", "few stocks in an uptrend"
 
-        top_stocks = sorted(members, key=lambda m: (-m["rs"], -m["ret_1m_pct"]))[:8]
+        top_stocks = sorted(members, key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -m["ret_1m_pct"]))[:8]
         scored_inds.append({
             "sector": ind,
             "parent_sector": ind_parents.get(ind, "Other"),
