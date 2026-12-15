@@ -574,3 +574,32 @@ test("Task C: filterNearHighStocks computes close-basis 52W distance, new highs,
   const resInd = explorer.filterNearHighStocks(closesData, sectorMap, {}, { nearKind: "within", nearPct: 5, industry: "Banks" });
   assert.deepEqual(resInd.matches.map((m) => m.symbol), ["NEAR3"]);
 });
+
+test("Tasks P & Q: computeOpenPortfolioRisk groups by sector/industry and validates v2 backup schema", () => {
+  const journal = require(path.join(rootDir, "docs", "sector", "journal.js"));
+  const risk = journal.computeOpenPortfolioRisk(
+    [
+      { symbol: "INFY", side: "Long", entry: 1500, stop: 1450, qty: 20, status: "Open" },
+      { symbol: "TCS", side: "Long", entry: 4000, stop: 3900, qty: 10, status: "Open" },
+      { symbol: "DONE", side: "Long", entry: 100, stop: 90, qty: 10, status: "Closed" },
+    ],
+    100000,
+    {
+      symbols: {
+        INFY: { sector: "IT", industry: "IT Services" },
+        TCS: { sector: "IT", industry: "IT Services" },
+      },
+    }
+  );
+  assert.equal(risk.openCount, 2);
+  assert.equal(risk.totalRiskRs, 2000);
+  assert.equal(risk.totalRiskPct, 2);
+  assert.equal(risk.warnings.length, 1);
+
+  const backup = journal.buildBackupPayload({ trades: [{ symbol: "INFY" }], starred: ["TCS"], holdings: [], settings: {} });
+  assert.equal(backup.schema_version, 2);
+  const validated = journal.validateBackupPayload(backup);
+  assert.equal(validated.trades.length, 1);
+  assert.deepEqual(validated.starred, ["TCS"]);
+  assert.throws(() => journal.validateBackupPayload({ foo: "bar" }));
+});
