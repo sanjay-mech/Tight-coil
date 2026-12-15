@@ -363,6 +363,10 @@
             <h2 class="sec-title">Industries &mdash; ranked by Tight-Coil sector score <span class="th-help" tabindex="0" aria-label="Tight-Coil sector score method" data-tip="Ranks fine industries (sectors.json) 0-100 using equal-weight 1W/1M/3M returns, % of stocks above 50-DMA, and average RS rating.">?</span></h2>
             <p class="hint">Showing the current Top 7 industries and their strongest stocks. Click an Industry name to filter the Tight-Coil Scanner, or click any stock to inspect its chart.</p>
           </div>
+          <div class="card-actions">
+            <button type="button" class="press btn-sm" id="sdCopyTop7NamesBtn">Copy Top 7 Names</button>
+            <button type="button" class="press btn-sm" id="sdCopyTop7TvBtn">Copy Top 7 for TradingView</button>
+          </div>
         </div>
         ${displayTop.length ? `<div class="sd-sectors-grid">${topCardsHtml}</div>` : `<div class="empty-state-box"><strong>${esc(focus)} is outside the current Top 7</strong><div>See full NSE sector &amp; industry ranking in the table below.</div></div>`}
       </section>
@@ -421,6 +425,26 @@
       sq.addEventListener("mouseenter", show);
       sq.addEventListener("focus", show);
       sq.addEventListener("click", show);
+    });
+
+    host.querySelector("#sdCopyTop7NamesBtn")?.addEventListener("click", async () => {
+      const names = (displayTop || []).map((s) => s.sector).filter(Boolean).join("\n");
+      if (!names) return;
+      try {
+        await navigator.clipboard.writeText(names);
+        app()?.announce?.(`Copied ${displayTop.length} top industry names`);
+      } catch (e) {}
+    });
+    host.querySelector("#sdCopyTop7TvBtn")?.addEventListener("click", async () => {
+      const tvText = (displayTop || []).map((s) => {
+        const syms = (s.stocks || []).map((st) => `NSE:${String(st.sym || "").toUpperCase()}`).filter(Boolean);
+        return syms.length ? `### ${s.sector}\n${syms.join(",")}` : "";
+      }).filter(Boolean).join("\n");
+      if (!tvText) return;
+      try {
+        await navigator.clipboard.writeText(tvText);
+        app()?.announce?.("Copied Top 7 industry stocks for TradingView");
+      } catch (e) {}
     });
 
     wireSdInteractive(host);

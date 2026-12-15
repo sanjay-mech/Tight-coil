@@ -693,6 +693,20 @@ def refresh_sector_data(
             _atomic_write_json(sector_dir / "sectors.json", sectors_live, compact=True)
             _atomic_write_json(sector_dir / "setups-daily.json", setups_daily_live, compact=True)
             _atomic_write_json(sector_dir / "setups-weekly.json", setups_weekly_live, compact=True)
+
+            # Persist versioned Top-N sector rank history (up to 60 sessions)
+            hist_path = sector_dir / "sector_history.json"
+            hist_old = _read_existing_json(hist_path)
+            entries = [e for e in (hist_old.get("entries") or []) if isinstance(e, dict) and e.get("date") != data_asof]
+            entries.append({
+                "date": data_asof,
+                "top_n": [
+                    {"sector": s.get("sector"), "rank": s.get("rank"), "score": s.get("score")}
+                    for s in (sectors_live.get("top_sectors") or [])
+                ],
+            })
+            entries = sorted(entries, key=lambda r: str(r.get("date") or ""))[-60:]
+            _atomic_write_json(hist_path, {"version": 1, "asof": data_asof, "entries": entries}, compact=True)
             summary["updated"].extend(["sectors.json", "setups-daily.json", "setups-weekly.json"])
 
             # 4d. Leaders, Clusters, Closes, RRG
