@@ -4486,14 +4486,35 @@
           </div>
           <span class="idx-chip bg-yellow">${prog.readCount} of ${prog.total} read (${prog.pct}%)</span>
         </div>
-        <div class="tc-controls-row" style="margin-bottom:14px;">
+        <div class="tc-controls-row" style="margin-bottom:10px;">
           <input type="search" id="learnSearchInp" class="search-input" placeholder="Search chapters or rules..." value="${esc(learnState.query)}" style="max-width:340px;" />
+        </div>
+        <div class="lr-toc" aria-label="Jump to chapter">
+          ${chapters.map((c) => {
+            const isRead = readSet.has(c.id);
+            return `<button type="button" class="press btn-sm lr-toc-btn${isRead ? " is-read" : ""}" data-learn-jump="learn-${esc(c.id)}">CH ${c.num} &middot; ${esc(c.title.split(":")[0])}</button>`;
+          }).join("")}
         </div>
         <div class="sections-stack">
           ${shown.length ? shown.map((ch) => {
             const isRead = readSet.has(ch.id);
+            const visuals = typeof L.renderChapterVisuals === "function" ? L.renderChapterVisuals(ch) : "";
+            const sectionsHtml = (ch.sections || []).map((sec) => `
+              <div class="lr-subsec">
+                ${sec.heading ? `<h3>${esc(sec.heading)}</h3>` : ""}
+                ${sec.text ? `<p>${esc(sec.text)}</p>` : ""}
+                ${(sec.bullets && sec.bullets.length) ? `<ul class="hint lr-bullets">${sec.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+              </div>`).join("");
+            const tableHtml = ch.table && Array.isArray(ch.table.rows) ? `
+              <div class="table-scroll" style="margin:10px 0;">
+                <table class="lr-vgt">
+                  <thead><tr>${(ch.table.headers || []).map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+                  <tbody>${ch.table.rows.map((r) => `<tr>${r.map((cell) => `<td>${esc(cell)}</td>`).join("")}</tr>`).join("")}</tbody>
+                </table>
+              </div>` : "";
+            const checkHtml = ch.checklist ? `<div class="lr-key">${esc(ch.checklist)}</div>` : "";
             return `
-              <article class="card-frame sd-panel-pad">
+              <article class="card-frame sd-panel-pad" id="learn-${esc(ch.id)}">
                 <div class="sd-sub-head">
                   <div>
                     <span class="idx-chip ${isRead ? "bg-mint" : "bg-cyan"}">CH ${ch.num}</span>
@@ -4503,7 +4524,11 @@
                   <button type="button" class="press btn-sm" data-learn-toggle="${esc(ch.id)}">${isRead ? "Read ✓" : "Mark as read"}</button>
                 </div>
                 <p style="margin:8px 0;">${esc(ch.body)}</p>
-                <ul class="hint" style="margin:0;padding-left:18px;">
+                ${visuals}
+                ${sectionsHtml}
+                ${tableHtml}
+                ${checkHtml}
+                <ul class="hint" style="margin:8px 0 0;padding-left:18px;">
                   ${(ch.takeaways || []).map((t) => `<li>${esc(t)}</li>`).join("")}
                 </ul>
               </article>`;
@@ -4515,6 +4540,12 @@
       learnState.query = e.target.value || "";
       renderLearnView();
     });
+    host.querySelectorAll("[data-learn-jump]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = document.getElementById(btn.getAttribute("data-learn-jump"));
+        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
     host.querySelectorAll("[data-learn-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-learn-toggle");
@@ -4525,6 +4556,7 @@
         renderLearnView();
       });
     });
+    if (typeof L.observeAnimations === "function") L.observeAnimations(host);
   }
 
   let quotesTimer = null;

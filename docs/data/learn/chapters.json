@@ -123,7 +123,30 @@
         "Confirm uptrend alignment (price above rising 50-EMA and 200-EMA), strong RS, and supportive sector breadth before evaluating a breakout.",
         "Wait for a candle close above the final pivot/coil ceiling with volume expansion (RVol), define the stop at the tight contraction low, and size to 1R."
       ],
-      "body": "A Volatility Contraction Pattern (VCP) shows supply getting absorbed inside an uptrend: each pullback becomes narrower and quieter until sellers are exhausted at the right edge of the base. In TradeMatrix, this aligns with EMA trend filters, contraction ratio <= 0.80, tight coil width, and DryVol. For a hypothetical trade plan: (1) mark the pivot at the top of the final tight contraction and wait for a confirmed close above it on expanding volume rather than guessing early; (2) place the invalidation stop below the final tight swing low so risk% stays compact; (3) size shares using fixed 1R risk = floor(Risk Budget / (Entry - Stop)); and (4) check Market Read breadth and sector rank before committing. Educational illustration only — breakouts can fail, so always respect stops."
+      "body": "A Volatility Contraction Pattern (VCP) shows supply getting absorbed inside an uptrend: each pullback becomes narrower and quieter until sellers are exhausted at the right edge of the base. In TradeMatrix, this aligns with EMA trend filters, contraction ratio <= 0.80, tight coil width, and DryVol. For a hypothetical trade plan: (1) mark the pivot at the top of the final tight contraction and wait for a confirmed close above it on expanding volume rather than guessing early; (2) place the invalidation stop below the final tight swing low so risk% stays compact; (3) size shares using fixed 1R risk = floor(Risk Budget / (Entry - Stop)); and (4) check Market Read breadth and sector rank before committing. Educational illustration only — breakouts can fail, so always respect stops.",
+      "sections": [
+        {
+          "heading": "6-Step VCP Workflow",
+          "bullets": [
+            "1. Filter leaders: price above rising 50-EMA and 200-EMA, strong RS rating, and liquid NSE volume (>= Rs 10 Cr/day preferred; avoid tight 5% circuit bands or imminent results).",
+            "2. Measure contractions: count 2 to 4 shrinking pullbacks (for example 25% -> 12% -> 6%), rising lows, and tight final 5-10 day closes on low DryVol.",
+            "3. Mark the pivot: draw the high of the tightest area and wait for a candle close above it with RVol >= 1.5x.",
+            "4. Write the 1R plan first: Entry, Stop below final swing low (typically 5%-8% max), Quantity = floor(1R / (Entry - Stop)), and 2R/3R reference targets.",
+            "5. Manage after entry: exit on close back below pivot/stop; after 3-5 strong days, consider booking 1/3-1/2 and raising stop to breakeven, trailing under 10-EMA.",
+            "6. Review every trade: log entry/exit screenshots and setup grades in the Journal."
+          ]
+        }
+      ],
+      "table": {
+        "headers": ["Pullback Sequence", "Assessment"],
+        "rows": [
+          ["25% -> 12% -> 6%", "Textbook 3T contraction — each pullback roughly half the last."],
+          ["15% -> 6%", "Valid 2T base — shorter duration, tightening volatility."],
+          ["18% -> 22% -> 15%", "Not a VCP — swings are expanding instead of contracting."],
+          ["30% -> 5% -> 25%", "Not a VCP — wide shakeout occurred after the tight pause."]
+        ]
+      },
+      "checklist": "Pre-trade VCP checklist: Uptrend EMAs rising · Top sector / high RS · 2-4 shrinking contractions · Rising lows · Quiet DryVol · Clear pivot · Stop below last low · <= 1% risk · >= 2R reward · Supportive Market Read · No results this week."
     }
   ]
 }

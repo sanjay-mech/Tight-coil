@@ -6989,3 +6989,332 @@ a.sd-more-item {
     transition: none;
   }
 }
+
+/* Learning Library — animated SVG diagrams, tables, checklists & TOC */
+.lr-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.lr-toc-btn.is-read {
+  background: var(--up-bg);
+  border-color: var(--up);
+}
+
+.lr-fig {
+  margin: 12px 0 14px;
+  padding: 12px;
+  border: 2px solid var(--edge-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  max-width: 560px;
+}
+
+.lr-fig.wide {
+  max-width: 740px;
+}
+
+.lr-fig svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+
+.lr-fig figcaption {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.lr-fig .lr-pr {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.lr-fig .lr-bo {
+  fill: none;
+  stroke: var(--up);
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.lr-fig .lr-bad {
+  fill: none;
+  stroke: var(--down);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.lr-fig .lr-pv {
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+
+.lr-fig .lr-ma {
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+.lr-fig .lr-ma2 {
+  fill: none;
+  stroke: var(--down);
+  stroke-width: 2;
+  stroke-dasharray: 3 5;
+  stroke-linecap: round;
+}
+
+.lr-fig .lr-hl {
+  fill: none;
+  stroke: var(--up);
+  stroke-width: 2;
+  stroke-dasharray: 4 5;
+  stroke-linecap: round;
+}
+
+.lr-fig .lr-br {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-ph {
+  fill: var(--hover);
+}
+
+.lr-fig .lr-box {
+  fill: var(--surface);
+  stroke: var(--edge-strong);
+  stroke-width: 2;
+}
+
+.lr-fig .lr-box.hi {
+  fill: var(--yellow);
+  stroke: #15130F;
+}
+
+.lr-fig .lr-card {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-fill {
+  fill: var(--mint);
+}
+
+.lr-fig .lr-zone-ok {
+  fill: var(--warn-bg);
+  stroke: var(--edge);
+  stroke-width: 1;
+}
+
+.lr-fig .lr-risk {
+  fill: var(--down-bg);
+}
+
+.lr-fig .lr-rew {
+  fill: var(--up-bg);
+}
+
+.lr-fig .lr-sl {
+  stroke: var(--down);
+  stroke-width: 2;
+  stroke-dasharray: 7 5;
+}
+
+.lr-fig .lr-tp {
+  stroke: var(--up);
+  stroke-width: 1.5;
+  stroke-dasharray: 7 5;
+}
+
+.lr-fig .lr-en {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-wk {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.lr-fig .lr-cu {
+  fill: var(--up);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-cd {
+  fill: var(--down);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-vb rect {
+  fill: var(--surface);
+  stroke: var(--edge-strong);
+  stroke-width: 1;
+}
+
+.lr-fig .lr-vbo rect {
+  fill: var(--up);
+  stroke: var(--edge-strong);
+  stroke-width: 1;
+}
+
+.lr-fig .lr-ax {
+  stroke: var(--edge-strong);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-dot {
+  fill: var(--up);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-sell {
+  fill: var(--yellow);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-x {
+  fill: var(--down);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-n {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.lr-fig .lr-cap text {
+  font: 600 13px var(--sans);
+  fill: var(--ink-2);
+}
+
+.lr-fig .lr-cap.sm text {
+  font-size: 13px;
+}
+
+.lr-fig .lr-cap text.b {
+  font-weight: 800;
+  fill: var(--ink);
+}
+
+.lr-fig .lr-cap text.up {
+  fill: var(--up);
+}
+
+.lr-fig .lr-cap text.dn {
+  fill: var(--down);
+}
+
+.lr-fig .lr-cap text.dark {
+  fill: #15130F;
+}
+
+.lr-subsec h3 {
+  margin: 12px 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.lr-bullets {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+
+.lr-bullets li {
+  margin-bottom: 5px;
+}
+
+.lr-vgt {
+  width: 100%;
+  max-width: 740px;
+  border-collapse: collapse;
+  border: 2px solid var(--edge-strong);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  font-size: 13.5px;
+  background: var(--surface-2);
+}
+
+.lr-vgt th {
+  text-align: left;
+  font: 700 11.5px var(--mono);
+  text-transform: uppercase;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 2px solid var(--edge-strong);
+}
+
+.lr-vgt td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.lr-vgt tr:last-child td {
+  border-bottom: 0;
+}
+
+.lr-key {
+  margin: 12px 0 6px;
+  padding: 12px 14px;
+  background: var(--yellow);
+  color: #15130F;
+  border: 2px solid #15130F;
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-sm);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+@keyframes lr-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lr-fig.anim .lr-pr,
+  .lr-fig.anim .lr-bo,
+  .lr-fig.anim .lr-bad {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  .lr-fig.anim.in .lr-pr,
+  .lr-fig.anim.in .lr-bad {
+    animation: lr-draw 1.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+  .lr-fig.anim.in .lr-bo {
+    animation: lr-draw 0.7s cubic-bezier(0.4, 0, 0.2, 1) 1.0s forwards;
+  }
+  .lr-fig.anim .lr-cap,
+  .lr-fig.anim .lr-dot,
+  .lr-fig.anim .lr-sell,
+  .lr-fig.anim .lr-x,
+  .lr-fig.anim .lr-n {
+    opacity: 0;
+  }
+  .lr-fig.anim.in .lr-cap,
+  .lr-fig.anim.in .lr-dot,
+  .lr-fig.anim.in .lr-sell,
+  .lr-fig.anim.in .lr-x,
+  .lr-fig.anim.in .lr-n {
+    opacity: 1;
+    transition: opacity 0.5s ease 0.8s;
+  }
+}
