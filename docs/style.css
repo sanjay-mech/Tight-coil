@@ -7786,6 +7786,130 @@ a.sd-more-item {
   margin-top: 12px;
 }
 
+.sw-ctx-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sw-ctx-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.sw-mbs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sw-mbs-card {
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+
+.sw-mbs-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sw-mbs-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-weight: 800;
+  font-size: 12px;
+  background: var(--sun, #ffe066);
+  color: #111;
+}
+
+.sw-mbs-desc {
+  margin: 6px 0 4px;
+  font-size: 13px;
+  color: var(--ink-1);
+}
+
+.sw-rs-tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.sw-glance-group {
+  margin-top: 8px;
+}
+
+.sw-glance-lbl {
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.sw-glance-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  font-size: 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.sw-glance-pill.is-quiet {
+  opacity: 0.72;
+}
+
+.sw-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.sw-plan-col {
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 10px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sw-plan-title {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.sw-plan-item {
+  border-top: 1px dashed var(--edge-soft, rgba(128,128,128,0.25));
+  padding-top: 6px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 760px) {
+  .sw-plan-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .sd-quote-foot {
   display: flex;
   align-items: center;

@@ -28,9 +28,9 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading Daily &amp; Weekly Swing Setups...</div></div>`;
     }
 
-    let dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, summaryData;
+    let dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, leadersData, summaryData;
     try {
-      [dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, summaryData] = await Promise.all([
+      [dailyData, weeklyData, readData, sessionsData, rsData, indicesData, sectorsData, flowData, ipoData, leadersData, summaryData] = await Promise.all([
         app().fetchSectorJson("setups-daily"),
         app().fetchSectorJson("setups-weekly"),
         app().fetchSectorJson("read").catch(() => null),
@@ -40,6 +40,7 @@
         app().fetchSectorJson("sectors").catch(() => null),
         app().fetchSectorJson("flow").catch(() => null),
         app().fetchSectorJson("ipo_vs_main").catch(() => null),
+        app().fetchSectorJson("leaders").catch(() => null),
         fetch("data/summary.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
     } catch (err) {
@@ -180,6 +181,7 @@
               <button type="button" class="press seg-btn ${ctxTab === "conditions" ? "active" : ""}" data-sw-ctx="conditions">Situational awareness</button>
               <button type="button" class="press seg-btn ${ctxTab === "flow" ? "active" : ""}" data-sw-ctx="flow">Money flow</button>
               <button type="button" class="press seg-btn ${ctxTab === "ipo" ? "active" : ""}" data-sw-ctx="ipo">IPO vs Main</button>
+              <button type="button" class="press seg-btn ${ctxTab === "sectors" ? "active" : ""}" data-sw-ctx="sectors">Main board sectors</button>
               <button type="button" class="press seg-btn ${ctxTab === "momentum" ? "active" : ""}" data-sw-ctx="momentum">Market momentum</button>
             </div>
           </div>
@@ -263,7 +265,201 @@
               <p class="hint" style="margin:4px 0 8px;">Derived from &gt;50-DMA (${fmtNum(p50Val, 1)}%), session thrust (${thrustVal}), and 1M net highs-lows (${n1Val}).</p>
               <button type="button" class="press btn-sm" id="swJumpToolsBtn">Open Position Size Calculator &rarr;</button>
             </div>
-          ` : ctxTab === "ipo" ? (() => {
+          ` : ctxTab === "sectors" ? (() => {
+            const topSecs = Array.isArray(sectorsData?.top_sectors) ? sectorsData.top_sectors : [];
+            const top5 = topSecs.slice(0, 5);
+            const top5Set = new Set(top5.map((x) => x.sector));
+            const allInds = Array.isArray(leadersData?.groups?.industries) ? leadersData.groups.industries : [];
+            const rsStocks = rsData?.stocks || {};
+
+            // Map symbols in active Tight-Coil setups
+            const setupInfoBySym = new Map();
+            [...(dailyData.setups || []), ...(weeklyData.setups || [])].forEach((r) => {
+              const s = String(r.sym || r.symbol || "").toUpperCase();
+              if (s && !setupInfoBySym.has(s)) {
+                setupInfoBySym.set(s, {
+                  sym: s,
+                  sector: r.sector || sectorsData?.lookup_by_symbol?.[s]?.sector || "Unclassified",
+                  rs: rsStocks[s]?.rs ?? r.rs ?? null,
+                  tag: r.setup_type || r.tag || "setup",
+                });
+              }
+            });
+
+            const chipHtml = (sym, extraMeta) => {
+              const st = setupInfoBySym.get(sym);
+              const rsVal = st?.rs ?? rsStocks[sym]?.rs ?? null;
+              const tagStr = st ? ` &middot; &#10003; ${esc(st.tag)}` : "";
+              return `<button type="button" class="press btn-sm sw-sec-chip" data-sd-sym="${esc(sym)}"><strong>${esc(sym)}</strong>${rsVal != null ? ` <span class="sw-rs-tag">RS ${esc(rsVal)}</span>` : ""}${tagStr}${extraMeta ? ` <span class="hint">${extraMeta}</span>` : ""}</button>`;
+            };
+
+            // Outside Top 5 setups
+            const outSetups = Array.from(setupInfoBySym.values())
+              .filter((r) => !top5Set.has(r.sector))
+              .sort((a, b) => Number(b.rs || 0) - Number(a.rs || 0))
+              .slice(0, 15);
+
+            // Outside Top 5 other momentum leaders (RS >= 90 not in setups)
+            const outLeaders = Object.entries(rsStocks)
+              .filter(([sym, info]) => {
+                const sec = info?.sector || sectorsData?.lookup_by_symbol?.[sym]?.sector || "";
+                return Number(info?.rs || 0) >= 90 && !top5Set.has(sec) && !setupInfoBySym.has(sym);
+              })
+              .sort((a, b) => Number(b[1].rs || 0) - Number(a[1].rs || 0))
+              .slice(0, 15);
+
+            // Categorize all industries for "All groups at a glance"
+            const topBySec = new Map(topSecs.map((x) => [x.sector, x]));
+            const hotGroups = [];
+            const earlyGroups = [];
+            const quietGroups = [];
+            const seenNames = new Set();
+
+            const addGroup = (name, count, rsAvg, rankDelta, allRed, ret1w) => {
+              if (!name || seenNames.has(name)) return;
+              seenNames.add(name);
+              const item = { name, count, rsAvg, rankDelta, allRed, ret1w };
+              if (top5Set.has(name) || Number(rsAvg || 0) >= 62) {
+                hotGroups.push(item);
+              } else if (Number(rsAvg || 0) >= 50 || topBySec.has(name)) {
+                earlyGroups.push(item);
+              } else {
+                quietGroups.push(item);
+              }
+            };
+
+            topSecs.forEach((s) => addGroup(s.sector, s.leaders_passed, s.score, s.rank_delta, false, s.ret_1w_pct));
+            allInds.forEach((g) => addGroup(g.name, g.up_count, g.rs_avg, 0, g.all_red, g.ret_1w_pct));
+
+            // 3-column summary: Strong & Supported | Watchlist | Weak / Fading
+            const strongPlan = top5.filter((s) => s.support_level === "strong" || s.support_level === "some");
+            const watchPlan = [
+              ...topSecs.filter((s) => s.support_level === "thin" && Number(s.rank_delta || 0) >= 0),
+              ...earlyGroups.slice(0, 3).map((g) => ({ sector: g.name, note: "early momentum, watch for broader participation" })),
+            ].slice(0, 4);
+            const weakPlan = [
+              ...topSecs.filter((s) => Number(s.rank_delta || 0) <= -2).map((s) => ({ sector: s.sector, note: `rank slipped (was #${s.was_rank}, now #${s.rank})` })),
+              ...allInds.filter((g) => g.all_red || Number(g.ret_1w_pct || 0) <= -2.0).slice(0, 3).map((g) => ({ sector: g.name, note: `weak 1W (${fmtNum(g.ret_1w_pct, 1)}%), broad selling` })),
+            ].slice(0, 4);
+
+            return `
+              <div class="sw-ctx-strips">
+                <div class="sw-ctx-strip">
+                  <span><strong>Market: ${esc(condLabel)}</strong> &middot; <span class="hint">${esc(condDesc)}</span></span>
+                  <button type="button" class="press btn-sm" data-sw-jump-ctx="conditions">See Situational awareness</button>
+                </div>
+                ${ipoData ? `
+                  <div class="sw-ctx-strip">
+                    <span><strong>IPO vs Main board: ${esc(ipoData.verdict)}</strong> &middot; <span class="hint">Score ${Number(ipoData.score_3d) > 0 ? "+" : ""}${fmtNum(ipoData.score_3d, 2)} (${esc(ipoData.ipo_wins)} IPO / ${esc(ipoData.main_wins)} Main)</span></span>
+                    <button type="button" class="press btn-sm" data-sw-jump-ctx="ipo">See IPO vs Main</button>
+                  </div>` : ""}
+                <div><button type="button" class="press btn-sm" id="swJumpPlanBtn">&darr; Jump to today&rsquo;s sector summary</button></div>
+              </div>
+
+              <div class="sw-diag-card" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>Top momentum groups (Top 5)</strong>
+                  <span class="hint">Close-basis &middot; ${esc(sectorsData?.asof || "-")}</span>
+                </div>
+                <p class="hint" style="margin:0 0 10px;">The industries holding the strongest Tight-Coil sector scores and breadth right now.</p>
+                <div class="sw-mbs-list">
+                  ${top5.map((s) => {
+                    const stks = Array.isArray(s.stocks) ? s.stocks.slice(0, 6) : [];
+                    return `
+                      <div class="sw-mbs-card">
+                        <div class="sw-mbs-head">
+                          <span class="sw-mbs-rank">${esc(s.rank)}</span>
+                          <strong>${esc(s.sector)}</strong>
+                          <span class="idx-chip bg-mint">&#9650; Hot</span>
+                          <span class="hint">${esc(s.streak || "")}</span>
+                        </div>
+                        <p class="sw-mbs-desc">${esc(s.leaders_passed)} of ${esc(s.leaders_total)} tracked stocks are momentum leaders; ${esc(s.in_setup_count)} in a Tight-Coil setup right now. 1W ${Number(s.ret_1w_pct) > 0 ? "+" : ""}${fmtNum(s.ret_1w_pct, 1)}% &middot; 1M ${Number(s.ret_1m_pct) > 0 ? "+" : ""}${fmtNum(s.ret_1m_pct, 1)}%.</p>
+                        <div class="hint" style="margin-bottom:8px;">Broad support: <strong>${esc(s.support_level)}</strong> (${esc(s.support_text)})</div>
+                        <div class="sd-chip-wrap">
+                          <span class="hint" style="align-self:center;margin-right:4px;">Leaders to watch:</span>
+                          ${stks.length ? stks.map((st) => chipHtml(st.s || st.sym)).join("") : `<span class="hint">No qualifying leaders listed</span>`}
+                        </div>
+                      </div>`;
+                  }).join("")}
+                </div>
+              </div>
+
+              <div class="sw-diag-card" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>Momentum stocks outside the Top 5</strong>
+                  <span class="hint">So strong individual charts aren&rsquo;t missed</span>
+                </div>
+                <div style="margin-top:6px;">
+                  <strong style="font-size:13px;">In a Tight-Coil setup now (${outSetups.length})</strong>
+                  ${outSetups.length ? `
+                    <div class="sd-chip-wrap" style="margin-top:6px;">
+                      ${outSetups.map((r) => chipHtml(r.sym, esc(r.sector))).join("")}
+                    </div>` : `<div class="hint" style="margin-top:4px;">No active setups outside the Top 5 industries right now.</div>`}
+                </div>
+                ${outLeaders.length ? `
+                  <details style="margin-top:10px;">
+                    <summary class="hint" style="cursor:pointer;">Other RS &ge; 90 leaders outside Top 5 (${outLeaders.length}) &ndash; show</summary>
+                    <div class="sd-chip-wrap" style="margin-top:8px;">
+                      ${outLeaders.map(([sym, info]) => chipHtml(sym, esc(info.sector || ""))).join("")}
+                    </div>
+                  </details>` : ""}
+              </div>
+
+              <div class="sw-diag-card" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>All groups at a glance</strong>
+                  <span class="hint">Hot = high RS / Top 5 &middot; Early = building &middot; Quiet = lagging</span>
+                </div>
+                <div class="sw-glance-group">
+                  <div class="sw-glance-lbl pos">&#9650; Hot (${hotGroups.length})</div>
+                  <div class="sd-chip-wrap">${hotGroups.map((g) => `<span class="sw-glance-pill">${esc(g.name)} (${esc(g.count ?? 0)})${g.rankDelta >= 2 ? " &#9650;" : g.rankDelta <= -2 ? " &#9660;" : ""}</span>`).join("")}</div>
+                </div>
+                <div class="sw-glance-group">
+                  <div class="sw-glance-lbl sw-neu-txt">&#9670; Early (${earlyGroups.length})</div>
+                  <div class="sd-chip-wrap">${earlyGroups.map((g) => `<span class="sw-glance-pill">${esc(g.name)} (${esc(g.count ?? 0)})</span>`).join("")}</div>
+                </div>
+                ${quietGroups.length ? `
+                  <details style="margin-top:8px;">
+                    <summary class="hint" style="cursor:pointer;">&bull; Quiet (${quietGroups.length} groups with lower relative strength) &ndash; show</summary>
+                    <div class="sd-chip-wrap" style="margin-top:6px;">${quietGroups.map((g) => `<span class="sw-glance-pill is-quiet">${esc(g.name)} (${esc(g.count ?? 0)})</span>`).join("")}</div>
+                  </details>` : ""}
+              </div>
+
+              <div class="sw-diag-card" id="swSecPlan" style="margin-top:12px;">
+                <div class="sw-diag-head">
+                  <strong>Today&rsquo;s sector summary</strong>
+                  <span class="hint">Grouped by breadth support &amp; rank momentum</span>
+                </div>
+                <div class="sw-plan-grid">
+                  <div class="sw-plan-col">
+                    <div class="sw-plan-title pos">&#10003; Strong &amp; supported</div>
+                    ${strongPlan.length ? strongPlan.map((s) => `
+                      <div class="sw-plan-item">
+                        <strong>${esc(s.sector)}</strong>
+                        <div class="hint">${esc(s.leaders_passed)} leaders, ${esc(s.in_setup_count)} in setup</div>
+                        <div class="sd-chip-wrap" style="margin-top:4px;">${(s.stocks || []).slice(0, 3).map((st) => chipHtml(st.s || st.sym)).join("")}</div>
+                      </div>`).join("") : `<div class="hint">No groups currently meet strong/some criteria.</div>`}
+                  </div>
+                  <div class="sw-plan-col">
+                    <div class="sw-plan-title sw-neu-txt">&#9670; Watchlist</div>
+                    ${watchPlan.length ? watchPlan.map((w) => `
+                      <div class="sw-plan-item">
+                        <strong>${esc(w.sector)}</strong>
+                        <div class="hint">${esc(w.note || "thin support; only leaders moving")}</div>
+                      </div>`).join("") : `<div class="hint">None today.</div>`}
+                  </div>
+                  <div class="sw-plan-col">
+                    <div class="sw-plan-title neg">&#10005; Weak / fading</div>
+                    ${weakPlan.length ? weakPlan.map((w) => `
+                      <div class="sw-plan-item">
+                        <strong>${esc(w.sector)}</strong>
+                        <div class="hint">${esc(w.note)}</div>
+                      </div>`).join("") : `<div class="hint">None today.</div>`}
+                  </div>
+                </div>
+              </div>
+            `;
+          })() : ctxTab === "ipo" ? (() => {
             if (!ipoData || !Array.isArray(ipoData.tests) || !ipoData.tests.length) {
               return `<div class="hint" style="margin-top:10px;">IPO vs Main Board dataset unavailable.</div>`;
             }
@@ -729,6 +925,15 @@
     });
     host.querySelector("#sdSwingRrgBtn")?.addEventListener("click", () => app().goTo("rotation"));
     host.querySelector("#swJumpToolsBtn")?.addEventListener("click", () => app().goTo("tools"));
+    host.querySelectorAll("[data-sw-jump-ctx]").forEach((b) => {
+      b.addEventListener("click", () => {
+        getLocalState().swingCtxTab = b.getAttribute("data-sw-jump-ctx") || "conditions";
+        renderSwingView(host);
+      });
+    });
+    host.querySelector("#swJumpPlanBtn")?.addEventListener("click", () => {
+      host.querySelector("#swSecPlan")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     host.querySelectorAll("[data-sw-tab]").forEach((b) => {
       b.addEventListener("click", () => {
         getLocalState().swingTab = b.getAttribute("data-sw-tab") || "daily";
