@@ -153,11 +153,19 @@
             <label><span>Max Pos Cap (%)</span><input type="number" class="num-input" id="tcCapPct" value="${esc(calcVals.maxPosPct)}" step="5" min="5" max="100"/></label>
           </div>
           <div id="tcCalcOut" style="margin-top:12px;"></div>
-          <div class="sd-sub-head" style="margin-top:12px;border-top:1.5px dashed var(--divider);padding-top:10px;">
-            <span id="tcReminderText" class="hint">Define your stop-loss before entering; never widen a stop after price moves against you.</span>
-            <button type="button" class="press btn-sm" id="tcNextReminderBtn">Next reminder</button>
-          </div>
         </div>
+
+        <figure class="card-frame sd-panel-pad sd-quote-card" style="margin-bottom:18px;" id="tcQuoteCard">
+          <div class="sd-sub-head" style="margin-bottom:8px;">
+            <span class="eyebrow" style="margin:0;">TRADING QUOTE &middot; DISCIPLINE</span>
+            <span class="pill pill-muted num" id="tcQuoteCount">1 / 10</span>
+          </div>
+          <blockquote class="sd-quote-body" id="tcQuoteText"></blockquote>
+          <figcaption class="sd-quote-foot">
+            <strong id="tcQuoteAuthor"></strong>
+            <button type="button" class="press btn-sm" id="tcNextQuoteBtn">Next quote &rarr;</button>
+          </figcaption>
+        </figure>
 
         <div class="card-frame sd-panel-pad" id="sdFinderCard">
           <div class="sd-sub-head">
@@ -231,22 +239,49 @@
       `;
     }
 
-    const REMINDERS = [
-      "Define your stop-loss before entering; never widen a stop after price moves against you.",
-      "Keep open risk across correlated stocks in the same industry within your total risk budget.",
-      "A tight coil only sets the reference trigger — wait for your rule checklist before acting.",
-      "Review closed R-multiples weekly in your Journal to spot recurring execution mistakes.",
+    const TRADING_QUOTES = [
+      { q: "The elements of good trading are: (1) cutting losses, (2) cutting losses, and (3) cutting losses.", a: "Ed Seykota" },
+      { q: "Losers average losers.", a: "Paul Tudor Jones" },
+      { q: "Every once in a while the market does something so stupid it takes your breath away.", a: "Jim Cramer" },
+      { q: "It is not how often you are right that matters, it is how much you make when you are right versus how much you lose when you are wrong.", a: "George Soros" },
+      { q: "The whole secret to winning big in the stock market is not to be right all the time, but to lose the least amount possible when you are wrong.", a: "William O'Neil" },
+      { q: "Risk comes from not knowing what you are doing.", a: "Warren Buffett" },
+      { q: "Never let a good profit turn into a loss, and never widen a stop after entry.", a: "Mark Minervini" },
+      { q: "Markets are never wrong — opinions often are.", a: "Jesse Livermore" },
+      { q: "I have no ego when it comes to the market. If I am wrong, I get out immediately.", a: "Nicolas Darvas" },
+      { q: "You do not trade the markets; you trade your beliefs about the markets, so keep your rules objective.", a: "Van K. Tharp" },
     ];
-    let reminderIdx = 0;
+    let quoteIdx = Math.floor(Math.random() * TRADING_QUOTES.length);
+
+    function renderTradingQuote(animate) {
+      const qEl = host.querySelector("#tcQuoteText");
+      const aEl = host.querySelector("#tcQuoteAuthor");
+      const cEl = host.querySelector("#tcQuoteCount");
+      const item = TRADING_QUOTES[quoteIdx % TRADING_QUOTES.length];
+      if (!qEl || !aEl || !item) return;
+      const apply = () => {
+        qEl.textContent = `\u201C${item.q}\u201D`;
+        aEl.textContent = `\u2014 ${item.a}`;
+        if (cEl) cEl.textContent = `${quoteIdx + 1} / ${TRADING_QUOTES.length}`;
+        qEl.classList.remove("is-fading");
+      };
+      const reduced = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (animate && !reduced) {
+        qEl.classList.add("is-fading");
+        setTimeout(apply, 140);
+      } else {
+        apply();
+      }
+    }
 
     ["#tcCap", "#tcRsk", "#tcEnt", "#tcSl", "#tcTgt", "#tcRm", "#tcBrk", "#tcCapPct"].forEach((sel) => {
       host.querySelector(sel)?.addEventListener("input", updateToolsCalc);
     });
-    host.querySelector("#tcNextReminderBtn")?.addEventListener("click", () => {
-      reminderIdx = (reminderIdx + 1) % REMINDERS.length;
-      const rEl = host.querySelector("#tcReminderText");
-      if (rEl) rEl.textContent = REMINDERS[reminderIdx];
+    host.querySelector("#tcNextQuoteBtn")?.addEventListener("click", () => {
+      quoteIdx = (quoteIdx + 1) % TRADING_QUOTES.length;
+      renderTradingQuote(true);
     });
+    renderTradingQuote(false);
     updateToolsCalc();
 
     const finderHost = host.querySelector("#sdFinderHost");

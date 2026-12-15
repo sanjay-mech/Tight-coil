@@ -7318,3 +7318,39 @@ a.sd-more-item {
     transition: opacity 0.5s ease 0.8s;
   }
 }
+
+.sd-quote-card {
+  margin-left: 0;
+  margin-right: 0;
+  border-left: 5px solid var(--yellow);
+}
+
+.sd-quote-body {
+  margin: 0 0 12px;
+  font-size: 16.5px;
+  font-weight: 600;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--ink);
+  transition: opacity 0.16s ease;
+}
+
+.sd-quote-body.is-fading {
+  opacity: 0;
+}
+
+.sd-quote-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-quote-body {
+    transition: none;
+  }
+}
