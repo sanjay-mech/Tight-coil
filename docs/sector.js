@@ -247,18 +247,27 @@
       const streakTxt = String(sec.streak || "").trim();
       const trendTxt = formatSupportSentence(sec.support_text, sec.support_level);
 
-      const stocksHtml = (sec.stocks || []).map((st) => `
-        <div class="sd-stock-row" data-sd-sym="${esc(st.sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(st.sym)}">
-          <div class="sd-stock-left">
-            ${starBtnHtml(st.sym)}
-            <strong>${esc(st.sym)}</strong>
-          </div>
-          <div class="sd-stock-metrics num">
-            <span class="${Number(st.ret_1d_pct) >= 0 ? "pos" : "neg"}">1D ${Number(st.ret_1d_pct) >= 0 ? "+" : ""}${fmtNum(st.ret_1d_pct, 1)}%</span>
-            <span class="${Number(st.ret_1w_pct) >= 0 ? "pos" : "neg"}">1W ${Number(st.ret_1w_pct) >= 0 ? "+" : ""}${fmtNum(st.ret_1w_pct, 1)}%</span>
-            <span class="hint">${fmtNum(st.from_high_pct, 1)}% 52W</span>
-          </div>
-        </div>`).join("");
+      const stocksRows = (sec.stocks || []).map((st) => {
+        const d1 = Number(st.ret_1d_pct);
+        const w1 = Number(st.ret_1w_pct);
+        const fh = Number(st.from_high_pct);
+        const toCr = st.turnover_cr != null && Number.isFinite(Number(st.turnover_cr)) ? Math.round(Number(st.turnover_cr)).toLocaleString("en-IN") : "—";
+        return `
+        <tr class="sd-stock-tr" data-sd-sym="${esc(st.sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(st.sym)}">
+          <td class="sd-st-sym">${starBtnHtml(st.sym)}<strong>${esc(st.sym)}</strong></td>
+          <td class="r num ${d1 >= 0 ? "pos" : "neg"}">${d1 >= 0 ? "+" : ""}${fmtNum(d1, 1)}%</td>
+          <td class="r num ${w1 >= 0 ? "pos" : "neg"}">${w1 >= 0 ? "+" : ""}${fmtNum(w1, 1)}%</td>
+          <td class="r num hint">${fmtNum(fh, 1)}%</td>
+          <td class="r num hint">${esc(toCr)}</td>
+        </tr>`;
+      }).join("");
+      const stocksHtml = stocksRows ? `
+        <div class="table-scroll">
+          <table class="sd-leaders-tbl">
+            <thead><tr><th>Stock</th><th class="r">1D</th><th class="r">1W</th><th class="r">From High</th><th class="r">&#8377; Cr</th></tr></thead>
+            <tbody>${stocksRows}</tbody>
+          </table>
+        </div>` : '<div class="hint">No leader breakdown listed.</div>';
 
       return `
         <article class="card-frame sd-sector-card${focus && sectorsMatch(sec.sector, focus) ? " sd-card-focused" : ""}">
@@ -292,7 +301,7 @@
               <details class="sd-top-leaders">
                 <summary class="sd-top-leaders-sum label-mono">Strongest Leaders (${(sec.stocks || []).length})</summary>
                 <div class="sd-sc-stocks">
-                  ${stocksHtml || '<div class="hint">No leader breakdown listed.</div>'}
+                  ${stocksHtml}
                 </div>
               </details>
             </div>

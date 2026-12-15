@@ -86,6 +86,14 @@ def parse_bhavcopy_csv(text: str) -> Dict[str, Dict[str, Any]]:
         if close <= 0:
             continue
         chg_pct = ((close - prev) / prev * 100.0) if prev > 0 else 0.0
+        turnover_cr = None
+        try:
+            if row.get("TURNOVER_LACS"):
+                turnover_cr = round(float(row["TURNOVER_LACS"]) / 100.0, 1)
+            elif row.get("TOTTRDVAL"):
+                turnover_cr = round(float(row["TOTTRDVAL"]) / 1e7, 1)
+        except ValueError:
+            turnover_cr = None
         # Prefer EQ over BE if duplicate symbol
         if sym in out and out[sym].get("series") == "EQ" and series != "EQ":
             continue
@@ -94,6 +102,7 @@ def parse_bhavcopy_csv(text: str) -> Dict[str, Dict[str, Any]]:
             "prev_close": round(prev, 2),
             "chg_pct": round(chg_pct, 2),
             "series": series,
+            "turnover_cr": turnover_cr,
         }
     return out
 
@@ -547,6 +556,7 @@ def refresh_sector_data(
     # 1. Daily Bhavcopy -> refresh rs.json prices/chg_pct when available
     rs_path = sector_dir / "rs.json"
     rs_existing = _read_existing_json(rs_path)
+    bhav_map: Dict[str, Dict[str, Any]] = {}
     try:
         limiter.acquire()
         bhav_resp = sess.get(NSE_BHAV_URL_TMPL.format(ddmmyyyy=ddmmyyyy), timeout=timeout)
@@ -683,6 +693,7 @@ def refresh_sector_data(
                     summary["updated"].append(fn)
 
             # 4c. Live Top 7 Sectors + Daily/Weekly Swing Setups
+            tmap = {s: v.get("turnover_cr") for s, v in bhav_map.items() if v.get("turnover_cr") is not None}
             sectors_live, setups_daily_live, setups_weekly_live = compute_live_sectors_and_setups(
                 close_df=close_df,
                 sector_map=sector_map,
@@ -690,6 +701,7 @@ def refresh_sector_data(
                 existing_sectors=sectors_existing,
                 asof_ymd=data_asof,
                 liquid_symbols=liq_syms,
+                turnover_map=tmap,
             )
             _atomic_write_json(sector_dir / "sectors.json", sectors_live, compact=True)
             _atomic_write_json(sector_dir / "setups-daily.json", setups_daily_live, compact=True)
@@ -1589,6 +1601,7 @@ def compute_live_sectors_and_setups(
     asof_ymd: str,
     liquid_symbols: Optional[Set[str]] = None,
     score_version: Optional[str] = None,
+    turnover_map: Optional[Dict[str, Optional[float]]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """Compute live Top 7 industries (sectors.json) and Daily/Weekly Swing Setups from 250d closes."""
     import os
@@ -1720,7 +1733,7 @@ def compute_live_sectors_and_setups(
                     "ret_1d_pct": m["ret_1d_pct"],
                     "ret_1w_pct": m["ret_1w_pct"],
                     "from_high_pct": m["from_high_pct"],
-                    "turnover_cr": None,
+                    "turnover_cr": (turnover_map or {}).get(m["sym"]),
                 }
                 for m in top_stocks
             ],
