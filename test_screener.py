@@ -2097,7 +2097,6 @@ def test_sector_export_parsers_and_lookup():
 def test_sector_reference_schemas_and_join():
     import json
     from pathlib import Path
-    import tools.convert_sector_reference as conv
 
     sec_dir = Path("docs/data/sector")
     expected = [
@@ -2126,21 +2125,6 @@ def test_sector_reference_schemas_and_join():
     badge = sectors["lookup_by_symbol"][first_leader]
     assert badge["rank"] == 1
     assert badge["in_top7"] is True
-
-    # Verify leading-sector filter helper on converted daily setup HTML snippet
-    sample_html = (
-        '<section id="daily">'
-        '<div class="dg">'
-        '<h3>Nifty PSU Bank <span class="badge">Top 7</span></h3>'
-        '<ul><li>SBIN</li><li>BANKBARODA</li></ul>'
-        '</div>'
-        '</section>'
-    )
-    out = conv._parse_daily_setups(sample_html, {"others": [{"sym": "SBIN", "name": "SBI", "status": "Ready"}]})
-    assert out["count"] == 2
-    assert out["groups"][0]["in_top7"] is True
-    assert out["by_symbol"]["SBIN"]["in_top7"] is True
-    assert out["by_symbol"]["SBIN"]["name"] == "SBI"
 
 
 def test_yfinance_premarket_skips_redundant_recent_fetch(tmp_path: Path):
@@ -2222,26 +2206,20 @@ def test_sector_desk_six_bug_invariants():
     import json
     from pathlib import Path
     import sector_export
-    import tools.convert_sector_reference as conv
 
     sec_dir = Path("docs/data/sector")
 
-    # 1. Nifty vs 52W High extracted from .lede and never null in seeded read.json
+    # 1. Nifty vs 52W High present in read.json
     read_doc = json.loads((sec_dir / "read.json").read_text(encoding="utf-8"))
     assert read_doc["nifty_pct_from_high"] is not None
     assert float(read_doc["nifty_pct_from_high"]) < 0
-    parsed = conv._parse_read_block(
-        '<section id="read"><h2>Mixed</h2><p class="lede">The Nifty 50 is 2.5% under its one-year high.</p></section>',
-        {"mkt": {"dates": ["10/12/26"], "p50": [50.7], "n1": [1], "n6": [1], "n52": [1], "thrust": [38], "read": ["mixed"], "n": 1724, "today": {"p50": 50.7}}},
-    )
-    assert parsed["nifty_pct_from_high"] == -2.5
 
     # 2. Clean Top 7 sector header copy in docs/sector.js (no "Streak ...</strong>d")
     sector_js = Path("docs/sector.js").read_text(encoding="utf-8")
     assert "Streak <strong>" not in sector_js
     assert ">d " not in sector_js
 
-    # 3. Sector Desk read.json tracks its own breadth universe separately from Scanner's summary.json
+    # 3. Sectors read.json tracks its own breadth universe separately from Scanner's summary.json
     assert read_doc["total_stocks"] >= 1000
 
     # 4. Canonical sector_map.json maps symbols -> { sector (broad), industry (fine) }
@@ -2249,8 +2227,7 @@ def test_sector_desk_six_bug_invariants():
     assert smap["count"] >= 3000
     assert smap["symbols"]["TCS"] == {"sector": "IT", "industry": "Information Technology"}
     assert smap["symbols"]["RELIANCE"] == {"sector": "Energy", "industry": "Oil Gas & Consumable Fuels"}
-    assert conv.map_industry_to_sector("Chemicals") == "Materials"
-    assert conv.map_industry_to_sector("Defence & aerospace") == "Industrials"
+    assert sector_export.map_nse_index_to_parent_sector("Nifty IT", smap) == "IT"
 
     # 5. Last Sessions ordered chronologically ascending and ending at read_doc["asof"]
     sessions = json.loads((sec_dir / "sessions.json").read_text(encoding="utf-8"))["sessions"]

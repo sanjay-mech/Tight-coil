@@ -11,7 +11,38 @@
   const wireSdInteractive = (...a) => ctx().wireSdInteractive(...a);
 
   const getLocalState = () => ctx().localState;
-  // 6. TOOLS VIEW (Stock Finder + Unified Position Size Calculator)
+  const DEFAULT_CHARGES_CFG = {
+    asof: "2025-10-01",
+    stt_pct: 0.1,
+    stamp_duty_pct: 0.015,
+    exchange_txn_pct: 0.00297,
+    sebi_turnover_pct: 0.0001,
+    gst_pct: 18.0,
+  };
+
+  function calcDeliveryCharges(buyTurnover, sellTurnover, brokerage, cfg) {
+    const c = cfg || DEFAULT_CHARGES_CFG;
+    const buy = Math.max(0, Number(buyTurnover || 0));
+    const sell = Math.max(0, Number(sellTurnover || 0));
+    const brk = Math.max(0, Number(brokerage || 0));
+    const total = buy + sell;
+    const stt = Math.round(total * (Number(c.stt_pct ?? 0.1) / 100));
+    const stamp = Math.round(buy * (Number(c.stamp_duty_pct ?? 0.015) / 100));
+    const exchange = total * (Number(c.exchange_txn_pct ?? 0.00297) / 100);
+    const sebi = total * (Number(c.sebi_turnover_pct ?? 0.0001) / 100);
+    const gst = (brk + exchange + sebi) * (Number(c.gst_pct ?? 18.0) / 100);
+    const totalCharges = brk + stt + stamp + exchange + sebi + gst;
+    return {
+      asof: String(c.asof || DEFAULT_CHARGES_CFG.asof),
+      brokerage: brk,
+      stt,
+      stamp,
+      exchange: Number(exchange.toFixed(2)),
+      sebi: Number(sebi.toFixed(2)),
+      gst: Number(gst.toFixed(2)),
+      totalCharges: Number(totalCharges.toFixed(2)),
+    };
+  }
   // =========================================================================
   function calcPositionHtml(vals) {
     const cap = Number(vals.capital);
@@ -46,6 +77,8 @@
       return `<tr><td class="num"><strong>${r}R</strong></td><td class="num">${fmtNum(p)}</td><td class="num pos">&#8377;${Math.round(gain).toLocaleString("en-IN")}</td><td class="num">+${(((p - entry) / entry) * 100).toFixed(2)}%</td></tr>`;
     }).join("");
     const breakEven = qty > 0 ? (entry + brokerage / qty) : entry;
+    const estCharges = calcDeliveryCharges(deployed, deployed, brokerage, vals.chargesCfg || DEFAULT_CHARGES_CFG);
+    const allInBreakEven = qty > 0 ? (entry + estCharges.totalCharges / qty) : entry;
 
     return {
       qty,
@@ -58,6 +91,8 @@
       rrActual,
       expNetProfit,
       breakEven,
+      estCharges,
+      allInBreakEven,
       ladder,
     };
   }
@@ -192,7 +227,7 @@
             <tbody>${res.ladder}</tbody>
           </table>
         </div>
-        <div class="hint" style="margin-top:6px;">Break-even (after brokerage, before statutory taxes): <strong>${fmtNum(res.breakEven)}</strong> &middot; Planning calculator, not advice.</div>
+        <div class="hint" style="margin-top:6px;">Break-even (brokerage only): <strong>${fmtNum(res.breakEven)}</strong> &middot; All-in break-even (est. delivery taxes &amp; charges &#8377;${Math.round(res.estCharges.totalCharges).toLocaleString("en-IN")}, rates as of ${esc(res.estCharges.asof)}): <strong>${fmtNum(res.allInBreakEven)}</strong> &middot; Planning calculator, not advice.</div>
       `;
     }
 
@@ -323,6 +358,6 @@
     window.TightCoilSector._renderToolsView = renderToolsView;
   }
   if (typeof module === "object" && module.exports) {
-    module.exports = { calcPositionHtml };
+    module.exports = { calcPositionHtml, calcDeliveryCharges };
   }
 })();

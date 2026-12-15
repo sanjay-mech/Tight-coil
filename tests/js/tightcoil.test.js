@@ -665,3 +665,14 @@ test("Task AB: Learning Library chapters schema, progress tracking, and search",
   assert.equal(hits.length, 1);
   assert.equal(hits[0].id, "ch04-coils");
 });
+
+test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity delivery charges and all-in break-even", () => {
+  const tools = require(path.join(rootDir, "docs", "sector", "tools.js"));
+  const cfg = JSON.parse(fs.readFileSync(path.join(rootDir, "docs", "data", "charges_config.json"), "utf8"));
+  const ch = tools.calcDeliveryCharges(100000, 100000, 40, cfg);
+  assert.equal(ch.stt, 200);
+  assert.equal(ch.stamp, 15);
+  assert.ok(Math.abs(ch.exchange - 5.94) < 0.01);
+  assert.ok(Math.abs(ch.sebi - 0.2) < 0.01);
+  assert.ok(ch.totalCharges > 260 && ch.totalCharges < 275);
+});
