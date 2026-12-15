@@ -1,9 +1,9 @@
 (function () {
   "use strict";
-  const ctx = () => (window.TightCoilSector && window.TightCoilSector._ctx) || {};
-  const app = () => (ctx().app ? ctx().app() : window.TightCoilApp);
+  const ctx = () => (typeof window !== "undefined" && window.TightCoilSector && window.TightCoilSector._ctx) || {};
+  const app = () => (ctx().app ? ctx().app() : (typeof window !== "undefined" ? window.TightCoilApp : undefined));
   const esc = (v) => (ctx().esc ? ctx().esc(v) : String(v ?? ""));
-  const fmtNum = (v, d) => (ctx().fmtNum ? ctx().fmtNum(v, d) : String(v ?? ""));
+  const fmtNum = (v, d = 2) => (ctx().fmtNum ? ctx().fmtNum(v, d) : Number(v ?? 0).toFixed(d));
   const fmtPct = (v) => (ctx().fmtPct ? ctx().fmtPct(v) : String(v ?? ""));
   const fmtScore = (v, d, s) => (ctx().fmtScore ? ctx().fmtScore(v, d, s) : String(v ?? ""));
   const renderErrorCard = (...a) => ctx().renderErrorCard(...a);
@@ -40,11 +40,12 @@
     const expNetProfit = qty * (targetPrice - entry) - brokerage;
     const actualRisk = qty * perShare + brokerage;
 
-    const ladder = [1, 2, 3, 5].map((r) => {
+    const ladder = [1, 2, 3, 4, 5].map((r) => {
       const p = entry + perShare * r;
       const gain = qty * perShare * r - brokerage;
       return `<tr><td class="num"><strong>${r}R</strong></td><td class="num">${fmtNum(p)}</td><td class="num pos">&#8377;${Math.round(gain).toLocaleString("en-IN")}</td><td class="num">+${(((p - entry) / entry) * 100).toFixed(2)}%</td></tr>`;
     }).join("");
+    const breakEven = qty > 0 ? (entry + brokerage / qty) : entry;
 
     return {
       qty,
@@ -56,6 +57,7 @@
       targetPrice,
       rrActual,
       expNetProfit,
+      breakEven,
       ladder,
     };
   }
@@ -116,6 +118,10 @@
             <label><span>Max Pos Cap (%)</span><input type="number" class="num-input" id="tcCapPct" value="${esc(calcVals.maxPosPct)}" step="5" min="5" max="100"/></label>
           </div>
           <div id="tcCalcOut" style="margin-top:12px;"></div>
+          <div class="sd-sub-head" style="margin-top:12px;border-top:1.5px dashed var(--divider);padding-top:10px;">
+            <span id="tcReminderText" class="hint">Define your stop-loss before entering; never widen a stop after price moves against you.</span>
+            <button type="button" class="press btn-sm" id="tcNextReminderBtn">Next reminder</button>
+          </div>
         </div>
 
         <div class="card-frame sd-panel-pad" id="sdFinderCard">
@@ -186,12 +192,25 @@
             <tbody>${res.ladder}</tbody>
           </table>
         </div>
-        <div class="hint" style="margin-top:6px;">Position sizing helper only — educational tool, not financial advice.</div>
+        <div class="hint" style="margin-top:6px;">Break-even (after brokerage, before statutory taxes): <strong>${fmtNum(res.breakEven)}</strong> &middot; Planning calculator, not advice.</div>
       `;
     }
 
+    const REMINDERS = [
+      "Define your stop-loss before entering; never widen a stop after price moves against you.",
+      "Keep open risk across correlated stocks in the same industry within your total risk budget.",
+      "A tight coil only sets the reference trigger — wait for your rule checklist before acting.",
+      "Review closed R-multiples weekly in your Journal to spot recurring execution mistakes.",
+    ];
+    let reminderIdx = 0;
+
     ["#tcCap", "#tcRsk", "#tcEnt", "#tcSl", "#tcTgt", "#tcRm", "#tcBrk", "#tcCapPct"].forEach((sel) => {
       host.querySelector(sel)?.addEventListener("input", updateToolsCalc);
+    });
+    host.querySelector("#tcNextReminderBtn")?.addEventListener("click", () => {
+      reminderIdx = (reminderIdx + 1) % REMINDERS.length;
+      const rEl = host.querySelector("#tcReminderText");
+      if (rEl) rEl.textContent = REMINDERS[reminderIdx];
     });
     updateToolsCalc();
 
@@ -300,5 +319,10 @@
   }
 
 
-  if (window.TightCoilSector) window.TightCoilSector._renderToolsView = renderToolsView;
+  if (typeof window !== "undefined" && window.TightCoilSector) {
+    window.TightCoilSector._renderToolsView = renderToolsView;
+  }
+  if (typeof module === "object" && module.exports) {
+    module.exports = { calcPositionHtml };
+  }
 })();

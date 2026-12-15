@@ -631,3 +631,21 @@ test("Tasks N & O: buildSignalExplanation and computeMultiTimeframeAlignment use
   assert.deepEqual(mtf.activeTfs, ["1W", "1D"]);
   assert.equal(mtf.label, "1W (Breakout) · 1D (Coil)");
 });
+
+test("Task AD: calcPositionHtml computes 1R-5R ladder and break-even price", () => {
+  const tools = require(path.join(rootDir, "docs", "sector", "tools.js"));
+  const res = tools.calcPositionHtml({
+    capital: 100000,
+    riskPct: 1,
+    maxPosPct: 50,
+    entry: 500,
+    stop: 480,
+    rMult: 2,
+    brokerage: 40,
+  });
+  assert.equal(res.perShare, 20);
+  assert.equal(res.qty, 48); // floor((1000 - 40) / 20)
+  assert.ok(res.ladder.includes("4R"));
+  assert.ok(res.ladder.includes("5R"));
+  assert.ok(Math.abs(res.breakEven - (500 + 40 / 48)) < 1e-6);
+});
