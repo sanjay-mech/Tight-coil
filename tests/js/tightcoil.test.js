@@ -653,17 +653,19 @@ test("Task AD: calcPositionHtml computes 1R-5R ladder and break-even price", () 
 test("Task AB: Learning Library chapters schema, progress tracking, and search", () => {
   const learn = require(path.join(rootDir, "docs", "learn.js"));
   const data = JSON.parse(fs.readFileSync(path.join(rootDir, "docs", "data", "learn", "chapters.json"), "utf8"));
-  assert.equal(data.chapters.length, 10);
+  assert.equal(data.chapters.length, 11);
   assert.ok(data.disclaimer.toLowerCase().includes("educational only"));
 
   const prog = learn.computeProgress(data.chapters, new Set(["ch01-focus", "ch04-coils"]));
   assert.equal(prog.readCount, 2);
-  assert.equal(prog.total, 10);
-  assert.equal(prog.pct, 20);
+  assert.equal(prog.total, 11);
+  assert.equal(prog.pct, 18);
 
   const hits = learn.filterChapters(data.chapters, "contraction ratio");
-  assert.equal(hits.length, 1);
-  assert.equal(hits[0].id, "ch04-coils");
+  assert.ok(hits.some((c) => c.id === "ch04-coils"));
+  const vcpHits = learn.filterChapters(data.chapters, "VCP");
+  assert.equal(vcpHits.length, 1);
+  assert.equal(vcpHits[0].id, "ch11-vcp");
 });
 
 test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity delivery charges and all-in break-even", () => {

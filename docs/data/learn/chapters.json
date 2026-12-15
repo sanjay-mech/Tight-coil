@@ -112,6 +112,18 @@
         "Export your Journal JSON backup regularly since browser storage is local."
       ],
       "body": "A repeatable post-close routine takes 15 minutes: scan the Sectors leaders, inspect tight coils in leading industries, log hypothetical or real trades in the Journal, and export a backup JSON file."
+    },
+    {
+      "id": "ch11-vcp",
+      "num": 11,
+      "title": "How to Trade VCP (Volatility Contraction Pattern)",
+      "readTimeMin": 6,
+      "takeaways": [
+        "Look for 2 to 4 progressively shallower pullbacks from left to right (for example 18% -> 9% -> 4%) with volume drying up in the final tight range.",
+        "Confirm uptrend alignment (price above rising 50-EMA and 200-EMA), strong RS, and supportive sector breadth before evaluating a breakout.",
+        "Wait for a candle close above the final pivot/coil ceiling with volume expansion (RVol), define the stop at the tight contraction low, and size to 1R."
+      ],
+      "body": "A Volatility Contraction Pattern (VCP) shows supply getting absorbed inside an uptrend: each pullback becomes narrower and quieter until sellers are exhausted at the right edge of the base. In TradeMatrix, this aligns with EMA trend filters, contraction ratio <= 0.80, tight coil width, and DryVol. For a hypothetical trade plan: (1) mark the pivot at the top of the final tight contraction and wait for a confirmed close above it on expanding volume rather than guessing early; (2) place the invalidation stop below the final tight swing low so risk% stays compact; (3) size shares using fixed 1R risk = floor(Risk Budget / (Entry - Stop)); and (4) check Market Read breadth and sector rank before committing. Educational illustration only — breakouts can fail, so always respect stops."
     }
   ]
 }
