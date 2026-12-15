@@ -1451,7 +1451,13 @@ def compute_live_read_sessions_highs(
         "nifty_pct_from_high": nifty_pct_from_high if nifty_pct_from_high is not None else existing_read.get("nifty_pct_from_high"),
         "today": {"p50": p50, "h1": h1, "l1": l1, "h6": h6, "l6": l6, "h52": h52, "l52": l52},
         "yday": yday,
-        "read_labels": existing_read.get("read_labels") or {},
+        "read_labels": {
+            "strength": "Broad participation across tracked NSE equities.",
+            "healthy": "Majority of tracked stocks above 50-DMA with positive net highs.",
+            "mixed": "Split participation across industries; selective setups only.",
+            "soft": "Under half of tracked stocks above 50-DMA with negative net highs.",
+            "weak": "Narrow participation; most tracked industries below key averages.",
+        },
         "history": hist,
     }
 
