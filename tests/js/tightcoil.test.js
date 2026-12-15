@@ -509,3 +509,19 @@ test("Task A: formatBreadthBasisTag distinguishes close vs intraday and FINAL/DE
     "Close-basis \u00b7 STALE since 2026-12-11"
   );
 });
+
+test("Task J: SEO canonical, og:image, sitemap.xml, and robots.txt exclude admin page", () => {
+  const html = fs.readFileSync(path.join(rootDir, "docs", "index.html"), "utf8");
+  assert.ok(html.includes('<link rel="canonical" href="https://trade-matrix.pages.dev/" />'));
+  assert.ok(html.includes('property="og:image" content="https://trade-matrix.pages.dev/og-card.png"'));
+  assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
+  assert.ok(fs.existsSync(path.join(rootDir, "docs", "og-card.png")));
+
+  const robots = fs.readFileSync(path.join(rootDir, "docs", "robots.txt"), "utf8");
+  assert.ok(robots.includes("Disallow: /hashvika.html"));
+  assert.ok(robots.includes("Sitemap: https://trade-matrix.pages.dev/sitemap.xml"));
+
+  const sitemap = fs.readFileSync(path.join(rootDir, "docs", "sitemap.xml"), "utf8");
+  assert.ok(sitemap.includes("https://trade-matrix.pages.dev/"));
+  assert.equal(sitemap.includes("hashvika"), false);
+});
