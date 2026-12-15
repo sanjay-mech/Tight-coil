@@ -1712,7 +1712,14 @@ def compute_live_sectors_and_setups(
         else:
             sup_lvl, sup_txt = "weak", "few stocks in an uptrend"
 
-        top_stocks = sorted(scoring_members, key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -m["ret_1m_pct"]))[:8]
+        # Strongest leaders: prefer liquid stocks (turnover >= 10 Cr when known) within 15% of 52W high, sorted by 1W return
+        tmap = turnover_map or {}
+        near_leaders = [
+            m for m in scoring_members
+            if m["from_high_pct"] >= -15.0 and (tmap.get(m["sym"]) is None or tmap.get(m["sym"], 0) >= 10.0)
+        ]
+        pool = near_leaders if len(near_leaders) >= 3 else scoring_members
+        top_stocks = sorted(pool, key=lambda m: (-m["ret_1w_pct"], -(m["rs"] if m["rs"] is not None else -1)))[:8]
         scored_inds.append({
             "sector": ind,
             "parent_sector": ind_parents.get(ind, "Other"),
