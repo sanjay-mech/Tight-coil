@@ -3367,14 +3367,27 @@ th.sortable:hover {
 }
 
 /* Top 7 sector cards */
+.sd-top-ledger {
+  padding: 4px 18px;
+}
+
 .sd-sectors-grid {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0;
 }
 
 .sd-sector-card {
-  padding: 14px 16px;
+  padding: 14px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-top: 1.5px dashed var(--edge);
+}
+
+.sd-sector-card:first-child {
+  border-top: 0;
 }
 
 .sd-card-focused {
@@ -7337,6 +7350,107 @@ a.sd-more-item {
 
 .sd-quote-body.is-fading {
   opacity: 0;
+}
+
+.sd-leaders-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sd-leaders-tbl th {
+  text-align: left;
+  font: 700 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+  padding: 6px 8px;
+  border-bottom: 1.5px solid var(--edge-strong);
+}
+
+.sd-leaders-tbl td {
+  padding: 7px 8px;
+  border-bottom: 1px dashed var(--edge);
+  vertical-align: middle;
+}
+
+.sd-leaders-tbl tr:last-child td {
+  border-bottom: 0;
+}
+
+.sd-leaders-tbl .r {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sd-stock-tr {
+  cursor: pointer;
+}
+
+.sd-stock-tr:hover td {
+  background: var(--hover-row);
+}
+
+.sd-st-sym {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.sd-flow-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.sd-flow-tbl th {
+  text-align: left;
+  font: 700 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+  padding: 8px 10px;
+  border-bottom: 2px solid var(--edge-strong);
+  background: var(--surface-2);
+}
+
+.sd-flow-tbl td {
+  padding: 10px;
+  border-bottom: 1px dashed var(--edge);
+  vertical-align: middle;
+}
+
+.sd-flow-tbl tr:last-child td {
+  border-bottom: 0;
+}
+
+.sd-flow-tbl th.r,
+.sd-flow-tbl td.r {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sd-flow-tbl tr.is-lead td {
+  background: var(--up-bg);
+}
+
+.sd-flow-bar {
+  display: inline-block;
+  width: 54px;
+  height: 8px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: var(--surface-2);
+  border: 1.5px solid var(--edge-strong);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.sd-flow-bar i {
+  display: block;
+  height: 100%;
+  background: var(--mint);
 }
 
 .sd-quote-foot {

@@ -86,6 +86,14 @@ def parse_bhavcopy_csv(text: str) -> Dict[str, Dict[str, Any]]:
         if close <= 0:
             continue
         chg_pct = ((close - prev) / prev * 100.0) if prev > 0 else 0.0
+        turnover_cr = None
+        try:
+            if row.get("TURNOVER_LACS"):
+                turnover_cr = round(float(row["TURNOVER_LACS"]) / 100.0, 1)
+            elif row.get("TOTTRDVAL"):
+                turnover_cr = round(float(row["TOTTRDVAL"]) / 1e7, 1)
+        except ValueError:
+            turnover_cr = None
         # Prefer EQ over BE if duplicate symbol
         if sym in out and out[sym].get("series") == "EQ" and series != "EQ":
             continue
@@ -94,6 +102,7 @@ def parse_bhavcopy_csv(text: str) -> Dict[str, Dict[str, Any]]:
             "prev_close": round(prev, 2),
             "chg_pct": round(chg_pct, 2),
             "series": series,
+            "turnover_cr": turnover_cr,
         }
     return out
 
@@ -547,6 +556,7 @@ def refresh_sector_data(
     # 1. Daily Bhavcopy -> refresh rs.json prices/chg_pct when available
     rs_path = sector_dir / "rs.json"
     rs_existing = _read_existing_json(rs_path)
+    bhav_map: Dict[str, Dict[str, Any]] = {}
     try:
         limiter.acquire()
         bhav_resp = sess.get(NSE_BHAV_URL_TMPL.format(ddmmyyyy=ddmmyyyy), timeout=timeout)
@@ -683,12 +693,15 @@ def refresh_sector_data(
                     summary["updated"].append(fn)
 
             # 4c. Live Top 7 Sectors + Daily/Weekly Swing Setups
+            tmap = {s: v.get("turnover_cr") for s, v in bhav_map.items() if v.get("turnover_cr") is not None}
             sectors_live, setups_daily_live, setups_weekly_live = compute_live_sectors_and_setups(
                 close_df=close_df,
                 sector_map=sector_map,
                 rs_stocks=rs_stocks,
                 existing_sectors=sectors_existing,
                 asof_ymd=data_asof,
+                liquid_symbols=liq_syms,
+                turnover_map=tmap,
             )
             _atomic_write_json(sector_dir / "sectors.json", sectors_live, compact=True)
             _atomic_write_json(sector_dir / "setups-daily.json", setups_daily_live, compact=True)
@@ -700,13 +713,14 @@ def refresh_sector_data(
             entries = [e for e in (hist_old.get("entries") or []) if isinstance(e, dict) and e.get("date") != data_asof]
             entries.append({
                 "date": data_asof,
+                "score_version": sectors_live.get("score_version", "v2"),
                 "top_n": [
                     {"sector": s.get("sector"), "rank": s.get("rank"), "score": s.get("score")}
                     for s in (sectors_live.get("top_sectors") or [])
                 ],
             })
             entries = sorted(entries, key=lambda r: str(r.get("date") or ""))[-60:]
-            _atomic_write_json(hist_path, {"version": 1, "asof": data_asof, "entries": entries}, compact=True)
+            _atomic_write_json(hist_path, {"version": 1, "score_version": sectors_live.get("score_version", "v2"), "asof": data_asof, "entries": entries}, compact=True)
             summary["updated"].extend(["sectors.json", "setups-daily.json", "setups-weekly.json"])
 
             # 4d. Leaders, Clusters, Closes, RRG
@@ -741,6 +755,19 @@ def refresh_sector_data(
                 _atomic_write_json(sector_dir / "rrg.json", rrg_payload, compact=True)
                 summary["updated"].append("rrg.json")
             summary["updated"].extend(["leaders.json", "clusters.json", "closes.json"])
+            try:
+                flow_payload = compute_money_flow_payload(close_df=close_df, asof_ymd=data_asof)
+                if flow_payload and flow_payload.get("segments"):
+                    _atomic_write_json(sector_dir / "flow.json", flow_payload, compact=True)
+                    summary["updated"].append("flow.json")
+            except Exception as flow_exc:
+                log.warning("Money flow build skipped (%s)", flow_exc)
+            try:
+                if idx_latest and idx_latest.get("indices"):
+                    add_index_family_tags(idx_latest)
+                    _atomic_write_json(sector_dir / "indices.json", idx_latest, compact=True)
+            except Exception:
+                pass
         else:
             log.warning("Sector close matrix empty; keeping existing sector JSONs if present")
             for fn in ("leaders.json", "clusters.json", "closes.json", "rrg.json", "read.json", "sessions.json", "sectors.json", "setups-daily.json", "setups-weekly.json", "highs-lows.json"):
@@ -1572,15 +1599,34 @@ def compute_live_read_sessions_highs(
     return read_out, sessions_out, hl_out
 
 
+SECTOR_SCORE_CONFIG: Dict[str, Any] = {
+    "default_version": "v2",
+    "v1": {"liquid_only": False, "min_group_size": 3, "weights": (0.45, 0.30, 0.25)},
+    "v2": {"liquid_only": True, "min_group_size": 5, "weights": (0.45, 0.30, 0.25)},
+}
+
+
 def compute_live_sectors_and_setups(
     close_df: "pd.DataFrame",
     sector_map: Dict[str, Any],
     rs_stocks: Dict[str, Any],
     existing_sectors: Dict[str, Any],
     asof_ymd: str,
+    liquid_symbols: Optional[Set[str]] = None,
+    score_version: Optional[str] = None,
+    turnover_map: Optional[Dict[str, Optional[float]]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """Compute live Top 7 industries (sectors.json) and Daily/Weekly Swing Setups from 250d closes."""
+    import os
     import pandas as pd
+
+    ver_req = str(score_version or os.environ.get("SECTOR_SCORE_VERSION") or SECTOR_SCORE_CONFIG["default_version"]).strip().lower()
+    active_ver = ver_req if ver_req in ("v1", "v2") else "v2"
+    ver_cfg = SECTOR_SCORE_CONFIG[active_ver]
+    w_rs, w_50, w_52 = ver_cfg["weights"]
+    use_liq = bool(ver_cfg["liquid_only"] and liquid_symbols)
+    min_sz = int(ver_cfg["min_group_size"]) if use_liq else 3
+    liq_set = {str(s).strip().upper() for s in (liquid_symbols or set()) if str(s).strip()}
 
     sym_meta = sector_map.get("symbols") or {}
     ind_parents = dict(sector_map.get("industries") or {})
@@ -1610,6 +1656,7 @@ def compute_live_sectors_and_setups(
         cur = vals[-1]
         r1d = _ret_pct(vals, 1) or 0.0
         r1w = _ret_pct(vals, 5) or 0.0
+        r2w = _ret_pct(vals, 10) or 0.0
         r1m = _ret_pct(vals, 21) or 0.0
         sma50 = sum(vals[-50:]) / len(vals[-50:]) if len(vals) >= 50 else sum(vals) / len(vals)
         above50 = cur > sma50
@@ -1622,6 +1669,7 @@ def compute_live_sectors_and_setups(
             "sym": sym,
             "rs": rs_val,
             "above50": above50,
+            "up5_2w": r2w >= 5.0,
             "near52": from52 >= -10.0,
             "ret_1d_pct": round(r1d, 2),
             "ret_1w_pct": round(r1w, 2),
@@ -1658,19 +1706,21 @@ def compute_live_sectors_and_setups(
         daily_by_ind_count[ind] = daily_by_ind_count.get(ind, 0) + 1
 
     for ind, members in ind_members.items():
-        if len(members) < 3:
+        scoring_members = [m for m in members if m["sym"] in liq_set] if use_liq else members
+        if len(scoring_members) < min_sz:
             continue
-        tot = len(members)
-        rated_rs = [m["rs"] for m in members if m["rs"] is not None]
+        tot = len(scoring_members)
+        rated_rs = [m["rs"] for m in scoring_members if m["rs"] is not None]
         rs_avg = (sum(rated_rs) / len(rated_rs)) if rated_rs else 50.0
-        leaders_passed = sum(1 for m in members if m["rs"] is not None and m["rs"] >= 70 and m["above50"])
-        near_cnt = sum(1 for m in members if m["near52"])
-        above50_pct = sum(1 for m in members if m["above50"]) / tot * 100.0
-        r1d_avg = round(sum(m["ret_1d_pct"] for m in members) / tot, 2)
-        r1w_avg = round(sum(m["ret_1w_pct"] for m in members) / tot, 2)
-        r1m_avg = round(sum(m["ret_1m_pct"] for m in members) / tot, 2)
+        leaders_passed = sum(1 for m in scoring_members if m["rs"] is not None and m["rs"] >= 70 and m["above50"])
+        near_cnt = sum(1 for m in scoring_members if m["near52"])
+        above50_pct = sum(1 for m in scoring_members if m["above50"]) / tot * 100.0
+        r1d_avg = round(sum(m["ret_1d_pct"] for m in scoring_members) / tot, 2)
+        r1w_avg = round(sum(m["ret_1w_pct"] for m in scoring_members) / tot, 2)
+        r1m_avg = round(sum(m["ret_1m_pct"] for m in scoring_members) / tot, 2)
 
-        score = int(round(min(99, max(1, 0.45 * rs_avg + 0.30 * above50_pct + 0.25 * (near_cnt / tot * 100.0)))))
+        score = int(round(min(99, max(1, w_rs * rs_avg + w_50 * above50_pct + w_52 * (near_cnt / tot * 100.0)))))
+        up5_2w_pct = sum(1 for m in scoring_members if m.get("up5_2w")) / tot * 100.0
         if above50_pct >= 65:
             sup_lvl, sup_txt = "strong", "most of the group is in an uptrend"
         elif above50_pct >= 40:
@@ -1678,11 +1728,21 @@ def compute_live_sectors_and_setups(
         else:
             sup_lvl, sup_txt = "weak", "few stocks in an uptrend"
 
-        top_stocks = sorted(members, key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -m["ret_1m_pct"]))[:8]
+        # Strongest leaders: prefer liquid stocks (turnover >= 10 Cr when known) within 15% of 52W high, sorted by 1W return
+        tmap = turnover_map or {}
+        near_leaders = [
+            m for m in scoring_members
+            if m["from_high_pct"] >= -15.0 and (tmap.get(m["sym"]) is None or tmap.get(m["sym"], 0) >= 10.0)
+        ]
+        pool = near_leaders if len(near_leaders) >= 3 else scoring_members
+        top_stocks = sorted(pool, key=lambda m: (-m["ret_1w_pct"], -(m["rs"] if m["rs"] is not None else -1)))[:8]
         scored_inds.append({
             "sector": ind,
             "parent_sector": ind_parents.get(ind, "Other"),
             "score": score,
+            "_lcnt": leaders_passed,
+            "_lshr": leaders_passed / tot * 100.0,
+            "_u2w": up5_2w_pct,
             "leaders_passed": leaders_passed,
             "leaders_total": tot,
             "near_52w_count": near_cnt,
@@ -1699,11 +1759,37 @@ def compute_live_sectors_and_setups(
                     "ret_1d_pct": m["ret_1d_pct"],
                     "ret_1w_pct": m["ret_1w_pct"],
                     "from_high_pct": m["from_high_pct"],
-                    "turnover_cr": None,
+                    "turnover_cr": (turnover_map or {}).get(m["sym"]),
                 }
                 for m in top_stocks
             ],
         })
+
+    if active_ver == "v2" and len(scored_inds) >= 2:
+        def _pct_ranks(vals_list: List[float]) -> List[float]:
+            n_v = len(vals_list)
+            order = sorted(range(n_v), key=lambda k: vals_list[k])
+            ranks = [0.0] * n_v
+            pos = 0
+            while pos < n_v:
+                end = pos
+                while end + 1 < n_v and vals_list[order[end + 1]] == vals_list[order[pos]]:
+                    end += 1
+                rk = 100.0 if n_v == 1 else (pos + end) / 2.0 * 100.0 / (n_v - 1)
+                for k in range(pos, end + 1):
+                    ranks[order[k]] = rk
+                pos = end + 1
+            return ranks
+
+        p_cnt = _pct_ranks([float(r["_lcnt"]) for r in scored_inds])
+        p_shr = _pct_ranks([float(r["_lshr"]) for r in scored_inds])
+        p_u2w = _pct_ranks([float(r["_u2w"]) for r in scored_inds])
+        for idx_r, r in enumerate(scored_inds):
+            r["score"] = int(round(min(99, max(1, 0.40 * p_cnt[idx_r] + 0.30 * p_shr[idx_r] + 0.30 * p_u2w[idx_r]))))
+    for r in scored_inds:
+        r.pop("_lcnt", None)
+        r.pop("_lshr", None)
+        r.pop("_u2w", None)
 
     scored_inds.sort(key=lambda r: (-r["score"], -r["ret_1m_pct"], -r["ret_1w_pct"], r["sector"].lower()))
     top7: List[Dict[str, Any]] = []
@@ -1749,7 +1835,18 @@ def compute_live_sectors_and_setups(
                 "in_top7": in7,
             }
 
-    sectors_out = {"asof": asof_ymd, "top_sectors": top7, "lookup_by_symbol": lookup_by_sym}
+    formula_str = (
+        f"40% leader count + 30% leader share + 30% 2W >=5% share ({'liquid' if use_liq else 'all'}, min {min_sz})"
+        if active_ver == "v2"
+        else f"{w_rs:.2f}*RS + {w_50:.2f}*>50DMA + {w_52:.2f}*Near52W ({'liquid' if use_liq else 'all'}, min {min_sz})"
+    )
+    sectors_out = {
+        "asof": asof_ymd,
+        "score_version": active_ver,
+        "score_formula": formula_str,
+        "top_sectors": top7,
+        "lookup_by_symbol": lookup_by_sym,
+    }
 
     # Build setups-daily.json
     daily_groups_map: Dict[str, List[Tuple[str, int, str]]] = {}
@@ -1787,6 +1884,132 @@ def compute_live_sectors_and_setups(
         "by_symbol": weekly_by_sym,
     }
     return sectors_out, setups_daily_out, setups_weekly_out
+
+
+INDEX_FAMILIES: Dict[str, Set[str]] = {
+    "health": {"healthcare", "midsmall healthcare", "pharma", "hospitals"},
+    "capmkt": {"capital markets", "midsmall financial services"},
+    "bank": {"bank", "private bank", "psu bank", "financial services"},
+    "realty": {"realty", "real estate", "reits & realty", "housing", "core housing"},
+    "consumption": {"india consumption", "midsmall india consumption", "non-cyclical consumer", "fmcg", "india new age consumption"},
+    "it": {"it", "midsmall it & telecom", "india digital", "india internet"},
+    "infra": {"infrastructure", "india infrastructure & logistics"},
+    "auto": {"auto", "ev & new age automotive", "mobility", "transportation & logistics"},
+    "psu": {"pse", "cpse", "india railways psu"},
+    "energy": {"energy", "oil & gas", "power"},
+    "metal": {"metal", "commodities"},
+}
+
+
+def add_index_family_tags(indices_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Tag look-alike NSE indices with `dup_of` when a higher-ranked index from the same family exists."""
+    rows = indices_payload.get("indices") or []
+    seen_family: Dict[str, str] = {}
+    for row in sorted(rows, key=lambda r: int(r.get("rank") or 9999)):
+        raw_name = str(row.get("sector") or row.get("name") or "").strip()
+        low_name = raw_name.lower()
+        norm_name = low_name[6:].strip() if low_name.startswith("nifty ") else low_name
+        fam_hit = None
+        for fam, members in INDEX_FAMILIES.items():
+            if norm_name in members:
+                fam_hit = fam
+                break
+        if fam_hit:
+            if fam_hit in seen_family:
+                row["dup_of"] = seen_family[fam_hit]
+            else:
+                seen_family[fam_hit] = raw_name
+                row.pop("dup_of", None)
+        else:
+            row.pop("dup_of", None)
+    return indices_payload
+
+
+CAP_SEGMENTS = [
+    ("Large Cap", "Nifty 100", "https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv"),
+    ("Mid Cap", "Nifty Midcap 150", "https://www.niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv"),
+    ("Small Cap", "Nifty Smallcap 250", "https://www.niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv"),
+    ("Micro Cap", "Nifty Microcap 250", "https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250_list.csv"),
+]
+
+
+def compute_money_flow_payload(
+    close_df: "pd.DataFrame",
+    asof_ymd: str,
+    cap_buckets: Optional[Dict[str, List[str]]] = None,
+) -> Dict[str, Any]:
+    """Compute cap-segment rotation & breadth (1W/1M returns, >20-DMA %, trend, points)."""
+    import pandas as pd
+
+    if close_df is None or close_df.empty or len(close_df) < 25:
+        return {"asof": asof_ymd, "segments": [], "leader": None}
+
+    buckets: Dict[str, List[str]] = dict(cap_buckets or {})
+    if not buckets:
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept": "*/*"}
+        for seg_name, _, url in CAP_SEGMENTS:
+            try:
+                resp = requests.get(url, headers=headers, timeout=15)
+                if resp.ok:
+                    syms = [
+                        str(r.get("Symbol") or "").strip().upper()
+                        for r in csv.DictReader(io.StringIO(resp.text))
+                        if str(r.get("Symbol") or "").strip()
+                    ]
+                    if syms:
+                        buckets[seg_name] = syms
+            except Exception:
+                continue
+
+    cols_set = set(close_df.columns)
+    seg_rows: List[Dict[str, Any]] = []
+    for seg_name, index_label, _ in CAP_SEGMENTS:
+        syms = [s for s in (buckets.get(seg_name) or []) if s in cols_set]
+        if not syms:
+            continue
+        sub = close_df[syms].ffill(limit=3)
+        valid_cols = [s for s in syms if sub[s].dropna().shape[0] >= 22]
+        if not valid_cols:
+            continue
+        sub = sub[valid_cols]
+        last = sub.iloc[-1]
+        sma20 = sub.iloc[-20:].mean()
+        sma10 = sub.iloc[-10:].mean()
+        r1w = ((last / sub.iloc[-6]) - 1.0) * 100.0 if len(sub) >= 6 else pd.Series(dtype=float)
+        r1m = ((last / sub.iloc[-22]) - 1.0) * 100.0 if len(sub) >= 22 else pd.Series(dtype=float)
+        above20 = float(((last > sma20) & sma20.notna()).mean() * 100.0)
+        w1_val = round(float(r1w.dropna().mean()), 2) if not r1w.dropna().empty else 0.0
+        m1_val = round(float(r1m.dropna().mean()), 2) if not r1m.dropna().empty else 0.0
+        above10 = float(((last > sma10) & sma10.notna()).mean() * 100.0)
+        trend = "Up" if (above10 >= 55 and above20 >= 55) else ("Down" if (above10 <= 45 and above20 <= 45) else "Mixed")
+        seg_rows.append({
+            "name": seg_name,
+            "index": index_label,
+            "count": len(valid_cols),
+            "ret_1w_pct": w1_val,
+            "ret_1m_pct": m1_val,
+            "above_20dma_pct": round(above20, 1),
+            "trend": trend,
+            "points": 0,
+            "leading": False,
+        })
+
+    if not seg_rows:
+        return {"asof": asof_ymd, "segments": [], "leader": None}
+
+    for metric, wt in (("ret_1m_pct", 2), ("ret_1w_pct", 1), ("above_20dma_pct", 1)):
+        ordered = sorted(seg_rows, key=lambda r: -float(r.get(metric) or -999))
+        for i, r in enumerate(ordered):
+            r["points"] += max(0, 3 - i) * wt
+
+    leader_row = max(seg_rows, key=lambda r: (r["points"], r["ret_1m_pct"]))
+    leader_row["leading"] = True
+    return {
+        "asof": asof_ymd,
+        "max_points": 12,
+        "leader": leader_row["name"],
+        "segments": seg_rows,
+    }
 
 
 if __name__ == "__main__":

@@ -2225,8 +2225,10 @@ def test_sector_desk_six_bug_invariants():
     # 4. Canonical sector_map.json maps symbols -> { sector (broad), industry (fine) }
     smap = json.loads((sec_dir / "sector_map.json").read_text(encoding="utf-8"))
     assert smap["count"] >= 3000
-    assert smap["symbols"]["TCS"] == {"sector": "IT", "industry": "Information Technology"}
-    assert smap["symbols"]["RELIANCE"] == {"sector": "Energy", "industry": "Oil Gas & Consumable Fuels"}
+    assert smap["symbols"]["TCS"]["sector"] == "IT"
+    assert smap["symbols"]["TCS"]["sub_industry"] == "Information Technology"
+    assert smap["symbols"]["RELIANCE"]["sector"] == "Energy"
+    assert smap["symbols"]["RELIANCE"]["sub_industry"] == "Oil Gas & Consumable Fuels"
     assert sector_export.map_nse_index_to_parent_sector("Nifty IT", smap) == "IT"
 
     # 5. Last Sessions ordered chronologically ascending and ending at read_doc["asof"]
@@ -2335,7 +2337,8 @@ def test_sector_join_filter_and_track_record_stats():
       throw new Error('Bad Top-1 join: ' + JSON.stringify(topInfo));
     }}
     const badge = S.renderIndustryBadge(topSym, meta);
-    if (!badge.includes(`${{topInd}} #1`) || !badge.includes(`data-sector-jump="${{topInd}}"`)) {{
+    const topIndEsc = topInd.replace(/&/g, '&amp;');
+    if (!badge.includes(`${{topIndEsc}} #1`) || !badge.includes(`data-sector-jump="${{topIndEsc}}"`)) {{
       throw new Error('Bad badge HTML: ' + badge);
     }}
 

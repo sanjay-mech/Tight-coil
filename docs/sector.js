@@ -119,14 +119,15 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading sectors, market breadth, and NSE index rankings...</div></div>`;
     }
 
-    let readData, sessionsData, sectorsData, highsData, indicesData;
+    let readData, sessionsData, sectorsData, highsData, indicesData, flowData;
     try {
-      [readData, sessionsData, sectorsData, highsData, indicesData] = await Promise.all([
+      [readData, sessionsData, sectorsData, highsData, indicesData, flowData] = await Promise.all([
         app().fetchSectorJson("read"),
         app().fetchSectorJson("sessions"),
         app().fetchSectorJson("sectors"),
         app().fetchSectorJson("highs-lows"),
         app().fetchSectorJson("indices"),
+        app().fetchSectorJson("flow").catch(() => null),
       ]);
     } catch (err) {
       renderErrorCard(host, "Couldn't load Sector data", err.message, () => {
@@ -247,18 +248,27 @@
       const streakTxt = String(sec.streak || "").trim();
       const trendTxt = formatSupportSentence(sec.support_text, sec.support_level);
 
-      const stocksHtml = (sec.stocks || []).map((st) => `
-        <div class="sd-stock-row" data-sd-sym="${esc(st.sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(st.sym)}">
-          <div class="sd-stock-left">
-            ${starBtnHtml(st.sym)}
-            <strong>${esc(st.sym)}</strong>
-          </div>
-          <div class="sd-stock-metrics num">
-            <span class="${Number(st.ret_1d_pct) >= 0 ? "pos" : "neg"}">1D ${Number(st.ret_1d_pct) >= 0 ? "+" : ""}${fmtNum(st.ret_1d_pct, 1)}%</span>
-            <span class="${Number(st.ret_1w_pct) >= 0 ? "pos" : "neg"}">1W ${Number(st.ret_1w_pct) >= 0 ? "+" : ""}${fmtNum(st.ret_1w_pct, 1)}%</span>
-            <span class="hint">${fmtNum(st.from_high_pct, 1)}% 52W</span>
-          </div>
-        </div>`).join("");
+      const stocksRows = (sec.stocks || []).map((st) => {
+        const d1 = Number(st.ret_1d_pct);
+        const w1 = Number(st.ret_1w_pct);
+        const fh = Number(st.from_high_pct);
+        const toCr = st.turnover_cr != null && Number.isFinite(Number(st.turnover_cr)) ? Math.round(Number(st.turnover_cr)).toLocaleString("en-IN") : "—";
+        return `
+        <tr class="sd-stock-tr" data-sd-sym="${esc(st.sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(st.sym)}">
+          <td class="sd-st-sym">${starBtnHtml(st.sym)}<strong>${esc(st.sym)}</strong></td>
+          <td class="r num ${d1 >= 0 ? "pos" : "neg"}">${d1 >= 0 ? "+" : ""}${fmtNum(d1, 1)}%</td>
+          <td class="r num ${w1 >= 0 ? "pos" : "neg"}">${w1 >= 0 ? "+" : ""}${fmtNum(w1, 1)}%</td>
+          <td class="r num hint">${fmtNum(fh, 1)}%</td>
+          <td class="r num hint">${esc(toCr)}</td>
+        </tr>`;
+      }).join("");
+      const stocksHtml = stocksRows ? `
+        <div class="table-scroll">
+          <table class="sd-leaders-tbl">
+            <thead><tr><th>Stock</th><th class="r">1D</th><th class="r">1W</th><th class="r">From High</th><th class="r">&#8377; Cr</th></tr></thead>
+            <tbody>${stocksRows}</tbody>
+          </table>
+        </div>` : '<div class="hint">No leader breakdown listed.</div>';
 
       return `
         <article class="card-frame sd-sector-card${focus && sectorsMatch(sec.sector, focus) ? " sd-card-focused" : ""}">
@@ -292,7 +302,7 @@
               <details class="sd-top-leaders">
                 <summary class="sd-top-leaders-sum label-mono">Strongest Leaders (${(sec.stocks || []).length})</summary>
                 <div class="sd-sc-stocks">
-                  ${stocksHtml || '<div class="hint">No leader breakdown listed.</div>'}
+                  ${stocksHtml}
                 </div>
               </details>
             </div>
@@ -379,13 +389,51 @@
             <div class="sd-sess-hover hint" id="sdSessHoverInfo">${latestSess ? `Latest (${esc(fmtSessTip(latestSess))}) \u2014 hover or tap squares to inspect past dates.` : "Hover or tap any session square to inspect breadth details."}</div>
           </div>
         </div>
+        ${(flowData && Array.isArray(flowData.segments) && flowData.segments.length) ? `
+          <div class="card-frame sd-panel-pad sd-flow-card" style="margin-top:14px;">
+            <div class="sd-sub-head">
+              <div>
+                <strong>Cap-Size Rotation (Money Flow)</strong>
+                <span class="hint" style="margin-left:6px;">Leading: <strong>${esc(flowData.leader || "-")}</strong> &middot; Close-basis as of ${esc(flowData.asof || "-")}</span>
+              </div>
+              <span class="pill pill-muted num">Max ${esc(flowData.max_points || 12)} pts</span>
+            </div>
+            <div class="table-scroll" style="margin-top:10px;">
+              <table class="sd-flow-tbl">
+                <thead>
+                  <tr><th>Segment</th><th class="r">Points</th><th class="r">1M%</th><th class="r">1W%</th><th class="r">&gt;20-DMA</th><th class="r">Trend</th><th class="r">Stocks</th></tr>
+                </thead>
+                <tbody>
+                  ${flowData.segments.map((sg) => {
+                    const maxPts = Number(flowData.max_points || 12) || 12;
+                    const pts = Number(sg.points || 0);
+                    const pctW = Math.max(0, Math.min(100, (pts / maxPts) * 100));
+                    const m1 = Math.abs(Number(sg.ret_1m_pct || 0)) < 0.05 ? 0 : Number(sg.ret_1m_pct || 0);
+                    const w1 = Math.abs(Number(sg.ret_1w_pct || 0)) < 0.05 ? 0 : Number(sg.ret_1w_pct || 0);
+                    const tr = String(sg.trend || "-");
+                    const trCls = tr === "Up" ? "bg-mint" : tr === "Down" ? "bg-coral" : "bg-yellow";
+                    return `
+                    <tr class="${sg.leading ? "is-lead" : ""}">
+                      <td><strong>${esc(sg.name)}</strong> <span class="hint">(${esc(sg.index)})</span>${sg.leading ? ' <span class="idx-chip bg-mint">LEADING</span>' : ""}</td>
+                      <td class="r num"><span class="sd-flow-bar"><i style="width:${pctW.toFixed(0)}%"></i></span><strong>${esc(pts)}</strong>/${esc(maxPts)}</td>
+                      <td class="r num ${m1 >= 0 ? "pos" : "neg"}">${m1 > 0 ? "+" : ""}${fmtNum(m1, 1)}%</td>
+                      <td class="r num ${w1 >= 0 ? "pos" : "neg"}">${w1 > 0 ? "+" : ""}${fmtNum(w1, 1)}%</td>
+                      <td class="r num">${fmtNum(sg.above_20dma_pct, 1)}%</td>
+                      <td class="r"><span class="idx-chip ${trCls}">${esc(tr)}</span></td>
+                      <td class="r num">${esc(sg.count)}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ""}
       </section>
 
       <section class="sec-block">
         <div class="sec-head">
           <div>
-            <div class="eyebrow">INDUSTRY LEADERS &middot; TOP 7</div>
-            <h2 class="sec-title">Industries &mdash; ranked by Tight-Coil sector score <span class="th-help" tabindex="0" aria-label="Tight-Coil sector score method" data-tip="Ranks fine industries (sectors.json) 0-100 using equal-weight 1W/1M/3M returns, % of stocks above 50-DMA, and average RS rating.">?</span></h2>
+            <div class="eyebrow">INDUSTRY LEADERS &middot; TOP 7${sectorsData.score_version ? ` &middot; ${esc(String(sectorsData.score_version).toUpperCase())}` : ""}</div>
+            <h2 class="sec-title">Industries &mdash; ranked by Tight-Coil sector score <span class="th-help" tabindex="0" aria-label="Tight-Coil sector score method" data-tip="${esc(sectorsData.score_formula || "Ranks fine industries (sectors.json) 0-100 using 45% average RS, 30% >50-DMA breadth, and 25% near-52W-high share.")}">?</span></h2>
             <p class="hint">Showing the current Top 7 industries and their strongest stocks. Click an Industry name to filter the Tight-Coil Scanner, or click any stock to inspect its chart.</p>
           </div>
           <div class="card-actions">
@@ -393,7 +441,7 @@
             <button type="button" class="press btn-sm" id="sdCopyTop7TvBtn">Copy Top 7 for TradingView</button>
           </div>
         </div>
-        ${displayTop.length ? `<div class="sd-sectors-grid">${topCardsHtml}</div>` : `<div class="empty-state-box"><strong>${esc(focus)} is outside the current Top 7</strong><div>See full NSE sector &amp; industry ranking in the table below.</div></div>`}
+        ${displayTop.length ? `<div class="card-frame sd-top-ledger"><div class="sd-sectors-grid">${topCardsHtml}</div></div>` : `<div class="empty-state-box"><strong>${esc(focus)} is outside the current Top 7</strong><div>See full NSE sector &amp; industry ranking in the table below.</div></div>`}
       </section>
 
       <section class="sec-block">
@@ -552,10 +600,11 @@
           const ownTag = r.note === "own group"
             ? `<button type="button" class="sd-own-tag" title="Equal-weight custom stock basket tracked by Sectors (no official NSE sector index)" aria-label="own group: equal-weight custom stock basket">own group &#9432;</button>`
             : (r.note ? `<span class="tag tag-wide">${esc(r.note)}</span>` : "");
+          const dupTag = r.dup_of ? ` <span class="tag tag-wide" title="Same index family as higher-ranked ${esc(r.dup_of)}">like ${esc(r.dup_of)}</span>` : "";
           return `
           <tr data-idx-sec="${esc(r.sector)}" tabindex="0">
             <td class="num"><strong>#${esc(r.rank)}</strong></td>
-            <td><button type="button" class="sd-ind-inline-btn" data-filter-ind="${esc(r.sector)}" title="Filter Tight-Coil Scanner to Industry: ${esc(r.sector)}">${esc(r.sector)}</button> ${ownTag}</td>
+            <td><button type="button" class="sd-ind-inline-btn" data-filter-ind="${esc(r.sector)}" title="Filter Tight-Coil Scanner to Industry: ${esc(r.sector)}">${esc(r.sector)}</button> ${ownTag}${dupTag}</td>
             <td><span class="tag tag-fno">${esc(r.parent_sector)}</span></td>
             <td class="num">${fmtScore(r.score, 2)}</td>
             <td>${esc(r.near_52w || "\u2014")}</td>
