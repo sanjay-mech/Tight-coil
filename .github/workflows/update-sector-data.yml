@@ -95,11 +95,13 @@ jobs:
             git worktree add ../wt_sector origin/data
             mkdir -p ../wt_sector/docs/data/sector
             cp -a docs/data/sector/. ../wt_sector/docs/data/sector/
+            [ -f docs/data/quotes.json ] && cp -a docs/data/quotes.json ../wt_sector/docs/data/quotes.json || true
             (
               cd ../wt_sector
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
               git add docs/data/sector
+              [ -f docs/data/quotes.json ] && git add docs/data/quotes.json || true
               if git diff --cached --quiet; then
                 echo "No changes in docs/data/sector to commit on data branch."
               else

@@ -4831,7 +4831,11 @@
     if (!slot || (typeof document !== "undefined" && document.hidden)) return;
     try {
       const headers = quotesEtag ? { "If-None-Match": quotesEtag } : {};
-      const resp = await fetch("data/quotes.json", { headers, cache: "no-store", credentials: "omit" });
+      const [resp, mmResp] = await Promise.all([
+        fetch("data/quotes.json", { headers, cache: "no-store", credentials: "omit" }),
+        fetch(`data/sector/market_momentum.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store", credentials: "omit" }).catch(() => null),
+      ]);
+      const mmData = mmResp && mmResp.ok ? await mmResp.json().catch(() => null) : null;
       if (resp.status === 304) return;
       if (!resp.ok) {
         await loadFallbackIndexQuotes(slot);
@@ -4839,6 +4843,12 @@
       }
       quotesEtag = resp.headers.get("ETag") || quotesEtag;
       const data = await resp.json();
+      const quotesDate = String(data.asof_ist || "").slice(0, 10);
+      const mmDate = String((mmData && mmData.asof) || "").slice(0, 10);
+      if (mmDate && quotesDate && mmDate > quotesDate) {
+        await loadFallbackIndexQuotes(slot);
+        return;
+      }
       const quotes = Array.isArray(data.quotes) ? data.quotes : [];
       if (!quotes.length) {
         await loadFallbackIndexQuotes(slot);
@@ -4846,7 +4856,8 @@
       }
       const rawSt = String(data.state || "FINAL").toUpperCase();
       const stLabel = (rawSt === "FINAL" || rawSt === "STALE" || rawSt === "DELAYED") ? rawSt : "DELAYED";
-      const mmInfo = data.mm_today != null ? { mm_today: data.mm_today } : null;
+      const bestMm = (mmData && mmData.mm_today != null) ? mmData.mm_today : data.mm_today;
+      const mmInfo = bestMm != null ? { mm_today: bestMm } : null;
       renderQuotesStrip(slot, stLabel, data.asof_ist || "", quotes, mmInfo);
       if (stLabel === "FINAL" && quotesTimer) {
         clearInterval(quotesTimer);
