@@ -111,14 +111,24 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading NSE FII / DII Institutional Flow &amp; Participant OI...</div></div>`;
     }
     let data = null;
+    let leadersDoc = null;
     try {
-      const resp = await fetch(`data/fii_dii.json?t=${Date.now()}`, { cache: "no-store" });
+      const [resp, ldr] = await Promise.all([
+        fetch(`data/fii_dii.json?t=${Date.now()}`, { cache: "no-store" }),
+        app()?.fetchSectorJson?.("leaders").catch(() => null),
+      ]);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       data = await resp.json();
+      leadersDoc = ldr;
     } catch (err) {
       renderErrorCard(host, "Couldn't load FII / DII flow dataset", err.message, () => renderFiiDiiView(host));
       return;
     }
+    const topLeaders = ((leadersDoc && leadersDoc.groups && leadersDoc.groups.industries) || [])
+      .filter((g) => g && g.name && g.name !== "Unclassified" && Number(g.count || 0) >= 3)
+      .slice()
+      .sort((a, b) => (Number(b.rs_avg) || 0) - (Number(a.rs_avg) || 0))
+      .slice(0, 5);
 
     const cash = data.latest_cash || {};
     const fii = cash.fii || {};
@@ -201,6 +211,19 @@
           </div>
           <span class="hint">Cash: <strong class="${combNet >= 0 ? "pos" : "neg"}">${combNet >= 0 ? "Bullish" : "Bearish"}</strong> &middot; FII F&amp;O: <strong class="${fiiOiStance.label === "Bullish" ? "pos" : fiiOiStance.label === "Bearish" ? "neg" : ""}">${esc(fiiOiStance.label)}</strong>${vixTxt ? ` &middot; ${vixTxt}` : ""}</span>
         </div>
+
+        ${topLeaders.length ? `
+          <div id="fiiDiiLeadersStrip" class="card-frame sd-panel-pad" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>Top 5 Leading Sectors:</strong>
+              ${topLeaders.map((g) => {
+                const w1 = Number(g.ret_1w_pct);
+                const wTxt = Number.isFinite(w1) ? `${w1 >= 0 ? "+" : ""}${w1.toFixed(1)}% 1W` : "";
+                return `<button type="button" class="press btn-sm" data-fd-sec="${esc(g.name)}" title="RS ${fmtNum(g.rs_avg, 0)} · ${g.count} stocks · Click to view Leaders"><strong>${esc(g.name)}</strong> <span class="hint">RS ${fmtNum(g.rs_avg, 0)}${wTxt ? ` · ${wTxt}` : ""}</span></button>`;
+              }).join("")}
+            </div>
+            <button type="button" class="press btn-sm" id="fiiDiiOpenLeadersBtn">All Leaders &rarr;</button>
+          </div>` : ""}
 
         <div class="bento-grid sd-bento-4" style="margin-bottom:16px;">
           <div class="bento-cell">
@@ -325,6 +348,11 @@
         </div>
       </section>
     `;
+
+    host.querySelector("#fiiDiiOpenLeadersBtn")?.addEventListener("click", () => app()?.goTo?.("leaders"));
+    host.querySelectorAll("[data-fd-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => app()?.goTo?.("leaders"));
+    });
 
     host.querySelector("#fiiDiiImportCsvInp")?.addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
