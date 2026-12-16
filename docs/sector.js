@@ -705,7 +705,7 @@
   }
 
   async function renderJournalView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/journal.js?v=20261216d");
+    await app()?.loadScriptOnce?.("sector/journal.js?v=20261216e");
     if (typeof window.TightCoilSector?._renderJournalView === "function") {
       return window.TightCoilSector._renderJournalView(host, opts);
     }

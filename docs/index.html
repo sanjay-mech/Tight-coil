@@ -42,7 +42,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="preload" href="style.css?v=20261216j" as="style" />
   <link rel="preload" href="alerts.js?v=20261212f" as="script" />
-  <link rel="preload" href="app.js?v=20261216g" as="script" />
+  <link rel="preload" href="app.js?v=20261216h" as="script" />
   <link rel="stylesheet" href="style.css?v=20261216j" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
@@ -382,6 +382,7 @@
                   <button type="button" class="press filter-chip-btn" id="rsHighOnlyToggle" aria-pressed="false" title="Only stocks with RS Rating &ge; 80">RS &ge; 80</button>
                   <button type="button" class="press filter-chip-btn" id="readyOnlyToggle" aria-pressed="false" title="Only 4/4 readiness setups">Ready 4/4</button>
                   <button type="button" class="press filter-chip-btn" id="multiTfOnlyToggle" aria-pressed="false" title="Only stocks aligned on 2+ timeframes">Multi-TF</button>
+                  <button type="button" class="press filter-chip-btn" id="closestOnlyToggle" aria-pressed="false" title="Coiling setups within 2% of breakout trigger">Closest (&lt;2%)</button>
                   <button type="button" class="press filter-chip-btn" id="bestSetupsBtn" aria-pressed="false" title="Highest readiness score first" aria-label="Best setups: Highest readiness score first">Best setups</button>
                   <span class="toolbar-div" aria-hidden="true"></span>
                   <button type="button" class="press filter-chip-btn" id="presetALeadersBtn" title="Preset: Tight Coil + Dry Vol + Leading Sectors + RS &ge; 80 + Best Setups">A+ Leaders</button>
@@ -674,6 +675,7 @@
                 <button type="button" class="press btn-sm" id="inspectorSizeTradeBtn" title="Open Position Sizer with this setup's Entry &amp; Stop">Size Trade</button>
                 <button type="button" class="press btn-sm" id="inspectorLogTradeBtn" title="Pre-fill this setup into your Trade Journal">+ Log Trade</button>
                 <button type="button" class="press btn-sm" id="copyLinkBtn" title="Copy shareable link to this stock &amp; filters">Copy Link</button>
+                <button type="button" class="press btn-sm" id="shortcutsHelpBtn" title="Keyboard shortcuts (?)">?</button>
                 <button type="button" class="press btn-sm mobile-close-btn" id="closeMobileChartBtn" aria-label="Close chart drawer">Close &times;</button>
               </div>
             </header>
@@ -828,11 +830,29 @@
     <div id="drawerBody" class="drawer-body"></div>
   </aside>
 
+  <div id="shortcutsModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="shortcutsModalTitle" style="display:none;position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,0.58);align-items:center;justify-content:center;padding:16px;">
+    <div class="card-frame sd-panel-pad" style="max-width:440px;width:100%;background:var(--surface);">
+      <div class="sd-sub-head" style="margin-bottom:10px;">
+        <strong id="shortcutsModalTitle">Keyboard Shortcuts</strong>
+        <button type="button" class="press btn-sm" id="shortcutsCloseBtn" aria-label="Close shortcuts">Close</button>
+      </div>
+      <div style="display:grid;gap:8px;font-size:13px;">
+        <div style="display:flex;justify-content:space-between;"><span>Search symbol</span><code>Ctrl / Cmd + K</code></div>
+        <div style="display:flex;justify-content:space-between;"><span>Next / Previous chart</span><code>J / K</code> or <code>&darr; / &uarr;</code></div>
+        <div style="display:flex;justify-content:space-between;"><span>Star / Unstar selected stock</span><code>S</code></div>
+        <div style="display:flex;justify-content:space-between;"><span>Toggle breakout alert</span><code>A</code></div>
+        <div style="display:flex;justify-content:space-between;"><span>Open in Position Sizer</span><code>T</code></div>
+        <div style="display:flex;justify-content:space-between;"><span>Log in Trade Journal</span><code>L</code></div>
+        <div style="display:flex;justify-content:space-between;"><span>Show / Close this guide</span><code>?</code> / <code>Esc</code></div>
+      </div>
+    </div>
+  </div>
+
   <script src="formatters.js?v=20261212f"></script>
   <script src="config.js?v=20261212f"></script>
   <script src="alerts.js?v=20261212f"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
-  <script src="app.js?v=20261216g"></script>
+  <script src="app.js?v=20261216h"></script>
 </body>
 </html>

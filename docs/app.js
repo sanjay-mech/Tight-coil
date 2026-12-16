@@ -41,6 +41,7 @@
     rsHighOnly: false,
     readyOnly: false,
     multiTfOnly: false,
+    closestOnly: false,
     visualGrid: false,
     sectorFilter: "ALL",
     industryFilter: "ALL",
@@ -845,6 +846,10 @@
       if (state.fnoOnly && !String(r.universe || "").includes("F&O")) return false;
       if (state.readyOnly && (Number(r.readiness_score) || 0) < 4) return false;
       if (state.multiTfOnly && !String(r.confluence || "").includes("+")) return false;
+      if (state.closestOnly) {
+        const d = Number(r.dist_to_breakout_pct);
+        if (!Number.isFinite(d) || d > 2.0) return false;
+      }
       if (state.rsHighOnly) {
         const symKey = String(r.symbol || "").toUpperCase();
         const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
@@ -2963,11 +2968,22 @@
     const indTxt = secInfo && secInfo.industry && secInfo.industry !== broadSec
       ? `${secInfo.industry}${secInfo.rank ? ` (#${secInfo.rank})` : ""}`
       : (secInfo && secInfo.rank ? `#${secInfo.rank}` : "-");
+    const symCur = String(state.selectedSymbol || "").toUpperCase();
+    const cachedCur = symCur ? state.chartDataCache.get(symCur) : null;
+    const rawTfCur = cachedCur && cachedCur.timeframes ? (cachedCur.timeframes[String(state.chartTf || "1d").toLowerCase()] || cachedCur.timeframes[state.chartTf]) : null;
+    const tfUnpacked = unpackChartTf(rawTfCur);
+    const curCandles = tfUnpacked && Array.isArray(tfUnpacked.candles) ? tfUnpacked.candles : [];
+    const ema10Pts = curCandles.length >= 10 ? computeEmaSeries(curCandles, 10) : [];
+    const ema21Pts = (tfUnpacked && Array.isArray(tfUnpacked.ema21) && tfUnpacked.ema21.length) ? tfUnpacked.ema21 : (curCandles.length >= 21 ? computeEmaSeries(curCandles, 21) : []);
+    const ema10Val = ema10Pts.length ? ema10Pts[ema10Pts.length - 1].value : null;
+    const ema21Val = ema21Pts.length ? ema21Pts[ema21Pts.length - 1].value : null;
     const boxes = [
       ["Close", fmtNum(ev.close)],
       ["Breakout", fmtNum(ev.breakout_level)],
       ["Stop", fmtNum(ev.stop)],
       ["2R Target", fmtNum(ev.target_2r)],
+      ["10 EMA", ema10Val != null ? fmtNum(ema10Val) : "-"],
+      ["21 EMA", ema21Val != null ? fmtNum(ema21Val) : "-"],
       ["Risk%", Number.isFinite(Number(ev.risk_pct)) ? `${fmtNum(ev.risk_pct)}%` : "-"],
       ["CoilW%", `${fmtNum(ev.coil_width_pct)}% (${ev.coil_bars ?? "-"}b)`],
       ["RSI(14)", fmtNum(ev.rsi14, 1)],
@@ -3615,6 +3631,11 @@
       syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
       renderTables();
     });
+    document.getElementById("closestOnlyToggle")?.addEventListener("click", () => {
+      state.closestOnly = !state.closestOnly;
+      syncChipBtn("closestOnlyToggle", state.closestOnly);
+      renderTables();
+    });
     function syncAllFilterChips() {
       syncChipBtn("tightOnlyToggle", state.tightOnly);
       syncChipBtn("dryVolOnlyToggle", state.dryVolOnly);
@@ -3624,6 +3645,7 @@
       syncChipBtn("rsHighOnlyToggle", state.rsHighOnly);
       syncChipBtn("readyOnlyToggle", state.readyOnly);
       syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
+      syncChipBtn("closestOnlyToggle", state.closestOnly);
       const bestBtn = document.getElementById("bestSetupsBtn");
       if (bestBtn) {
         bestBtn.classList.toggle("active", state.bestSetups);
@@ -3638,6 +3660,7 @@
       state.fnoOnly = false;
       state.readyOnly = false;
       state.multiTfOnly = false;
+      state.closestOnly = false;
       state.bestSetups = true;
       if (!state.sectorMeta.rsMap) {
         try {
@@ -3658,6 +3681,7 @@
       state.fnoOnly = true;
       state.readyOnly = true;
       state.multiTfOnly = false;
+      state.closestOnly = false;
       state.bestSetups = true;
       syncAllFilterChips();
       renderTables();
@@ -3672,6 +3696,7 @@
       state.rsHighOnly = false;
       state.readyOnly = false;
       state.multiTfOnly = false;
+      state.closestOnly = false;
       state.bestSetups = false;
       syncAllFilterChips();
       setSearchQuery("");
@@ -3877,6 +3902,18 @@
       }
     });
 
+    function setShortcutsModal(open) {
+      const m = document.getElementById("shortcutsModal");
+      if (!m) return;
+      m.classList.toggle("hidden", !open);
+      m.style.display = open ? "flex" : "none";
+    }
+    document.getElementById("shortcutsHelpBtn")?.addEventListener("click", () => setShortcutsModal(true));
+    document.getElementById("shortcutsCloseBtn")?.addEventListener("click", () => setShortcutsModal(false));
+    document.getElementById("shortcutsModal")?.addEventListener("click", (e) => {
+      if (e.target && e.target.id === "shortcutsModal") setShortcutsModal(false);
+    });
+
     // Global shortcuts: Ctrl/Cmd+K focuses search, Up/Down/j/k flip charts, Esc closes overlays
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -3892,6 +3929,12 @@
       const activeTag = (document.activeElement && document.activeElement.tagName) || "";
       const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
       if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "?") {
+          e.preventDefault();
+          const m = document.getElementById("shortcutsModal");
+          setShortcutsModal(Boolean(m && m.classList.contains("hidden")));
+          return;
+        }
         if (e.key === "ArrowDown" || e.key.toLowerCase() === "j") {
           e.preventDefault();
           stepSymbolSelection(1);
@@ -3927,7 +3970,9 @@
         }
       }
       if (e.key === "Escape") {
-        if (!document.getElementById("mobileMoreSheet")?.classList.contains("hidden")) {
+        if (!document.getElementById("shortcutsModal")?.classList.contains("hidden")) {
+          setShortcutsModal(false);
+        } else if (!document.getElementById("mobileMoreSheet")?.classList.contains("hidden")) {
           closeMobileMoreSheet();
         } else if (!document.getElementById("rulesDrawer")?.classList.contains("hidden")) {
           closeDrawer();

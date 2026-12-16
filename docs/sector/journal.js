@@ -360,14 +360,44 @@
     const open = trades.filter((t) => t.status !== "Closed");
     const acctSize = loadAccountSize();
     const jCfg = loadJournalCfg();
-    let sectorMap = null;
-    let rsData = null;
-    try {
-      [sectorMap, rsData] = await Promise.all([
-        app()?.fetchSectorJson?.("sector_map").catch(() => null),
-        app()?.fetchSectorJson?.("rs").catch(() => null),
-      ]);
-    } catch (e) {}
+    const [sectorMap, rsData] = await Promise.all([
+      app()?.fetchSectorJson?.("sector_map").catch(() => null),
+      app()?.fetchSectorJson?.("rs").catch(() => null),
+    ]).catch(() => [null, null]);
+
+    // Cache 10 EMA per open profitable symbol from data/charts/<SYM>.json (non-blocking if missing)
+    const ema10Cache = (window.__tcJournalEma10Cache = window.__tcJournalEma10Cache || {});
+    const needEmaSyms = Array.from(new Set(
+      loadJournal()
+        .filter((t) => String(t.status || "Open") !== "Closed")
+        .map((t) => String(t.symbol || "").toUpperCase())
+        .filter((s) => s && !(s in ema10Cache))
+    ));
+    if (needEmaSyms.length) {
+      await Promise.all(needEmaSyms.slice(0, 8).map(async (sym) => {
+        try {
+          const resp = await fetch(`data/charts/${encodeURIComponent(sym)}.json`, { cache: "no-store" });
+          if (!resp.ok) { ema10Cache[sym] = null; return; }
+          const doc = await resp.json();
+          const tf1d = doc && doc.timeframes && (doc.timeframes["1d"] || doc.timeframes["1D"]);
+          const closes = Array.isArray(tf1d?.candles)
+            ? tf1d.candles.map((c) => Number(c.close)).filter(Number.isFinite)
+            : Array.isArray(tf1d?.bars)
+            ? tf1d.bars.map((b) => Number(b[4])).filter(Number.isFinite)
+            : [];
+          if (closes.length >= 10) {
+            let ema = closes.slice(0, 10).reduce((a, b) => a + b, 0) / 10;
+            const k = 2 / 11;
+            for (let i = 10; i < closes.length; i += 1) ema = closes[i] * k + ema * (1 - k);
+            ema10Cache[sym] = Math.round(ema * 100) / 100;
+          } else {
+            ema10Cache[sym] = null;
+          }
+        } catch (e) {
+          ema10Cache[sym] = null;
+        }
+      }));
+    }
     const portRisk = computeOpenPortfolioRisk(open, acctSize, sectorMap);
     const rsStocks = (rsData && rsData.stocks) || {};
     const draft = (!getLocalState().journalEditingId && window.__tcPendingJournalDraft) ? window.__tcPendingJournalDraft : null;
@@ -626,6 +656,54 @@
             </div>` : `<div class="empty-state-box" style="margin-top:8px;">Close trades with a <strong>Setup Tag</strong> (e.g. Tight Coil (1D)) to compare expectancy by setup.</div>`}
         </div>
 
+        ${(() => {
+          const dayMap = new Map();
+          statsList.forEach((s) => {
+            const dt = String(s.t.exitDate || s.t.entryDate || "").slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) return;
+            if (!dayMap.has(dt)) dayMap.set(dt, { pnl: 0, cnt: 0 });
+            const d = dayMap.get(dt);
+            d.pnl += (s.pnl || 0);
+            d.cnt += 1;
+          });
+          const allMonths = Array.from(new Set(Array.from(dayMap.keys()).map((d) => d.slice(0, 7)))).sort();
+          const curYm = ls.journalCalMonth || allMonths[allMonths.length - 1] || todayYmd.slice(0, 7);
+          const [yrStr, moStr] = curYm.split("-");
+          const yrNum = Number(yrStr), moNum = Number(moStr);
+          const firstDow = new Date(Date.UTC(yrNum, moNum - 1, 1)).getUTCDay();
+          const daysInMo = new Date(Date.UTC(yrNum, moNum, 0)).getUTCDate();
+          const moName = new Date(Date.UTC(yrNum, moNum - 1, 1)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+          const cells = [];
+          for (let b = 0; b < firstDow; b += 1) cells.push(`<div class="sd-cal-cell is-blank"></div>`);
+          for (let day = 1; day <= daysInMo; day += 1) {
+            const ymd = `${curYm}-${String(day).padStart(2, "0")}`;
+            const rec = dayMap.get(ymd);
+            const cls = !rec ? "is-empty" : rec.pnl >= 0 ? "is-win" : "is-loss";
+            const bg = !rec ? "var(--surface-2, var(--surface))" : rec.pnl >= 0 ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.18)";
+            const bd = !rec ? "var(--border)" : rec.pnl >= 0 ? "rgba(34, 197, 94, 0.5)" : "rgba(239, 68, 68, 0.5)";
+            cells.push(`<div class="sd-cal-cell ${cls}" title="${rec ? `${ymd}: ${rec.pnl >= 0 ? "+" : ""}₹${Math.round(rec.pnl).toLocaleString("en-IN")} (${rec.cnt} trade${rec.cnt > 1 ? "s" : ""})` : ymd}" style="padding:6px;border-radius:8px;border:1px solid ${bd};background:${bg};min-height:46px;font-size:11px;">
+              <div style="display:flex;justify-content:space-between;opacity:0.75;"><span>${day}</span>${rec ? `<span>${rec.cnt}t</span>` : ""}</div>
+              ${rec ? `<div class="num ${rec.pnl >= 0 ? "pos" : "neg"}" style="font-weight:700;margin-top:2px;">${rec.pnl >= 0 ? "+" : ""}&#8377;${Math.abs(rec.pnl) >= 1000 ? `${(rec.pnl / 1000).toFixed(1)}k` : Math.round(rec.pnl)}</div>` : ""}
+            </div>`);
+          }
+          return `
+            <div class="card-frame sd-panel-pad" id="sdJPnlCalendar" style="margin-bottom:16px;">
+              <div class="sd-sub-head">
+                <div><strong>Monthly P&amp;L Calendar</strong> <span class="hint">&middot; ${esc(moName)}</span></div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="press btn-sm" id="sdJCalPrevBtn" data-cal-ym="${esc(curYm)}">&lsaquo; Prev</button>
+                  <button type="button" class="press btn-sm" id="sdJCalNextBtn" data-cal-ym="${esc(curYm)}">Next &rsaquo;</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:6px;margin-top:10px;text-align:center;font-size:11px;color:var(--ink-soft);">
+                <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:6px;margin-top:6px;">
+                ${cells.join("")}
+              </div>
+            </div>`;
+        })()}
+
         <div class="sd-j-2col" style="margin-bottom:16px;">
           <div class="card-frame sd-panel-pad" id="sdJReport">
             <div class="sd-sub-head"><strong>Your report</strong><span class="hint">Read from your own closed trades</span></div>
@@ -723,11 +801,13 @@
                     const riskPs = isShort ? (stop - entry) : (entry - stop);
                     const unR = (cmp > 0 && entry > 0 && riskPs > 0) ? ((isShort ? entry - cmp : cmp - entry) / riskPs) : null;
                     const canMoveBe = unR != null && unR >= 1.5 && entry > 0 && ((isShort && stop > entry) || (!isShort && stop < entry));
+                    const ema10 = ema10Cache[sym];
+                    const canTrailEma = ema10 != null && unPnl != null && unPnl > 0 && cmp > 0 && (!isShort ? (cmp > ema10 && ema10 > stop) : (cmp < ema10 && ema10 < stop));
                     return `<tr>
                       <td><strong>${esc(sym)}</strong></td>
                       <td class="r num">${entry ? fmtNum(entry, 2) : "-"}</td>
                       <td class="r num">${cmp ? fmtNum(cmp, 2) : "-"}</td>
-                      <td class="r num">${stop ? fmtNum(stop, 2) : "-"}${canMoveBe ? ` <button type="button" class="press btn-sm" data-j-move-be="${esc(t.id)}" title="Raise Stop-Loss to Break-Even (${fmtNum(entry, 2)})" style="margin-left:4px;padding:2px 6px;font-size:11px;">Move SL &rarr; BE</button>` : ""}</td>
+                      <td class="r num">${stop ? fmtNum(stop, 2) : "-"}${canMoveBe ? ` <button type="button" class="press btn-sm" data-j-move-be="${esc(t.id)}" title="Raise Stop-Loss to Break-Even (${fmtNum(entry, 2)})" style="margin-left:4px;padding:2px 6px;font-size:11px;">Move SL &rarr; BE</button>` : ""}${canTrailEma ? ` <button type="button" class="press btn-sm" data-j-trail-ema="${esc(t.id)}" data-ema10="${ema10}" title="Trail Stop-Loss to 10 EMA (${fmtNum(ema10, 2)})" style="margin-left:4px;padding:2px 6px;font-size:11px;">Trail SL &rarr; 10 EMA</button>` : ""}</td>
                       <td class="r num ${distSl != null && distSl <= 1.5 ? "neg" : ""}">${distSl != null ? `${distSl.toFixed(2)}%` : "-"}</td>
                       <td class="r num ${unPnl != null ? (unPnl >= 0 ? "pos" : "neg") : ""}">${unPnl != null ? `${unPnl >= 0 ? "+" : ""}&#8377;${Math.round(unPnl).toLocaleString("en-IN")}${unR != null ? ` (${unR >= 0 ? "+" : ""}${unR.toFixed(2)}R)` : ""}` : "-"}</td>
                     </tr>`;
@@ -1011,6 +1091,31 @@
         app()?.announce?.(`Moved SL to break-even for ${list[idx].symbol}`);
       });
     });
+
+    host.querySelectorAll("[data-j-trail-ema]").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = b.getAttribute("data-j-trail-ema");
+        const ema10 = Number(b.getAttribute("data-ema10") || 0);
+        const list = loadJournal();
+        const idx = list.findIndex((x) => x.id === id);
+        if (idx < 0 || !(ema10 > 0)) return;
+        list[idx] = { ...list[idx], stop: ema10 };
+        saveJournal(list);
+        renderJournalView(host);
+        app()?.announce?.(`Trailed SL to 10 EMA (${ema10}) for ${list[idx].symbol}`);
+      });
+    });
+
+    const shiftCalMonth = (curYm, delta) => {
+      const [y, m] = String(curYm || "").split("-").map(Number);
+      if (!y || !m) return;
+      const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+      getLocalState().journalCalMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+      renderJournalView(host);
+    };
+    host.querySelector("#sdJCalPrevBtn")?.addEventListener("click", (e) => shiftCalMonth(e.currentTarget.getAttribute("data-cal-ym"), -1));
+    host.querySelector("#sdJCalNextBtn")?.addEventListener("click", (e) => shiftCalMonth(e.currentTarget.getAttribute("data-cal-ym"), 1));
 
     host.querySelectorAll("[data-j-scale]").forEach((b) => {
       b.addEventListener("click", (e) => {
