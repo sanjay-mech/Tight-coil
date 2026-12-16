@@ -88,6 +88,13 @@
     const dailySymSet = new Set(Object.keys(dailyData.by_symbol || {}).map((s) => String(s).toUpperCase()));
     const weeklySymSet = new Set(Object.keys(weeklyData.by_symbol || {}).map((s) => String(s).toUpperCase()));
     const bothTfSet = new Set([...dailySymSet].filter((s) => weeklySymSet.has(s)));
+    const dualOnly = Boolean(getLocalState().swingDualOnly);
+    const filterGroupsByDual = (groups) => {
+      if (!dualOnly) return groups;
+      return (groups || [])
+        .map((g) => ({ ...g, symbols: (g.symbols || []).filter((s) => bothTfSet.has(String(s).toUpperCase())) }))
+        .filter((g) => g.symbols.length > 0);
+    };
 
     function renderGroupCards(groups, tfTag) {
       if (!groups.length) {
@@ -1009,6 +1016,7 @@
           </div>
           <div class="card-actions">
             <label class="toggle-pill"><input type="checkbox" id="sdSwingTop7Check" ${onlyTop7 ? "checked" : ""}/><span>Top 7 Sectors Only</span></label>
+            <label class="toggle-pill"><input type="checkbox" id="sdSwingDualCheck" ${dualOnly ? "checked" : ""}/><span>1D+1W Dual (${bothTfSet.size})</span></label>
             <button type="button" class="press btn-sm" id="sdSwingCopyAllTvBtn">Copy All for TradingView</button>
             <button type="button" class="press btn-sm" id="sdSwingRrgBtn">Open Rotation (RRG) &rarr;</button>
           </div>
@@ -1034,13 +1042,17 @@
           </div>
         </div>
 
-        ${(getLocalState().swingTab === "daily" || getLocalState().swingTab === "both") ? `
-          <h3 class="sd-group-title">Daily Setups (${dailyCount})</h3>
-          ${renderGroupCards(groupsDaily, "1d")}` : ""}
+        ${(getLocalState().swingTab === "daily" || getLocalState().swingTab === "both") ? (() => {
+          const dShown = filterGroupsByDual(groupsDaily);
+          const dCnt = dShown.reduce((a, g) => a + g.symbols.length, 0);
+          return `<h3 class="sd-group-title">Daily Setups (${dCnt})</h3>${renderGroupCards(dShown, "1d")}`;
+        })() : ""}
 
-        ${(getLocalState().swingTab === "weekly" || getLocalState().swingTab === "both") ? `
-          <h3 class="sd-group-title" style="margin-top:18px;">Weekly Setups (${weeklyCount})</h3>
-          ${renderGroupCards(groupsWeekly, "1w")}` : ""}
+        ${(getLocalState().swingTab === "weekly" || getLocalState().swingTab === "both") ? (() => {
+          const wShown = filterGroupsByDual(groupsWeekly);
+          const wCnt = wShown.reduce((a, g) => a + g.symbols.length, 0);
+          return `<h3 class="sd-group-title" style="margin-top:18px;">Weekly Setups (${wCnt})</h3>${renderGroupCards(wShown, "1w")}`;
+        })() : ""}
 
         ${(wOnly.length || top7OnlyNote.length) ? `
           <div class="card-frame sd-panel-pad" style="margin-top:18px;">
@@ -1053,6 +1065,10 @@
 
     host.querySelector("#sdSwingTop7Check")?.addEventListener("change", (e) => {
       getLocalState().swingTop7Only = e.target.checked;
+      renderSwingView(host);
+    });
+    host.querySelector("#sdSwingDualCheck")?.addEventListener("change", (e) => {
+      getLocalState().swingDualOnly = e.target.checked;
       renderSwingView(host);
     });
     host.querySelector("#sdClearSwingHiBtn")?.addEventListener("click", () => {

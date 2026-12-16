@@ -426,6 +426,9 @@
     let eqPeak = acctSize;
     let maxDdRs = 0;
     let maxDdPct = 0;
+    let maxWinStreak = 0;
+    let maxLossStreak = 0;
+    let curStreak = 0;
     statsList.slice().sort((a, b) => String(a.t.exitDate || a.t.entryDate || "").localeCompare(String(b.t.exitDate || b.t.entryDate || ""))).forEach((s) => {
       if (s.pnl != null) {
         eqRun += s.pnl;
@@ -434,6 +437,13 @@
         if (dd > maxDdRs) {
           maxDdRs = dd;
           maxDdPct = eqPeak > 0 ? (dd / eqPeak) * 100 : 0;
+        }
+        if (s.pnl > 0) {
+          curStreak = curStreak > 0 ? curStreak + 1 : 1;
+          if (curStreak > maxWinStreak) maxWinStreak = curStreak;
+        } else if (s.pnl < 0) {
+          curStreak = curStreak < 0 ? curStreak - 1 : -1;
+          if (Math.abs(curStreak) > maxLossStreak) maxLossStreak = Math.abs(curStreak);
         }
       }
     });
@@ -589,6 +599,7 @@
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Profit factor</span><span class="bento-tag bg-cyan">PF</span></div><div class="bento-val">${profitFactor != null ? (profitFactor >= 99 ? "&infin;" : fmtNum(profitFactor, 2)) : "&ndash;"}</div><div class="bento-sub">profit &divide; loss</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Expectancy</span><span class="bento-tag bg-yellow">EXP</span></div><div class="bento-val ${expectancyRs != null && expectancyRs >= 0 ? "pos" : expectancyRs != null ? "neg" : ""}">${expectancyRs != null ? `&#8377;${Math.round(expectancyRs).toLocaleString("en-IN")}` : "&ndash;"}</div><div class="bento-sub">${avgR != null ? `${avgR >= 0 ? "+" : ""}${fmtNum(avgR, 2)}R per trade` : "per trade"}</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Avg win / loss</span></div><div class="bento-val" style="font-size:16px;">${avgWin != null ? `+&#8377;${Math.round(avgWin).toLocaleString("en-IN")}` : "&ndash;"} / ${avgLoss != null ? `-&#8377;${Math.abs(Math.round(avgLoss)).toLocaleString("en-IN")}` : "&ndash;"}</div><div class="bento-sub">per closed trade</div></div>
+            <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Win / Loss Streak</span></div><div class="bento-val" style="font-size:16px;">${closed.length ? `${maxWinStreak}W / ${maxLossStreak}L` : "&ndash;"}</div><div class="bento-sub">${closed.length ? `Current: ${curStreak > 0 ? `${curStreak}W` : curStreak < 0 ? `${Math.abs(curStreak)}L` : "0"}` : "no closed trades"}</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Max drawdown</span></div><div class="bento-val neg">${maxDdRs > 0 ? `-&#8377;${Math.round(maxDdRs).toLocaleString("en-IN")}` : "&ndash;"}</div><div class="bento-sub">${maxDdRs > 0 ? `${fmtNum(maxDdPct, 2)}% from peak` : "no drawdown yet"}</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Invested now</span></div><div class="bento-val">&#8377;${Math.round(investedNow).toLocaleString("en-IN")}</div><div class="bento-sub">${open.length} open trades &middot; ${fmtNum(investedPct, 1)}% of capital</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Open risk</span></div><div class="bento-val">&#8377;${portRisk.totalRiskRs.toLocaleString("en-IN")}</div><div class="bento-sub">${portRisk.totalRiskPct}% of capital</div></div>
