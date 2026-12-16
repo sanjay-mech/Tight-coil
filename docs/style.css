@@ -8347,3 +8347,113 @@ a.sd-more-item {
   background: var(--sun, #ffe066);
   color: #111;
 }
+
+/* ==========================================================================
+   MICRO-ANIMATIONS & MOTION DESIGN (GPU-composited transform/opacity only)
+   ========================================================================== */
+@keyframes tmFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tmGrowY {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes tmGrowX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.view-section:not(.hidden),
+#sdSwingContextCard .sw-regime-box,
+#sdSwingContextCard .sw-flow-banner,
+#sdSwingContextCard .sw-mm-top,
+#sdSwingContextCard .sw-mbs-list {
+  animation: tmFadeSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sw-bar {
+  transform-origin: bottom center;
+  animation: tmGrowY 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sd-j-bar-fill {
+  transform-origin: left center;
+  animation: tmGrowX 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.press {
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease, background-color 0.14s ease;
+}
+
+.press:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+}
+
+.press:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+
+.bento-cell,
+.sw-flow-card,
+.sw-mbs-card,
+.sw-mm-stat-card {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.bento-cell:hover,
+.sw-flow-card:hover,
+.sw-mbs-card:hover,
+.sw-mm-stat-card:hover {
+  transform: translateY(-2px);
+}
+
+.sw-sq {
+  transition: transform 0.12s ease;
+}
+
+.sw-sq:hover {
+  transform: scale(1.18);
+}
+
+.data-table tbody tr {
+  transition: background-color 0.12s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-section:not(.hidden),
+  #sdSwingContextCard .sw-regime-box,
+  #sdSwingContextCard .sw-flow-banner,
+  #sdSwingContextCard .sw-mm-top,
+  #sdSwingContextCard .sw-mbs-list,
+  .sw-bar,
+  .sd-j-bar-fill {
+    animation: none !important;
+  }
+  .press,
+  .bento-cell,
+  .sw-flow-card,
+  .sw-mbs-card,
+  .sw-mm-stat-card,
+  .sw-sq,
+  .data-table tbody tr {
+    transition: none !important;
+    transform: none !important;
+  }
+}
