@@ -1922,6 +1922,19 @@ class YFinanceProvider(MarketDataProvider):
             return pd.DataFrame()
         return sub.dropna(how="all")
 
+    @staticmethod
+    def _reset_yf_crumb(toggle_strategy: bool = False) -> None:
+        try:
+            from yfinance.data import YfData
+            d = YfData()
+            d._crumb = None
+            d._cookie = None
+            if toggle_strategy and hasattr(d, "_set_cookie_strategy"):
+                cur = getattr(d, "_cookie_strategy", "basic")
+                d._set_cookie_strategy("csrf" if cur == "basic" else "basic")
+        except Exception:
+            pass
+
     def prefetch_scan(
         self,
         symbols: List[str],
@@ -1960,6 +1973,7 @@ class YFinanceProvider(MarketDataProvider):
                 self._batch_missed: set[Tuple[str, str]] = set()
             mark_bulk_misses = len(symbols) > 25
             newly_missed_pairs: List[Tuple[str, str]] = []
+            consecutive_empty_batches = 0
             for fetch_days, items in groups.items():
                 period = f"{fetch_days}d"
                 for i in range(0, len(items), self.batch_size):
@@ -1978,6 +1992,28 @@ class YFinanceProvider(MarketDataProvider):
                             progress=False,
                             threads=True,
                         )
+                    if (raw is None or raw.empty) and len(tickers) > 1:
+                        self._reset_yf_crumb(toggle_strategy=True)
+                        time.sleep(1.5)
+                        self._rest_calls += 1
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("ignore")
+                            raw = yf.download(
+                                arg,
+                                period=period,
+                                interval=yf_interval,
+                                group_by="ticker",
+                                auto_adjust=False,
+                                progress=False,
+                                threads=False,
+                            )
+                    if raw is None or raw.empty:
+                        consecutive_empty_batches += 1
+                        if consecutive_empty_batches >= 3:
+                            log.warning("yfinance %s: 3 consecutive empty/401 batches; stopping prefetch early to preserve cached data", tf)
+                            break
+                    else:
+                        consecutive_empty_batches = 0
                     for sym, cached_df, is_backfill in chunk:
                         ticker = format_yf_ticker(sym)
                         sub = (raw if len(tickers) == 1 else self._extract_ticker_slice(raw, ticker)) if (raw is not None and not raw.empty) else pd.DataFrame()
