@@ -6466,13 +6466,16 @@ a.sd-more-item {
   }
 
   #scannerToolbarBox .scan-box-row {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scroll-snap-type: x proximity;
-    gap: 6px;
-    padding: 4px 28px 4px 0;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 8px;
+    padding: 4px 0;
+  }
+
+  #scannerToolbarBox .toolbar-select {
+    flex: 1 1 200px;
+    max-width: 100%;
+    min-width: 0;
   }
 
   #scannerToolbarBox .scan-box-row::-webkit-scrollbar {
@@ -8162,5 +8165,124 @@ a.sd-more-item {
 @media (prefers-reduced-motion: reduce) {
   .sd-quote-body {
     transition: none;
+  }
+}
+
+/* ==========================================================================
+   IMPECCABLE MOBILE POLISH (<= 760px): Structural Reflow, Zero Clipping,
+   WCAG Touch Targets (>= 38px), & Clean Table/Drawer Ergonomics
+   ========================================================================== */
+@media (max-width: 760px) {
+  .sidebar.drawer-open .kbd-pair {
+    display: none;
+  }
+  .sidebar.drawer-open .sidebar-nav {
+    padding-bottom: 18px;
+  }
+
+  #scannerToolbarBox .scan-box-row::after {
+    display: none;
+  }
+  #scannerToolbarBox .scan-box-row .toggle-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .hero-mread-mob-row1 {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .sec-head,
+  .sd-sub-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  label.toggle-pill,
+  .toggle-pill {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px;
+    width: auto;
+    max-width: 100%;
+    white-space: nowrap;
+    min-height: 38px;
+    padding: 6px 12px;
+  }
+  .toggle-pill input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    margin: 0;
+  }
+
+  .seg-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .btn-sm,
+  .seg-btn,
+  .qs-mm-pill,
+  .early-pill {
+    min-height: 38px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* Unstick oversized first columns on narrow viewports so numeric columns stay reachable */
+  .data-table th:first-child,
+  .data-table td:first-child {
+    position: static;
+    left: auto;
+    z-index: auto;
+    box-shadow: none;
+    max-width: 175px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .data-table td:first-child > *,
+  .data-table td:first-child .sym-sub,
+  .data-table td:first-child small {
+    display: block;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Chart Inspector Sectors Context: 2 clean columns instead of 3 crushed tiles */
+  .sd-insp-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  /* Prevent awkward date wraps & vertical half-clipping in Swing/Journal summary tables */
+  .sd-flow-tbl th:first-child,
+  .sd-flow-tbl td:first-child {
+    white-space: nowrap;
+  }
+  #sdSwingContextCard .table-scroll {
+    max-height: none;
+  }
+
+  /* Larger heatmap squares for mobile readability */
+  .sd-sess-sq {
+    width: 16px;
+    height: 16px;
   }
 }
