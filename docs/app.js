@@ -2350,6 +2350,7 @@
     const sec = document.getElementById("chartInspectorSection");
     if (!sec) return;
     const alreadyOpen = sec.classList.contains("inspector-drawer-open");
+    sec.classList.remove("hidden");
     sec.classList.add("inspector-drawer-open");
     document.getElementById("chartDrawerBackdrop")?.classList.remove("hidden");
     document.body.style.overflow = "hidden";
@@ -2363,6 +2364,8 @@
     const sec = document.getElementById("chartInspectorSection");
     if (!sec || !sec.classList.contains("inspector-drawer-open")) return;
     sec.classList.remove("inspector-drawer-open");
+    const isScanFam = state.activeView === "scanner" || state.activeView === "signals" || state.activeView === "outcomes" || state.activeView === "alt_signals";
+    if (!isScanFam) sec.classList.add("hidden");
     document.getElementById("chartDrawerBackdrop")?.classList.add("hidden");
     document.body.style.overflow = "";
     if (!fromPopstate && history.state && history.state.chartDrawer) {
@@ -3420,7 +3423,7 @@
     document.querySelector(".mobile-filters")?.classList.toggle("hidden", !isScanner);
     document.getElementById("statusPills")?.classList.toggle("hidden", isScanner);
     document.getElementById("breadcrumbTf")?.classList.toggle("hidden", !isScanner);
-    document.getElementById("chartInspectorSection")?.classList.toggle("hidden", view === "faq" || view === "learn" || view === "fii_dii");
+    document.getElementById("chartInspectorSection")?.classList.toggle("hidden", !isScannerFamily);
 
     const crumbGroup = document.getElementById("breadcrumbGroup");
     const crumbSection = document.getElementById("breadcrumbSection");
@@ -4234,8 +4237,11 @@
   function syncUrlState(push) {
     if (!state.urlReady) return;
     try {
+      const isScanFam = state.activeView === "scanner" || state.activeView === "signals" || state.activeView === "outcomes" || state.activeView === "alt_signals";
+      const drawerOpen = Boolean(document.getElementById("chartInspectorSection")?.classList.contains("inspector-drawer-open"));
+      const linkState = (isScanFam || drawerOpen) ? state : { ...state, selectedSymbol: "" };
       const q = (window.TightCoilAlerts && typeof window.TightCoilAlerts.buildDeepLinkSearch === "function")
-        ? window.TightCoilAlerts.buildDeepLinkSearch(state)
+        ? window.TightCoilAlerts.buildDeepLinkSearch(linkState)
         : "";
       const hash = state.activeView === "faq" && window.location.hash && window.location.hash.startsWith("#faq-")
         ? window.location.hash
