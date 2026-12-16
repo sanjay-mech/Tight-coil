@@ -56,6 +56,9 @@
     search: "",
     selectedSymbol: null,
     chartTf: "1d",
+    chartLogScale: false,
+    chartExpanded: false,
+    chartRangeBars: 0,
     chartDataCache: new Map(),
     chartFetchPromises: new Map(),
     tvChart: null,
@@ -2789,7 +2792,10 @@
         timeVisible: state.chartTf !== "1d" && state.chartTf !== "1w",
         secondsVisible: false,
       },
-      rightPriceScale: { borderColor: pal.border },
+      rightPriceScale: {
+        borderColor: pal.border,
+        mode: (state.chartLogScale && LightweightCharts.PriceScaleMode) ? LightweightCharts.PriceScaleMode.Logarithmic : 0,
+      },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     });
     state.tvChart = chart;
@@ -2798,7 +2804,9 @@
       state.resizeObserver = new ResizeObserver((entries) => {
         if (!state.tvChart || !entries.length) return;
         const w = Math.floor(entries[0].contentRect.width);
-        if (w > 0) state.tvChart.applyOptions({ width: w });
+        const h = Math.floor(entries[0].contentRect.height);
+        if (w > 0 && h > 0) state.tvChart.applyOptions({ width: w, height: h });
+        else if (w > 0) state.tvChart.applyOptions({ width: w });
       });
       state.resizeObserver.observe(container);
     }
@@ -2988,7 +2996,49 @@
       }
     }
 
-    chart.timeScale().fitContent();
+    const totalBarsCount = tfData.candles.length;
+    if (state.chartRangeBars > 0 && totalBarsCount > state.chartRangeBars) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, totalBarsCount - state.chartRangeBars),
+        to: totalBarsCount + 2,
+      });
+    } else {
+      chart.timeScale().fitContent();
+    }
+
+    // Live OHLCV Crosshair Legend HUD
+    const hudEl = document.createElement("div");
+    hudEl.className = "tv-chart-hud";
+    hudEl.id = "tvChartHud";
+    container.appendChild(hudEl);
+    const barByTime = new Map();
+    tfData.candles.forEach((b, idx) => barByTime.set(String(b.time), { b, prev: idx > 0 ? tfData.candles[idx - 1] : null }));
+    const renderHud = (b, prev) => {
+      if (!b) return;
+      const chg = prev && prev.close ? ((b.close - prev.close) / prev.close) * 100 : null;
+      const chgCls = chg != null ? (chg >= 0 ? "pos" : "neg") : "";
+      const vol = Number(b.volume || 0);
+      const volTxt = vol >= 1e5 ? `${(vol / 1e5).toFixed(2)}L` : vol > 0 ? Math.round(vol).toLocaleString("en-IN") : "-";
+      hudEl.innerHTML = [
+        `<span>O <b>${fmtNum(b.open ?? b.close)}</b></span>`,
+        `<span>H <b>${fmtNum(b.high ?? b.close)}</b></span>`,
+        `<span>L <b>${fmtNum(b.low ?? b.close)}</b></span>`,
+        `<span>C <b class="${chgCls}">${fmtNum(b.close)}</b></span>`,
+        chg != null ? `<span class="${chgCls}"><b>${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</b></span>` : "",
+        `<span>Vol <b>${volTxt}</b></span>`,
+      ].filter(Boolean).join("");
+    };
+    renderHud(lastC, prevC);
+    if (typeof chart.subscribeCrosshairMove === "function") {
+      chart.subscribeCrosshairMove((param) => {
+        if (!param || !param.time) {
+          renderHud(lastC, prevC);
+          return;
+        }
+        const hit = barByTime.get(String(param.time));
+        if (hit) renderHud(hit.b, hit.prev);
+      });
+    }
     if (payload.close_only) {
       const rsRow = payload._rsRow;
       const secInfo = payload._secInfo;
@@ -3572,6 +3622,41 @@
     document.getElementById("chartDrawerBackdrop")?.addEventListener("click", () => closeChartDrawer(false));
     document.getElementById("prevChartBtn")?.addEventListener("click", () => stepSymbolSelection(-1));
     document.getElementById("nextChartBtn")?.addEventListener("click", () => stepSymbolSelection(1));
+    document.querySelectorAll("[data-crange]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.chartRangeBars = Number(btn.getAttribute("data-crange") || 0);
+        document.querySelectorAll("[data-crange]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (state.tvChart && state.selectedSymbol) {
+          const cached = state.chartDataCache.get(state.selectedSymbol);
+          const tfData = unpackChartTf(cached?.timeframes?.[state.chartTf]);
+          const n = tfData?.candles?.length || 0;
+          if (state.chartRangeBars > 0 && n > state.chartRangeBars) {
+            state.tvChart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - state.chartRangeBars), to: n + 2 });
+          } else {
+            state.tvChart.timeScale().fitContent();
+          }
+        }
+      });
+    });
+    document.getElementById("chartLogToggle")?.addEventListener("click", (e) => {
+      state.chartLogScale = !state.chartLogScale;
+      const btn = e.currentTarget;
+      btn.classList.toggle("active", state.chartLogScale);
+      btn.setAttribute("aria-pressed", state.chartLogScale ? "true" : "false");
+      if (state.tvChart && typeof LightweightCharts !== "undefined" && LightweightCharts.PriceScaleMode) {
+        state.tvChart.applyOptions({
+          rightPriceScale: { mode: state.chartLogScale ? LightweightCharts.PriceScaleMode.Logarithmic : 0 },
+        });
+      }
+    });
+    document.getElementById("chartExpandToggle")?.addEventListener("click", (e) => {
+      state.chartExpanded = !state.chartExpanded;
+      const btn = e.currentTarget;
+      btn.classList.toggle("active", state.chartExpanded);
+      btn.setAttribute("aria-pressed", state.chartExpanded ? "true" : "false");
+      btn.textContent = state.chartExpanded ? "Collapse" : "Expand";
+      document.querySelector(".inspector-card")?.classList.toggle("is-expanded", state.chartExpanded);
+    });
     document.getElementById("inspectorAlertBtn")?.addEventListener("click", () => {
       if (!state.selectedSymbol || !window.TightCoilAlerts) return;
       const on = window.TightCoilAlerts.toggleAlert(state.selectedSymbol, state.chartTf);

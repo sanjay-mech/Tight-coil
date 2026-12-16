@@ -40,10 +40,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261216j" as="style" />
+  <link rel="preload" href="style.css?v=20261216k" as="style" />
   <link rel="preload" href="alerts.js?v=20261212f" as="script" />
-  <link rel="preload" href="app.js?v=20261216m" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261216j" />
+  <link rel="preload" href="app.js?v=20261216n" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261216k" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
@@ -700,6 +700,14 @@
                   <span class="kbd-nav-hint" title="Flip charts with keyboard arrows"><kbd>&uarr;</kbd><kbd>&darr;</kbd> flip</span>
                 </div>
                 <div class="chart-legend" id="chartLegend" aria-label="Chart overlay legend"></div>
+                <div class="chart-range-bar" role="group" aria-label="Chart zoom and scale" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+                  <button type="button" class="press btn-sm" data-crange="21">1M</button>
+                  <button type="button" class="press btn-sm" data-crange="63">3M</button>
+                  <button type="button" class="press btn-sm" data-crange="126">6M</button>
+                  <button type="button" class="press btn-sm" data-crange="0">All</button>
+                  <button type="button" class="press btn-sm" id="chartLogToggle" aria-pressed="false" title="Toggle Logarithmic Price Scale">Log</button>
+                  <button type="button" class="press btn-sm" id="chartExpandToggle" aria-pressed="false" title="Expand chart full width">Expand</button>
+                </div>
               </div>
 
               <div class="inspector-body">
@@ -861,6 +869,6 @@
   <script src="alerts.js?v=20261212f"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
-  <script src="app.js?v=20261216m"></script>
+  <script src="app.js?v=20261216n"></script>
 </body>
 </html>
