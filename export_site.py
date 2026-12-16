@@ -1611,6 +1611,11 @@ def run_export(
             chart_path = charts_dir / f"{_safe_filename(sym)}.json"
             _safe_write_text(chart_path, json.dumps(chart_payload, separators=(",", ":")))
             exported_charts += 1
+        try:
+            import companion_signals as _cs
+            _cs.generate_from_data_dir(output_dir)
+        except Exception as _cs_exc:
+            print(f"[WARN] Companion signals export skipped: {_cs_exc}")
 
     sector_counts = [
         {"sector": sec, "count": cnt}

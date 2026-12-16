@@ -15,7 +15,7 @@
   const VISITOR_ID_KEY = "tightcoil-vid";
   const SECTOR_ASSET_VER = "20261216e";
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
   const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "rotation", "journal", "tools", "faq", "learn"]);
@@ -43,6 +43,8 @@
     multiTfOnly: false,
     closestOnly: false,
     visualGrid: false,
+    altSignals: null,
+    altSignalType: "ALL",
     sectorFilter: "ALL",
     industryFilter: "ALL",
     bestSetups: false,
@@ -1915,6 +1917,121 @@
     return `<span class="tag tag-fno">${esc(out)}</span>`;
   }
 
+  function renderAltSignalsView() {
+    const host = document.getElementById("altSignalsView");
+    if (!host) return;
+    const data = state.altSignals;
+    if (!data) {
+      host.innerHTML = '<section class="sec-block"><div class="empty-state-box">Loading companion momentum signals...</div></section>';
+      return;
+    }
+    const allRows = Array.isArray(data.signals) ? data.signals : [];
+    const counts = data.counts || {};
+    const meta = data.meta || {};
+    const tabEl = document.getElementById("tabCountAltSignals");
+    if (tabEl) tabEl.textContent = String(allRows.length);
+
+    const activeType = state.altSignalType || "ALL";
+    const q = String(state.search || "").trim().toUpperCase();
+    const filtered = allRows.filter((r) => {
+      if (activeType !== "ALL" && r.signal_type !== activeType) return false;
+      if (q && !String(r.symbol || "").toUpperCase().includes(q) && !String(r.sector || "").toUpperCase().includes(q)) return false;
+      return true;
+    });
+
+    const tabs = [
+      ["ALL", "All Signals", allRows.length],
+      ["pocket_pivot", "Pocket Pivot", counts.pocket_pivot || 0],
+      ["ema_pullback", "10/21 EMA Pullback", counts.ema_pullback || 0],
+      ["high_tight_flag", "High Tight Flag", counts.high_tight_flag || 0],
+      ["gap_hold", "Gap & Go Hold", counts.gap_hold || 0],
+    ];
+    const activeDesc = activeType === "ALL"
+      ? "Companion swing & momentum signals computed on daily OHLCV bars (separate from Tight-Coil rules)."
+      : ((meta[activeType] && meta[activeType].desc) || "");
+
+    host.innerHTML = `
+      <section class="sec-block">
+        <header class="sec-head">
+          <div class="sec-title-col">
+            <p class="sec-eyebrow"><span class="idx-chip bg-cyan">OTHER</span>Companion Swing Signals</p>
+            <h2>Other Momentum Setups</h2>
+            <p class="sec-sub">${esc(activeDesc)}${data.generated_at_ist ? ` &middot; Generated ${esc(data.generated_at_ist)}` : ""}</p>
+          </div>
+          <span class="sec-rule" aria-hidden="true"></span>
+          <div class="sec-meta-right">
+            <div class="sec-big-count">
+              <span class="mono-num">${filtered.length}</span>
+              <span class="label-mono">setups</span>
+            </div>
+          </div>
+        </header>
+
+        <div class="seg-group" style="margin-bottom:12px;" role="tablist" aria-label="Companion signal types">
+          ${tabs.map(([k, lbl, cnt]) => `<button type="button" class="press seg-btn${activeType === k ? " active" : ""}" data-alt-sig="${k}">${esc(lbl)} (${cnt})</button>`).join("")}
+        </div>
+
+        <div class="card-frame">
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Symbol</th><th>Signal</th><th>Sector</th><th class="r">CMP</th><th class="r">Chg%</th><th class="r">Stop</th><th class="r">2R Target</th><th class="r">Risk%</th><th class="r">RVol</th><th class="r">RS</th><th>Notes</th></tr></thead>
+              <tbody>
+                ${filtered.length ? filtered.slice(0, 120).map((r) => {
+                  const sym = esc(r.symbol);
+                  const chg = Number(r.pct_change);
+                  const chgCls = Number.isFinite(chg) ? (chg >= 0 ? "pos" : "neg") : "";
+                  return `
+                    <tr class="row-clickable" data-alt-sym="${sym}" tabindex="0">
+                      <td><strong>${sym}</strong></td>
+                      <td><span class="tag tag-fno">${esc(r.signal_label)}</span></td>
+                      <td>${esc(r.sector || "-")}</td>
+                      <td class="r num">${fmtNum(r.close)}</td>
+                      <td class="r num ${chgCls}">${Number.isFinite(chg) ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "-"}</td>
+                      <td class="r num">${fmtNum(r.stop)}</td>
+                      <td class="r num">${fmtNum(r.target_2r)}</td>
+                      <td class="r num">${fmtNum(r.risk_pct)}%</td>
+                      <td class="r num">${fmtNum(r.rvol_ratio)}x</td>
+                      <td class="r num"><strong>${r.rs != null ? esc(r.rs) : "-"}</strong></td>
+                      <td class="hint">${esc(r.reason || "-")}</td>
+                    </tr>`;
+                }).join("") : `<tr><td colspan="11" class="empty-row"><div class="empty-state-box">No companion signals match this filter.</div></td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>`;
+
+    host.querySelectorAll("[data-alt-sig]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.altSignalType = b.getAttribute("data-alt-sig") || "ALL";
+        renderAltSignalsView();
+      });
+    });
+    host.querySelectorAll("[data-alt-sym]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const sym = tr.getAttribute("data-alt-sym");
+        if (sym) selectSymbol(sym, "1d", true);
+      });
+    });
+  }
+
+  async function ensureAltSignalsLoadedAndRender() {
+    if (!state.altSignals) {
+      renderAltSignalsView();
+      try {
+        const res = await fetch(`data/companion_signals.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store" });
+        if (res.ok) {
+          state.altSignals = await res.json();
+          const tabEl = document.getElementById("tabCountAltSignals");
+          if (tabEl && Array.isArray(state.altSignals?.signals)) {
+            tabEl.textContent = String(state.altSignals.signals.length);
+          }
+        }
+      } catch (e) {}
+    }
+    if (state.activeView === "alt_signals") renderAltSignalsView();
+  }
+
   function renderOutcomesView() {
     const out = state.summary && state.summary.signal_outcomes;
     const countEl = document.getElementById("outcomesCount");
@@ -3228,6 +3345,7 @@
       scanner: "scannerView",
       signals: "signalsView",
       outcomes: "outcomesView",
+      alt_signals: "altSignalsView",
       sectors: "sectorsView",
       leaders: "leadersView",
       clusters: "clustersView",
@@ -3244,7 +3362,7 @@
     });
 
     const isScanner = view === "scanner";
-    const isScannerFamily = isScanner || view === "signals" || view === "outcomes";
+    const isScannerFamily = isScanner || view === "signals" || view === "outcomes" || view === "alt_signals";
     document.getElementById("scannerHeroSection")?.classList.toggle("hidden", !isScanner);
     document.getElementById("sectorStrip")?.classList.toggle("hidden", !isScanner);
     document.getElementById("viewTabs")?.classList.toggle("hidden", !isScannerFamily);
@@ -3297,6 +3415,10 @@
 
     if (view === "outcomes" && !window.TightCoilSector) {
       ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
+    }
+
+    if (view === "alt_signals") {
+      ensureAltSignalsLoadedAndRender();
     }
 
     if (view === "faq") {
@@ -3385,6 +3507,7 @@
     const navOpts = { pushHistory: true, ...(opts || {}) };
     if (nav === "signals") switchView("signals", "signals", navOpts);
     else if (nav === "outcomes") switchView("outcomes", null, navOpts);
+    else if (nav === "alt_signals") switchView("alt_signals", null, navOpts);
     else if (nav === "faq") switchView("faq", null, navOpts);
     else if (nav === "learn") switchView("learn", null, navOpts);
     else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
@@ -3392,7 +3515,7 @@
   }
 
   function enhanceTabs() {
-    const panels = { scanner: "scannerView", signals: "signalsView", outcomes: "outcomesView" };
+    const panels = { scanner: "scannerView", signals: "signalsView", outcomes: "outcomesView", alt_signals: "altSignalsView" };
     document.querySelectorAll("#viewTabs .view-tab").forEach((b) => {
       const v = b.getAttribute("data-view");
       const panel = document.getElementById(panels[v]);
@@ -4829,6 +4952,7 @@
     trackPromoEvent("visit");
     loadPromotions();
     await loadSummary(false);
+    ensureAltSignalsLoadedAndRender();
     loadSectorMetaLight();
     initQuotesStrip();
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
