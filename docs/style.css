@@ -8469,6 +8469,11 @@ a.sd-more-item {
   .visual-grid:not(.hidden) {
     grid-template-columns: 1fr;
   }
+  #breakoutsCard .sec-meta-right .card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }
 .vg-card {
   background: var(--surface-2, var(--surface));
