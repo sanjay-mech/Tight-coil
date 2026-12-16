@@ -705,14 +705,14 @@
   }
 
   async function renderJournalView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/journal.js?v=20261216a");
+    await app()?.loadScriptOnce?.("sector/journal.js?v=20261216b");
     if (typeof window.TightCoilSector?._renderJournalView === "function") {
       return window.TightCoilSector._renderJournalView(host, opts);
     }
   }
 
   async function renderToolsView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/tools.js?v=20261212b");
+    await app()?.loadScriptOnce?.("sector/tools.js?v=20261216a");
     if (typeof window.TightCoilSector?._renderToolsView === "function") {
       return window.TightCoilSector._renderToolsView(host, opts);
     }

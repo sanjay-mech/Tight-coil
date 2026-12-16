@@ -1473,6 +1473,9 @@ def run_export(
             "🚨 <b>Tight-Coil NSE Breakout Alert</b> (@tradematricx)",
             f"🕒 {stamp_ist} · <b>{len(capped)}</b> Setup{'s' if len(capped) != 1 else ''} (Delayed)",
         ]
+        mkt_ctx = _load_telegram_market_context(output_dir, html_mode=True)
+        if mkt_ctx:
+            alert_lines.append(mkt_ctx)
         for tf_key in [t for t in tf_order if t in grouped_bk] + [t for t in grouped_bk if t not in tf_order]:
             items = grouped_bk[tf_key]
             alert_lines.append("")
@@ -1796,6 +1799,53 @@ def trim_existing_site_exports(output_dir: Path, max_bars: int = DEFAULT_CHART_B
     return {"trimmed_charts": count, "max_bars": max_bars}
 
 
+def _load_telegram_market_context(output_dir: Path, html_mode: bool = False) -> str:
+    """Return a compact MM score + Top 3 Sectors line for Telegram alerts, or '' if unavailable."""
+    import html as _html
+    sec_dir = Path(output_dir) / "sector"
+    parts: List[str] = []
+    try:
+        mm_path = sec_dir / "market_momentum.json"
+        if mm_path.exists():
+            mm_doc = json.loads(mm_path.read_text(encoding="utf-8"))
+            hist = mm_doc.get("history") or []
+            mm_val = mm_doc.get("mm_today")
+            if mm_val is None and isinstance(mm_doc.get("today"), dict):
+                mm_val = mm_doc["today"].get("mm")
+            if mm_val is None and hist and isinstance(hist[-1], dict):
+                mm_val = hist[-1].get("mm")
+            if mm_val is not None:
+                v = float(mm_val)
+                if v >= 25:
+                    regime = "Strong · Size up"
+                elif v >= 15:
+                    regime = "Healthy · Normal"
+                elif v >= 12:
+                    regime = "Selective · Half size"
+                elif v >= 9.5:
+                    regime = "Weak · Small"
+                else:
+                    regime = "Very weak · Cash"
+                parts.append(f"MM <b>{v:.2f}</b> ({regime})" if html_mode else f"MM {v:.2f} ({regime})")
+    except Exception:
+        pass
+    try:
+        ldr_path = sec_dir / "leaders.json"
+        if ldr_path.exists():
+            ldr_doc = json.loads(ldr_path.read_text(encoding="utf-8"))
+            inds = (ldr_doc.get("groups") or {}).get("industries") or []
+            top3 = [str(r.get("name")) for r in inds if r.get("name")][:3]
+            if top3:
+                joined = ", ".join(_html.escape(x) for x in top3) if html_mode else ", ".join(top3)
+                parts.append(f"Top: {joined}")
+    except Exception:
+        pass
+    if not parts:
+        return ""
+    prefix = "🧭 <b>Market</b>: " if html_mode else "🧭 Market: "
+    return prefix + " | ".join(parts)
+
+
 def build_premarket_digest(output_dir: Path) -> str:
     """Build 08:55 IST pre-market Telegram watchlist digest from clusters, leaders & 1D coils."""
     sec_dir = Path(output_dir) / "sector"
@@ -1814,6 +1864,9 @@ def build_premarket_digest(output_dir: Path) -> str:
 
     today_iso = now_ist().strftime("%Y-%m-%d")
     lines = [f"🌅 Tight-Coil Pre-Market Digest ({today_iso}) · @tradematricx"]
+    mkt_ctx = _load_telegram_market_context(Path(output_dir), html_mode=False)
+    if mkt_ctx:
+        lines.append(mkt_ctx)
 
     top5_hc = clusters.get("top5_industries") or []
     if top5_hc:

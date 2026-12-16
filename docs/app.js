@@ -37,6 +37,10 @@
     dryVolOnly: false,
     starredOnly: false,
     leadingOnly: false,
+    fnoOnly: false,
+    rsHighOnly: false,
+    readyOnly: false,
+    visualGrid: false,
     sectorFilter: "ALL",
     industryFilter: "ALL",
     bestSetups: false,
@@ -837,6 +841,18 @@
       if (state.dryVolOnly && !r.coil_dry_vol) return false;
       if (state.starredOnly && !state.starred.has(String(r.symbol).toUpperCase())) return false;
       if (state.leadingOnly && !isTop7SectorRow(r)) return false;
+      if (state.fnoOnly && !String(r.universe || "").includes("F&O")) return false;
+      if (state.readyOnly && (Number(r.readiness_score) || 0) < 4) return false;
+      if (state.rsHighOnly) {
+        const symKey = String(r.symbol || "").toUpperCase();
+        const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
+        if (rsMap) {
+          const rsVal = Number(rsMap[symKey] && rsMap[symKey].rs);
+          if (!Number.isFinite(rsVal) || rsVal < 80) return false;
+        } else if (!(Number(r.rs_nifty_pct) > 0)) {
+          return false;
+        }
+      }
       if (state.sectorFilter !== "ALL") {
         if (getBroadSectorForRow(r) !== state.sectorFilter) return false;
       }
@@ -1656,7 +1672,109 @@
       const firstRow = breakouts[0] || watchlist[0] || nearMisses[0];
       if (firstRow) selectSymbol(firstRow.symbol, state.tf, false);
     }
+    renderBreakoutVisualGrid(breakouts, watchlist);
     renderOutcomesView();
+  }
+
+  function renderBreakoutVisualGrid(breakouts, watchlist) {
+    const gridEl = document.getElementById("breakoutVisualGrid");
+    const tblWrap = document.getElementById("breakoutTableWrap");
+    const mobWrap = document.getElementById("breakoutMobileCards");
+    if (!gridEl) return;
+    if (!state.visualGrid) {
+      gridEl.classList.add("hidden");
+      if (tblWrap) tblWrap.classList.remove("hidden");
+      if (mobWrap) mobWrap.classList.remove("hidden");
+      return;
+    }
+    gridEl.classList.remove("hidden");
+    if (tblWrap) tblWrap.classList.add("hidden");
+    if (mobWrap) mobWrap.classList.add("hidden");
+
+    const cards = (breakouts && breakouts.length ? breakouts : (watchlist || [])).slice(0, 4);
+    if (!cards.length) {
+      gridEl.innerHTML = '<div class="empty-state-box" style="grid-column:1/-1;">No setups match the current filters for 2&times;2 Grid view.</div>';
+      return;
+    }
+
+    const drawMiniSvg = (candles, boPx, slPx) => {
+      if (!Array.isArray(candles) || candles.length < 3) {
+        return '<svg class="vg-svg" viewBox="0 0 220 92"><text x="110" y="50" text-anchor="middle" fill="currentColor" font-size="11" opacity="0.55">Loading chart...</text></svg>';
+      }
+      const slice = candles.slice(-30);
+      const highs = slice.map((c) => Number(c.high ?? c.close)).filter(Number.isFinite);
+      const lows = slice.map((c) => Number(c.low ?? c.close)).filter(Number.isFinite);
+      if (Number.isFinite(boPx) && boPx > 0) highs.push(boPx);
+      if (Number.isFinite(slPx) && slPx > 0) lows.push(slPx);
+      const maxP = Math.max(...highs);
+      const minP = Math.min(...lows);
+      const span = Math.max(maxP - minP, 1e-6);
+      const W = 220, H = 92, pad = 6;
+      const yOf = (p) => pad + ((maxP - p) / span) * (H - pad * 2);
+      const step = (W - pad * 2) / Math.max(slice.length, 1);
+      const cw = Math.max(2, Math.min(5, step * 0.6));
+      const bars = slice.map((c, i) => {
+        const x = pad + i * step + step * 0.5;
+        const o = Number(c.open ?? c.close), cl = Number(c.close);
+        const hi = Number(c.high ?? Math.max(o, cl)), lo = Number(c.low ?? Math.min(o, cl));
+        const col = cl >= o ? "#22c55e" : "#ef4444";
+        const topY = yOf(Math.max(o, cl)), botY = Math.max(topY + 1, yOf(Math.min(o, cl)));
+        return `<line x1="${x.toFixed(1)}" y1="${yOf(hi).toFixed(1)}" x2="${x.toFixed(1)}" y2="${yOf(lo).toFixed(1)}" stroke="${col}" stroke-width="1"/><rect x="${(x - cw / 2).toFixed(1)}" y="${topY.toFixed(1)}" width="${cw.toFixed(1)}" height="${(botY - topY).toFixed(1)}" fill="${col}"/>`;
+      }).join("");
+      const boLine = Number.isFinite(boPx) && boPx > 0 ? `<line x1="${pad}" y1="${yOf(boPx).toFixed(1)}" x2="${W - pad}" y2="${yOf(boPx).toFixed(1)}" stroke="#22c55e" stroke-dasharray="3 2" stroke-width="1"/>` : "";
+      const slLine = Number.isFinite(slPx) && slPx > 0 ? `<line x1="${pad}" y1="${yOf(slPx).toFixed(1)}" x2="${W - pad}" y2="${yOf(slPx).toFixed(1)}" stroke="#ef4444" stroke-dasharray="3 2" stroke-width="1"/>` : "";
+      return `<svg class="vg-svg" viewBox="0 0 ${W} ${H}">${boLine}${slLine}${bars}</svg>`;
+    };
+
+    const tfKey = String(state.tf || "1d").toLowerCase();
+    gridEl.innerHTML = cards.map((r) => {
+      const sym = String(r.symbol || "").toUpperCase();
+      const cached = state.chartDataCache.get(sym);
+      const rawTf = cached && cached.timeframes ? (cached.timeframes[tfKey] || cached.timeframes[state.tf]) : null;
+      const tfData = unpackChartTf(rawTf);
+      const candles = tfData && tfData.candles ? tfData.candles : null;
+      const chg = Number(r.pct_change);
+      const chgTxt = Number.isFinite(chg) ? `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%` : "-";
+      const chgCls = Number.isFinite(chg) && chg >= 0 ? "pos" : "neg";
+      return `
+        <button type="button" class="vg-card" data-vg-sym="${esc(sym)}">
+          <div class="vg-head">
+            <span><strong>${esc(sym)}</strong> <span class="tag tag-fno">${esc(tfKey.toUpperCase())}</span> ${coilBadge(r)}</span>
+            <span class="mono-num"><strong>&#8377;${fmtNum(r.close)}</strong> <span class="${chgCls}">${esc(chgTxt)}</span></span>
+          </div>
+          ${drawMiniSvg(candles, Number(r.breakout_level), Number(r.stop ?? r.coil_low))}
+          <div class="vg-foot">
+            <span>BO ${fmtNum(r.breakout_level)} &middot; SL ${fmtNum(r.stop ?? r.coil_low)}</span>
+            <span>Ready ${esc(r.readiness_score ?? 0)}/4</span>
+          </div>
+        </button>`;
+    }).join("");
+
+    gridEl.querySelectorAll("[data-vg-sym]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sym = btn.getAttribute("data-vg-sym");
+        if (sym) selectSymbol(sym, state.tf, true);
+      });
+    });
+
+    const missing = cards.map((r) => String(r.symbol || "").toUpperCase()).filter((sym) => !state.chartDataCache.has(sym) && !state.chartFetchPromises.has(sym));
+    if (missing.length) {
+      Promise.all(missing.map((sym) => {
+        const p = fetch(`data/charts/${encodeURIComponent(sym)}.json`, { cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((payload) => {
+            if (payload) state.chartDataCache.set(sym, payload);
+          })
+          .catch(() => {})
+          .finally(() => {
+            state.chartFetchPromises.delete(sym);
+          });
+        state.chartFetchPromises.set(sym, p);
+        return p;
+      })).then(() => {
+        if (state.visualGrid) renderBreakoutVisualGrid(breakouts, watchlist);
+      });
+    }
   }
 
   // ---- Signals Log & Track Record ----
@@ -3235,12 +3353,13 @@
       announce(on ? `Breakout alert enabled for ${state.selectedSymbol}` : `Breakout alert removed for ${state.selectedSymbol}`);
     });
 
-    document.getElementById("inspectorLogTradeBtn")?.addEventListener("click", () => {
+    function buildInspectorTradeDraft() {
       const sym = String(state.selectedSymbol || "").trim().toUpperCase();
-      if (!sym) return;
+      if (!sym) return null;
       const tfKey = String(state.chartTf || "1d").toLowerCase();
       const cached = state.chartDataCache.get(sym);
-      const tfBars = cached && cached.timeframes ? (cached.timeframes[tfKey] || cached.timeframes[state.chartTf]) : null;
+      const rawTfBars = cached && cached.timeframes ? (cached.timeframes[tfKey] || cached.timeframes[state.chartTf]) : null;
+      const tfBars = unpackChartTf(rawTfBars);
       const evalRow = (tfBars && tfBars.eval)
         || (Array.isArray(state.evaluations)
           ? state.evaluations.find((r) => String(r.symbol || "").toUpperCase() === sym && String(r.timeframe || "").toLowerCase() === tfKey)
@@ -3255,13 +3374,28 @@
       const targetPx = Number(evalRow?.target_2r) > 0
         ? Number(Number(evalRow.target_2r).toFixed(2))
         : (riskPs > 0 ? Number((entryPx + 2 * riskPs).toFixed(2)) : "");
-      window.__tcPendingJournalDraft = {
+      return {
         symbol: sym,
         entry: entryPx ? Number(entryPx.toFixed(2)) : "",
         stop: stopPx ? Number(stopPx.toFixed(2)) : "",
         target: targetPx,
         setup: `Tight Coil (${tfKey.toUpperCase()})`,
       };
+    }
+
+    document.getElementById("inspectorSizeTradeBtn")?.addEventListener("click", () => {
+      const draft = buildInspectorTradeDraft();
+      if (!draft) return;
+      window.__tcPendingToolsDraft = draft;
+      closeChartDrawer(false);
+      goTo("tools");
+    });
+
+    document.getElementById("inspectorLogTradeBtn")?.addEventListener("click", () => {
+      const draft = buildInspectorTradeDraft();
+      if (!draft) return;
+      window.__tcPendingJournalDraft = draft;
+      closeChartDrawer(false);
       goTo("journal");
     });
 
@@ -3365,6 +3499,35 @@
       try { localStorage.setItem(LEADING_STORAGE_KEY, state.leadingOnly ? "1" : "0"); } catch (err) {}
       renderTables();
       renderSignalsLog();
+    });
+    document.getElementById("fnoOnlyToggle")?.addEventListener("click", () => {
+      state.fnoOnly = !state.fnoOnly;
+      syncChipBtn("fnoOnlyToggle", state.fnoOnly);
+      renderTables();
+    });
+    document.getElementById("rsHighOnlyToggle")?.addEventListener("click", async () => {
+      state.rsHighOnly = !state.rsHighOnly;
+      syncChipBtn("rsHighOnlyToggle", state.rsHighOnly);
+      if (state.rsHighOnly && !state.sectorMeta.rsMap) {
+        try {
+          const res = await fetch("data/sector/rs.json", { cache: "no-store" });
+          const rsDoc = res.ok ? await res.json() : null;
+          state.sectorMeta.rsMap = (rsDoc && rsDoc.stocks) || {};
+        } catch (err) {
+          state.sectorMeta.rsMap = null;
+        }
+      }
+      renderTables();
+    });
+    document.getElementById("readyOnlyToggle")?.addEventListener("click", () => {
+      state.readyOnly = !state.readyOnly;
+      syncChipBtn("readyOnlyToggle", state.readyOnly);
+      renderTables();
+    });
+    document.getElementById("visualGridToggle")?.addEventListener("click", () => {
+      state.visualGrid = !state.visualGrid;
+      syncChipBtn("visualGridToggle", state.visualGrid);
+      renderTables();
     });
     document.getElementById("bestSetupsBtn")?.addEventListener("click", (e) => {
       state.bestSetups = !state.bestSetups;

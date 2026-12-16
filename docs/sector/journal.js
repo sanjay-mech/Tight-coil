@@ -417,6 +417,22 @@
     });
     const weeklyRows = Array.from(weekMap.entries()).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8);
 
+    // Setup-by-setup expectancy table
+    const setupMap = new Map();
+    statsList.forEach((s) => {
+      const key = String(s.t.setup || "").trim() || "Untagged";
+      if (!setupMap.has(key)) setupMap.set(key, { name: key, count: 0, wins: 0, pnl: 0, rSum: 0, rCnt: 0 });
+      const b = setupMap.get(key);
+      b.count += 1;
+      if ((s.pnl || 0) > 0) b.wins += 1;
+      b.pnl += (s.pnl || 0);
+      if (s.rMult != null && Number.isFinite(s.rMult)) {
+        b.rSum += s.rMult;
+        b.rCnt += 1;
+      }
+    });
+    const setupExpectancyRows = Array.from(setupMap.values()).sort((a, b) => b.pnl - a.pnl);
+
     // Split breakdowns
     const splitTab = ls.journalSplitTab;
     const splitMap = new Map();
@@ -556,6 +572,31 @@
           </div>
         </div>
 
+        <div class="card-frame sd-panel-pad" id="sdJSetupExpectancy" style="margin-bottom:16px;">
+          <div class="sd-sub-head"><strong>Performance by Setup Tag</strong><span class="hint">Win rate, average R &amp; expectancy per setup</span></div>
+          ${setupExpectancyRows.length ? `
+            <div class="table-scroll" style="margin-top:8px;">
+              <table class="data-table">
+                <thead><tr><th>Setup Tag</th><th class="r">Trades</th><th class="r">Win %</th><th class="r">Avg R</th><th class="r">Expectancy / Trade</th><th class="r">Net P&amp;L</th></tr></thead>
+                <tbody>
+                  ${setupExpectancyRows.map((row) => {
+                    const winPct = row.count ? (row.wins / row.count) * 100 : 0;
+                    const avgSetupR = row.rCnt ? (row.rSum / row.rCnt) : null;
+                    const expRs = row.count ? (row.pnl / row.count) : 0;
+                    return `<tr>
+                      <td><strong>${esc(row.name)}</strong></td>
+                      <td class="r num">${row.count}</td>
+                      <td class="r num">${fmtNum(winPct, 0)}%</td>
+                      <td class="r num ${avgSetupR != null ? (avgSetupR >= 0 ? "pos" : "neg") : ""}">${avgSetupR != null ? `${avgSetupR >= 0 ? "+" : ""}${fmtNum(avgSetupR, 2)}R` : "-"}</td>
+                      <td class="r num ${expRs >= 0 ? "pos" : "neg"}">${expRs >= 0 ? "+" : ""}&#8377;${Math.round(expRs).toLocaleString("en-IN")}</td>
+                      <td class="r num ${row.pnl >= 0 ? "pos" : "neg"}"><strong>${row.pnl >= 0 ? "+" : ""}&#8377;${Math.round(row.pnl).toLocaleString("en-IN")}</strong></td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>` : `<div class="empty-state-box" style="margin-top:8px;">Close trades with a <strong>Setup Tag</strong> (e.g. Tight Coil (1D)) to compare expectancy by setup.</div>`}
+        </div>
+
         <div class="sd-j-2col" style="margin-bottom:16px;">
           <div class="card-frame sd-panel-pad" id="sdJReport">
             <div class="sd-sub-head"><strong>Your report</strong><span class="hint">Read from your own closed trades</span></div>
@@ -644,7 +685,7 @@
             <label><span>Entry Price</span><input type="number" step="0.05" class="num-input" id="sdJEntry" value="${esc(editing?.entry ?? draft?.entry ?? "")}" required/></label>
             <label><span>Stop Loss</span><input type="number" step="0.05" class="num-input" id="sdJStop" value="${esc(editing?.stop ?? draft?.stop ?? "")}" required/></label>
             <label><span>Target</span><input type="number" step="0.05" class="num-input" id="sdJTarget" value="${esc(editing?.target ?? draft?.target ?? "")}"/></label>
-            <label><span>Quantity</span><input type="number" step="1" min="1" class="num-input" id="sdJQty" value="${esc(editing?.qty || "")}" required/></label>
+            <label><span>Quantity</span><input type="number" step="1" min="1" class="num-input" id="sdJQty" value="${esc(editing?.qty || draft?.qty || "")}" required/></label>
             <label><span>Status</span><select class="search-input sd-inp-sm" id="sdJStatus"><option value="Open"${editing?.status !== "Closed" ? " selected" : ""}>Open</option><option value="Closed"${editing?.status === "Closed" ? " selected" : ""}>Closed</option></select></label>
             <label><span>Exit Price</span><input type="number" step="0.05" class="num-input" id="sdJExit" value="${esc(editing?.exit || "")}"/></label>
             <label><span>Exit Date</span><input type="date" class="search-input sd-inp-sm" id="sdJExitDate" value="${esc(editing?.exitDate || "")}"/></label>

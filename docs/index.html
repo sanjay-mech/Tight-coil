@@ -40,10 +40,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261216f" as="style" />
+  <link rel="preload" href="style.css?v=20261216g" as="style" />
   <link rel="preload" href="alerts.js?v=20261212f" as="script" />
-  <link rel="preload" href="app.js?v=20261216c" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261216f" />
+  <link rel="preload" href="app.js?v=20261216d" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261216g" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
@@ -378,6 +378,9 @@
                   <button type="button" class="press filter-chip-btn" id="dryVolOnlyToggle" aria-pressed="false" title="Volume has dried up inside the coil" aria-label="Dry volume: Volume has dried up inside the coil">Dry volume</button>
                   <button type="button" class="press filter-chip-btn" id="starredOnlyToggle" aria-pressed="false" title="Only stocks in your watchlist" aria-label="Starred: Only stocks in your watchlist">Starred (<span id="starredCountBadge">0</span>)</button>
                   <button type="button" class="press filter-chip-btn" id="leadingSectorsToggle" aria-pressed="false" title="Industries in the current top 7" aria-label="Leading sectors only: Industries in the current top 7">Leading sectors only</button>
+                  <button type="button" class="press filter-chip-btn" id="fnoOnlyToggle" aria-pressed="false" title="Only F&amp;O eligible stocks">F&amp;O only</button>
+                  <button type="button" class="press filter-chip-btn" id="rsHighOnlyToggle" aria-pressed="false" title="Only stocks with RS Rating &ge; 80">RS &ge; 80</button>
+                  <button type="button" class="press filter-chip-btn" id="readyOnlyToggle" aria-pressed="false" title="Only 4/4 readiness setups">Ready 4/4</button>
                   <button type="button" class="press filter-chip-btn" id="bestSetupsBtn" aria-pressed="false" title="Highest readiness score first" aria-label="Best setups: Highest readiness score first">Best setups</button>
                 </div>
               </div>
@@ -425,6 +428,7 @@
                 </div>
                 <div class="sec-meta-right">
                   <div class="card-actions">
+                    <button type="button" class="press btn-sm" id="visualGridToggle" aria-pressed="false" title="Toggle 2x2 Mini-Chart Visual Grid">2&times;2 Grid</button>
                     <button type="button" class="press btn-sm" data-copy="breakouts">Copy symbols</button>
                     <button type="button" class="press btn-sm" data-copy-tv="breakouts">Copy for TradingView</button>
                     <button type="button" class="press btn-sm" data-dl-tv="breakouts">Download .txt for TradingView</button>
@@ -434,7 +438,8 @@
               </header>
 
               <div class="card-frame">
-                <div class="table-scroll">
+                <div id="breakoutVisualGrid" class="visual-grid hidden"></div>
+                <div class="table-scroll" id="breakoutTableWrap">
                   <table class="data-table" id="breakoutTable">
                     <tbody>
                       <tr><td><div class="skeleton skeleton-row"></div></td></tr>
@@ -659,6 +664,7 @@
                 <button type="button" class="press btn-sm alert-header-btn" id="inspectorAlertBtn" aria-pressed="false" title="Alert me when this triggers or enters the Breakouts table">&#128276; <span id="inspectorAlertLabel">Alert</span></button>
                 <button type="button" class="press btn-sm" id="shotBtn" title="Download PNG chart screenshot">Export PNG</button>
                 <button type="button" class="press btn-sm share-card-btn" id="shareCardBtn" title="Download branded @tradematricx setup card PNG">Share Card</button>
+                <button type="button" class="press btn-sm" id="inspectorSizeTradeBtn" title="Open Position Sizer with this setup's Entry &amp; Stop">Size Trade</button>
                 <button type="button" class="press btn-sm" id="inspectorLogTradeBtn" title="Pre-fill this setup into your Trade Journal">+ Log Trade</button>
                 <button type="button" class="press btn-sm" id="copyLinkBtn" title="Copy shareable link to this stock &amp; filters">Copy Link</button>
                 <button type="button" class="press btn-sm mobile-close-btn" id="closeMobileChartBtn" aria-label="Close chart drawer">Close &times;</button>
@@ -820,6 +826,6 @@
   <script src="alerts.js?v=20261212f"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
-  <script src="app.js?v=20261216c"></script>
+  <script src="app.js?v=20261216d"></script>
 </body>
 </html>

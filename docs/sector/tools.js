@@ -115,6 +115,13 @@
       rsError = err;
     }
 
+    const pendingDraft = window.__tcPendingToolsDraft || null;
+    if (pendingDraft) window.__tcPendingToolsDraft = null;
+    const draftMeta = {
+      symbol: (opts && opts.symbol) || (pendingDraft && pendingDraft.symbol) || "",
+      setup: (opts && opts.setup) || (pendingDraft && pendingDraft.setup) || "",
+    };
+
     const posCfg = app()?.getPosConfig?.() || {};
     const calcVals = {
       capital: posCfg.capital ?? 100000,
@@ -122,9 +129,9 @@
       rMult: posCfg.rMult ?? 2.0,
       brokerage: posCfg.brokerage ?? 40,
       maxPosPct: posCfg.maxPosPct ?? 25,
-      entry: (opts && opts.entry) || posCfg.entry || 500,
-      stop: (opts && opts.stop) || posCfg.stop || 475,
-      target: posCfg.target || "",
+      entry: (pendingDraft && pendingDraft.entry) || (opts && opts.entry) || posCfg.entry || 500,
+      stop: (pendingDraft && pendingDraft.stop) || (opts && opts.stop) || posCfg.stop || 475,
+      target: (pendingDraft && pendingDraft.target) || posCfg.target || "",
     };
 
     const stocksObj = (rsData && rsData.stocks) || {};
@@ -141,7 +148,7 @@
         </div>
 
         <div class="card-frame sd-panel-pad" style="margin-bottom:18px;" id="sdToolsCalcCard">
-          <div class="sd-sub-head"><strong>Position Size &amp; R:R Calculator</strong><span class="pill pill-muted">Educational Helper &middot; Not Advice</span></div>
+          <div class="sd-sub-head"><strong>Position Size &amp; R:R Calculator${draftMeta.symbol ? ` &middot; <span class="pill pill-accent">${esc(draftMeta.symbol)}</span>` : ""}</strong><span class="pill pill-muted">Educational Helper &middot; Not Advice</span></div>
           <div class="sd-calc-grid">
             <label><span>Capital (&#8377;)</span><input type="number" class="num-input" id="tcCap" value="${esc(calcVals.capital)}" step="5000"/></label>
             <label><span>Risk / Trade (%)</span><input type="number" class="num-input" id="tcRsk" value="${esc(calcVals.riskPct)}" step="0.25" min="0.1"/></label>
@@ -235,8 +242,22 @@
             <tbody>${res.ladder}</tbody>
           </table>
         </div>
-        <div class="hint" style="margin-top:6px;">Break-even (brokerage only): <strong>${fmtNum(res.breakEven)}</strong> &middot; All-in break-even (est. delivery taxes &amp; charges &#8377;${Math.round(res.estCharges.totalCharges).toLocaleString("en-IN")}, rates as of ${esc(res.estCharges.asof)}): <strong>${fmtNum(res.allInBreakEven)}</strong> &middot; Planning calculator, not advice.</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
+          <div class="hint" style="margin:0;">Break-even (brokerage only): <strong>${fmtNum(res.breakEven)}</strong> &middot; All-in break-even (est. delivery taxes &amp; charges &#8377;${Math.round(res.estCharges.totalCharges).toLocaleString("en-IN")}, rates as of ${esc(res.estCharges.asof)}): <strong>${fmtNum(res.allInBreakEven)}</strong> &middot; Planning calculator, not advice.</div>
+          <button type="button" class="press btn-sm" id="tcLogWithQtyBtn" title="Send this sized trade (${esc(res.qty)} shares) to your Trade Journal">+ Log with Qty (${esc(res.qty)})</button>
+        </div>
       `;
+      out.querySelector("#tcLogWithQtyBtn")?.addEventListener("click", () => {
+        window.__tcPendingJournalDraft = {
+          symbol: draftMeta.symbol || "",
+          entry: Number(vals.entry) || "",
+          stop: Number(vals.stop) || "",
+          target: res.targetPrice ? Number(Number(res.targetPrice).toFixed(2)) : "",
+          qty: res.qty > 0 ? res.qty : "",
+          setup: draftMeta.setup || "",
+        };
+        app()?.goTo?.("journal");
+      });
     }
 
     const TRADING_QUOTES = [
