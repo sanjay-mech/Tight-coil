@@ -69,6 +69,8 @@ jobs:
           if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
             git fetch origin data
             git checkout origin/data -- docs/data signals_log.csv || true
+            git checkout HEAD -- docs/data/sector/sector_map.json || true
+            git reset -- docs/data signals_log.csv || true
           fi
 
       - name: Set up Python
