@@ -361,8 +361,17 @@
     const acctSize = loadAccountSize();
     const jCfg = loadJournalCfg();
     let sectorMap = null;
-    try { sectorMap = await app()?.fetchSectorJson?.("sector_map").catch(() => null); } catch (e) {}
+    let rsData = null;
+    try {
+      [sectorMap, rsData] = await Promise.all([
+        app()?.fetchSectorJson?.("sector_map").catch(() => null),
+        app()?.fetchSectorJson?.("rs").catch(() => null),
+      ]);
+    } catch (e) {}
     const portRisk = computeOpenPortfolioRisk(open, acctSize, sectorMap);
+    const rsStocks = (rsData && rsData.stocks) || {};
+    const draft = (!getLocalState().journalEditingId && window.__tcPendingJournalDraft) ? window.__tcPendingJournalDraft : null;
+    if (draft) window.__tcPendingJournalDraft = null;
     const statsList = closed.map((t) => ({ t, ...computeTradeStats(t, jCfg) }));
     const winList = statsList.filter((s) => s.pnl != null && s.pnl > 0);
     const lossList = statsList.filter((s) => s.pnl != null && s.pnl <= 0);
@@ -592,6 +601,34 @@
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Concentration</span></div><div class="bento-val">${portRisk.warnings.length ? `${portRisk.warnings.length} alert` : "Balanced"}</div><div class="bento-sub">${portRisk.warnings.length ? esc(portRisk.warnings[0]) : "No industry has 2+ open trades"}</div></div>
           </div>
           ${portRisk.industries.length ? `<div class="hint" style="margin-top:8px;">By Industry: ${portRisk.industries.map((g) => `${esc(g.name)} (${g.count}, ${g.riskPct.toFixed(2)}%)`).join(" &middot; ")}</div>` : `<div class="hint" style="margin-top:8px;">No open trades. Add a trade without an exit price to track it here.</div>`}
+          ${open.length ? `
+            <div class="table-scroll" style="margin-top:10px;">
+              <table class="sd-flow-tbl">
+                <thead><tr><th>Open Symbol</th><th class="r">Entry</th><th class="r">CMP</th><th class="r">Stop</th><th class="r">Dist to SL</th><th class="r">Unrealized P&amp;L</th></tr></thead>
+                <tbody>
+                  ${open.map((t) => {
+                    const sym = String(t.symbol || "").toUpperCase();
+                    const entry = Number(t.entry || 0);
+                    const stop = Number(t.stop || 0);
+                    const qty = Number(t.qty || 0);
+                    const cmp = Number(rsStocks[sym]?.close || 0);
+                    const isShort = String(t.side || "Long") === "Short";
+                    const distSl = cmp > 0 && stop > 0 ? (isShort ? ((stop - cmp) / cmp) * 100 : ((cmp - stop) / cmp) * 100) : null;
+                    const unPnl = cmp > 0 && entry > 0 && qty > 0 ? (isShort ? (entry - cmp) * qty : (cmp - entry) * qty) : null;
+                    const riskPs = isShort ? (stop - entry) : (entry - stop);
+                    const unR = (cmp > 0 && entry > 0 && riskPs > 0) ? ((isShort ? entry - cmp : cmp - entry) / riskPs) : null;
+                    return `<tr>
+                      <td><strong>${esc(sym)}</strong></td>
+                      <td class="r num">${entry ? fmtNum(entry, 2) : "-"}</td>
+                      <td class="r num">${cmp ? fmtNum(cmp, 2) : "-"}</td>
+                      <td class="r num">${stop ? fmtNum(stop, 2) : "-"}</td>
+                      <td class="r num ${distSl != null && distSl <= 1.5 ? "neg" : ""}">${distSl != null ? `${distSl.toFixed(2)}%` : "-"}</td>
+                      <td class="r num ${unPnl != null ? (unPnl >= 0 ? "pos" : "neg") : ""}">${unPnl != null ? `${unPnl >= 0 ? "+" : ""}&#8377;${Math.round(unPnl).toLocaleString("en-IN")}${unR != null ? ` (${unR >= 0 ? "+" : ""}${unR.toFixed(2)}R)` : ""}` : "-"}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>` : ""}
         </div>
 
         <form class="card-frame sd-panel-pad sd-j-form" id="sdJournalForm" style="margin-bottom:16px;">
@@ -600,18 +637,18 @@
             ${editing ? `<button type="button" class="press btn-sm" id="sdJCancelEdit">Cancel Edit</button>` : ""}
           </div>
           <div class="sd-j-grid">
-            <label><span>Symbol</span><input type="text" class="search-input sd-inp-sm" id="sdJSym" value="${esc(editing?.symbol || "")}" placeholder="INFY" required/></label>
+            <label><span>Symbol</span><input type="text" class="search-input sd-inp-sm" id="sdJSym" value="${esc(editing?.symbol || draft?.symbol || "")}" placeholder="INFY" required/></label>
             <label><span>Side</span><select class="search-input sd-inp-sm" id="sdJSide"><option value="Long"${editing?.side !== "Short" ? " selected" : ""}>Long</option><option value="Short"${editing?.side === "Short" ? " selected" : ""}>Short</option></select></label>
             <label><span>Entry Date</span><input type="date" class="search-input sd-inp-sm" id="sdJEntryDate" value="${esc(editing?.entryDate || todayYmd)}"/></label>
             <label><span>Entry Time</span><input type="time" class="search-input sd-inp-sm" id="sdJEntryTime" value="${esc(editing?.entryTime || "")}"/></label>
-            <label><span>Entry Price</span><input type="number" step="0.05" class="num-input" id="sdJEntry" value="${esc(editing?.entry || "")}" required/></label>
-            <label><span>Stop Loss</span><input type="number" step="0.05" class="num-input" id="sdJStop" value="${esc(editing?.stop || "")}" required/></label>
-            <label><span>Target</span><input type="number" step="0.05" class="num-input" id="sdJTarget" value="${esc(editing?.target || "")}"/></label>
+            <label><span>Entry Price</span><input type="number" step="0.05" class="num-input" id="sdJEntry" value="${esc(editing?.entry ?? draft?.entry ?? "")}" required/></label>
+            <label><span>Stop Loss</span><input type="number" step="0.05" class="num-input" id="sdJStop" value="${esc(editing?.stop ?? draft?.stop ?? "")}" required/></label>
+            <label><span>Target</span><input type="number" step="0.05" class="num-input" id="sdJTarget" value="${esc(editing?.target ?? draft?.target ?? "")}"/></label>
             <label><span>Quantity</span><input type="number" step="1" min="1" class="num-input" id="sdJQty" value="${esc(editing?.qty || "")}" required/></label>
             <label><span>Status</span><select class="search-input sd-inp-sm" id="sdJStatus"><option value="Open"${editing?.status !== "Closed" ? " selected" : ""}>Open</option><option value="Closed"${editing?.status === "Closed" ? " selected" : ""}>Closed</option></select></label>
             <label><span>Exit Price</span><input type="number" step="0.05" class="num-input" id="sdJExit" value="${esc(editing?.exit || "")}"/></label>
             <label><span>Exit Date</span><input type="date" class="search-input sd-inp-sm" id="sdJExitDate" value="${esc(editing?.exitDate || "")}"/></label>
-            <label><span>Setup Tag</span><input type="text" class="search-input sd-inp-sm" id="sdJSetup" value="${esc(editing?.setup || "")}" placeholder="Tight Coil / VCP"/></label>
+            <label><span>Setup Tag</span><input type="text" class="search-input sd-inp-sm" id="sdJSetup" value="${esc(editing?.setup || draft?.setup || "")}" placeholder="Tight Coil / VCP"/></label>
             <label><span>Mistake Tag</span><input type="text" class="search-input sd-inp-sm" id="sdJMistake" value="${esc(editing?.mistakes || "")}" placeholder="Chased open / Wide stop"/></label>
             <label><span>Notes</span><input type="text" class="search-input sd-inp-sm" id="sdJNotes" value="${esc(editing?.notes || "")}" placeholder="Clean volume expansion"/></label>
           </div>

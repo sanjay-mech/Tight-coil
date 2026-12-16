@@ -537,14 +537,25 @@ def refresh_sector_data(
     Refresh ``docs/data/sector/*.json`` using NSE public data where available,
     preserving seeded JSONs cleanly for feeds/models that cannot be reproduced live.
     """
+    sector_dir = Path(sector_dir)
+    holidays: Set[str] = set()
+    hol_path = sector_dir.parent / "nse_holidays.json"
+    if hol_path.exists():
+        try:
+            hdata = json.loads(hol_path.read_text(encoding="utf-8"))
+            if isinstance(hdata, dict):
+                holidays = {str(x) for x in (hdata.get("holidays") or []) if x}
+            elif isinstance(hdata, list):
+                holidays = {str(x) for x in hdata if x}
+        except Exception:
+            holidays = set()
+
     now = now_ist()
     d = trade_date or now.date()
-    while d.weekday() >= 5:
+    while d.weekday() >= 5 or d.strftime("%Y-%m-%d") in holidays:
         d -= dt.timedelta(days=1)
     asof_ymd = d.strftime("%Y-%m-%d")
     ddmmyyyy = d.strftime("%d%m%Y")
-
-    sector_dir = Path(sector_dir)
     sector_dir.mkdir(parents=True, exist_ok=True)
     if cache_dir is not None:
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
@@ -803,6 +814,23 @@ def refresh_sector_data(
                 if mm_payload and mm_payload.get("series_30d"):
                     _atomic_write_json(sector_dir / "market_momentum.json", mm_payload, compact=True)
                     summary["updated"].append("market_momentum.json")
+                    # Also write lightweight docs/data/quotes.json to avoid 404s on static page load
+                    if idx_latest and idx_latest.get("indices"):
+                        key_idx = {"NIFTY 50", "NIFTY 500", "NIFTY MIDCAP 100", "NIFTY SMALLCAP 100", "NIFTY MIDSMALLCAP 400"}
+                        q_rows = [
+                            {"name": r.get("sector") or r.get("name"), "chg_pct": r.get("ret_1d_pct")}
+                            for r in idx_latest["indices"]
+                            if str(r.get("sector") or r.get("name") or "").strip().upper() in key_idx
+                        ][:4]
+                        if q_rows:
+                            quotes_payload = {
+                                "state": "FINAL",
+                                "asof_ist": f"{data_asof} EOD",
+                                "mm_today": mm_payload.get("mm_today"),
+                                "quotes": q_rows,
+                            }
+                            _atomic_write_json(sector_dir.parent / "quotes.json", quotes_payload, compact=True)
+                            summary["updated"].append("quotes.json")
             except Exception as mm_exc:
                 log.warning("Market momentum build skipped (%s)", mm_exc)
             try:

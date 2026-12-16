@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261216b";
+  const SECTOR_ASSET_VER = "20261216c";
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "sectors", "rotation", "swing", "journal", "tools", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools"]);
@@ -3235,6 +3235,36 @@
       announce(on ? `Breakout alert enabled for ${state.selectedSymbol}` : `Breakout alert removed for ${state.selectedSymbol}`);
     });
 
+    document.getElementById("inspectorLogTradeBtn")?.addEventListener("click", () => {
+      const sym = String(state.selectedSymbol || "").trim().toUpperCase();
+      if (!sym) return;
+      const tfKey = String(state.chartTf || "1d").toLowerCase();
+      const cached = state.chartDataCache.get(sym);
+      const tfBars = cached && cached.timeframes ? (cached.timeframes[tfKey] || cached.timeframes[state.chartTf]) : null;
+      const evalRow = (tfBars && tfBars.eval)
+        || (Array.isArray(state.evaluations)
+          ? state.evaluations.find((r) => String(r.symbol || "").toUpperCase() === sym && String(r.timeframe || "").toLowerCase() === tfKey)
+          : null);
+      const lastCandle = tfBars && Array.isArray(tfBars.candles) && tfBars.candles.length
+        ? tfBars.candles[tfBars.candles.length - 1]
+        : null;
+      const closePx = Number(evalRow?.close ?? lastCandle?.close ?? 0);
+      const entryPx = Number(evalRow?.breakout_level ?? closePx) || closePx;
+      const stopPx = Number(evalRow?.stop ?? evalRow?.coil_low ?? 0);
+      const riskPs = (entryPx > 0 && stopPx > 0 && entryPx > stopPx) ? (entryPx - stopPx) : 0;
+      const targetPx = Number(evalRow?.target_2r) > 0
+        ? Number(Number(evalRow.target_2r).toFixed(2))
+        : (riskPs > 0 ? Number((entryPx + 2 * riskPs).toFixed(2)) : "");
+      window.__tcPendingJournalDraft = {
+        symbol: sym,
+        entry: entryPx ? Number(entryPx.toFixed(2)) : "",
+        stop: stopPx ? Number(stopPx.toFixed(2)) : "",
+        target: targetPx,
+        setup: `Tight Coil (${tfKey.toUpperCase()})`,
+      };
+      goTo("journal");
+    });
+
     document.getElementById("mobMoreHowItWorks")?.addEventListener("click", (e) => {
       closeMobileMoreSheet(false);
       openDrawer(document.getElementById("mobileMoreBtn") || e.currentTarget);
@@ -4653,7 +4683,8 @@
       }
       const rawSt = String(data.state || "FINAL").toUpperCase();
       const stLabel = (rawSt === "FINAL" || rawSt === "STALE" || rawSt === "DELAYED") ? rawSt : "DELAYED";
-      renderQuotesStrip(slot, stLabel, data.asof_ist || "", quotes);
+      const mmInfo = data.mm_today != null ? { mm_today: data.mm_today } : null;
+      renderQuotesStrip(slot, stLabel, data.asof_ist || "", quotes, mmInfo);
       if (stLabel === "FINAL" && quotesTimer) {
         clearInterval(quotesTimer);
         quotesTimer = null;
