@@ -398,6 +398,7 @@
               <th class="sortable" data-f-sort="from_52w_pct">Off 52W%</th>
               <th class="sortable" data-f-sort="sector">Industry</th>
               <th>Swing Status</th>
+              <th>Action</th>
             </tr></thead>
             <tbody>
               ${slice.length ? slice.map((r) => `
@@ -409,7 +410,8 @@
                   <td class="num">${fmtNum(r.from_52w_pct, 1)}%</td>
                   <td>${esc(r.sector || "-")}</td>
                   <td>${r.hasDaily ? '<span class="tag tag-confirmed">Daily</span> ' : ""}${r.hasWeekly ? '<span class="tag tag-forming">Weekly</span>' : (!r.hasDaily ? '<span class="muted-dash">-</span>' : "")}</td>
-                </tr>`).join("") : `<tr><td colspan="7" class="empty-row"><div class="empty-state-box">No stocks match your finder criteria.</div></td></tr>`}
+                  <td data-stop-row><button type="button" class="press btn-sm" data-tool-size="${esc(r.sym)}" data-tool-cmp="${esc(r.close)}">Size</button></td>
+                </tr>`).join("") : `<tr><td colspan="8" class="empty-row"><div class="empty-state-box">No stocks match your finder criteria.</div></td></tr>`}
             </tbody>
           </table>
         </div>
@@ -434,6 +436,25 @@
       });
       finderHost.querySelector("#sdFindPrev")?.addEventListener("click", () => { getLocalState().finderPage -= 1; renderFinderRows(); });
       finderHost.querySelector("#sdFindNext")?.addEventListener("click", () => { getLocalState().finderPage += 1; renderFinderRows(); });
+      finderHost.querySelectorAll("[data-tool-size]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const sym = String(btn.getAttribute("data-tool-size") || "").trim().toUpperCase();
+          const cmp = Number(btn.getAttribute("data-tool-cmp") || 0);
+          if (!sym || !(cmp > 0)) return;
+          draftMeta.symbol = sym;
+          const headStrong = host.querySelector("#sdToolsCalcCard .sd-sub-head strong");
+          if (headStrong) headStrong.innerHTML = `Position Size &amp; R:R Calculator &middot; <span class="pill pill-accent">${esc(sym)}</span>`;
+          const entEl = host.querySelector("#tcEnt");
+          const slEl = host.querySelector("#tcSl");
+          const tgtEl = host.querySelector("#tcTgt");
+          if (entEl) entEl.value = cmp.toFixed(2);
+          if (slEl) slEl.value = (cmp * 0.95).toFixed(2);
+          if (tgtEl) tgtEl.value = "";
+          updateToolsCalc();
+          host.querySelector("#sdToolsCalcCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      });
       wireSdInteractive(finderHost);
     }
 

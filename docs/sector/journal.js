@@ -360,10 +360,14 @@
     const open = trades.filter((t) => t.status !== "Closed");
     const acctSize = loadAccountSize();
     const jCfg = loadJournalCfg();
-    const [sectorMap, rsData] = await Promise.all([
+    const [sectorMap, rsData, mmData] = await Promise.all([
       app()?.fetchSectorJson?.("sector_map").catch(() => null),
       app()?.fetchSectorJson?.("rs").catch(() => null),
-    ]).catch(() => [null, null]);
+      app()?.fetchSectorJson?.("market_momentum").catch(() => null),
+    ]).catch(() => [null, null, null]);
+    const currentMm = Number.isFinite(Number(mmData?.mm_today))
+      ? Number(mmData.mm_today)
+      : (Number.isFinite(Number(window.__tcLatestMm)) ? Number(window.__tcLatestMm) : null);
 
     // Cache 10 EMA per open profitable symbol from data/charts/<SYM>.json (non-blocking if missing)
     const ema10Cache = (window.__tcJournalEma10Cache = window.__tcJournalEma10Cache || {});
@@ -655,6 +659,78 @@
               </table>
             </div>` : `<div class="empty-state-box" style="margin-top:8px;">Close trades with a <strong>Setup Tag</strong> (e.g. Tight Coil (1D)) to compare expectancy by setup.</div>`}
         </div>
+
+        ${(() => {
+          const rBins = [
+            { label: "< -1R", test: (r) => r < -1, cls: "neg" },
+            { label: "-1R to 0R", test: (r) => r >= -1 && r < 0, cls: "neg" },
+            { label: "0R to 1R", test: (r) => r >= 0 && r < 1, cls: "pos" },
+            { label: "1R to 2R", test: (r) => r >= 1 && r < 2, cls: "pos" },
+            { label: "2R to 3R", test: (r) => r >= 2 && r < 3, cls: "pos" },
+            { label: "3R+", test: (r) => r >= 3, cls: "pos" },
+          ];
+          const rCounts = rBins.map((b) => ({
+            ...b,
+            count: statsList.filter((s) => s.rMult != null && Number.isFinite(s.rMult) && b.test(s.rMult)).length,
+          }));
+          const maxRCount = Math.max(1, ...rCounts.map((x) => x.count));
+
+          const mmBuckets = [
+            { label: "Weak / Cash (MM < 12)", test: (m) => m < 12 },
+            { label: "Selective (MM 12–15)", test: (m) => m >= 12 && m < 15 },
+            { label: "Healthy / Strong (MM 15+)", test: (m) => m >= 15 },
+            { label: "Untagged", test: (m) => m == null || !Number.isFinite(m) },
+          ].map((b) => {
+            const list = statsList.filter((s) => {
+              const mv = s.t.mmAtEntry != null && s.t.mmAtEntry !== "" ? Number(s.t.mmAtEntry) : null;
+              return b.label === "Untagged" ? b.test(mv) : (mv != null && Number.isFinite(mv) && b.test(mv));
+            });
+            const winsCnt = list.filter((s) => (s.pnl || 0) > 0).length;
+            const pnlSum = list.reduce((a, s) => a + (s.pnl || 0), 0);
+            const rItems = list.filter((s) => s.rMult != null && Number.isFinite(s.rMult));
+            const avgRVal = rItems.length ? rItems.reduce((a, s) => a + s.rMult, 0) / rItems.length : null;
+            return { label: b.label, count: list.length, winPct: list.length ? (winsCnt / list.length) * 100 : null, avgR: avgRVal, pnl: pnlSum };
+          }).filter((row) => row.count > 0);
+
+          return `
+            <div class="sd-j-2col" style="margin-bottom:16px;">
+              <div class="card-frame sd-panel-pad" id="sdJRDistCard">
+                <div class="sd-sub-head"><strong>R-Multiple Distribution</strong><span class="hint">Closed trades binned by R</span></div>
+                <div style="display:grid;gap:8px;margin-top:10px;">
+                  ${rCounts.map((b) => {
+                    const pct = Math.round((b.count / maxRCount) * 100);
+                    return `
+                      <div style="display:grid;grid-template-columns:72px 1fr 28px;align-items:center;gap:8px;font-size:12px;">
+                        <span class="num">${esc(b.label)}</span>
+                        <div style="height:10px;border-radius:999px;background:var(--surface-2, var(--surface));border:1px solid var(--border);overflow:hidden;">
+                          <div style="width:${b.count ? Math.max(6, pct) : 0}%;height:100%;background:${b.cls === "pos" ? "var(--pos, #22c55e)" : "var(--neg, #ef4444)"};"></div>
+                        </div>
+                        <strong class="num" style="text-align:right;">${b.count}</strong>
+                      </div>`;
+                  }).join("")}
+                </div>
+              </div>
+              <div class="card-frame sd-panel-pad" id="sdJMmRegimeCard">
+                <div class="sd-sub-head"><strong>Performance by MM Regime</strong><span class="hint">Auto-tagged on new trades${currentMm != null ? ` (Today: MM ${currentMm.toFixed(2)})` : ""}</span></div>
+                ${mmBuckets.length ? `
+                  <div class="table-scroll" style="margin-top:8px;">
+                    <table class="data-table">
+                      <thead><tr><th>MM Regime</th><th class="r">Trades</th><th class="r">Win %</th><th class="r">Avg R</th><th class="r">Net P&amp;L</th></tr></thead>
+                      <tbody>
+                        ${mmBuckets.map((row) => `
+                          <tr>
+                            <td><strong>${esc(row.label)}</strong></td>
+                            <td class="r num">${row.count}</td>
+                            <td class="r num">${row.winPct != null ? `${fmtNum(row.winPct, 0)}%` : "-"}</td>
+                            <td class="r num ${row.avgR != null ? (row.avgR >= 0 ? "pos" : "neg") : ""}">${row.avgR != null ? `${row.avgR >= 0 ? "+" : ""}${fmtNum(row.avgR, 2)}R` : "-"}</td>
+                            <td class="r num ${row.pnl >= 0 ? "pos" : "neg"}"><strong>${row.pnl >= 0 ? "+" : ""}&#8377;${Math.round(row.pnl).toLocaleString("en-IN")}</strong></td>
+                          </tr>`).join("")}
+                      </tbody>
+                    </table>
+                  </div>` : `<div class="empty-state-box" style="margin-top:8px;">Close trades to see win rate and R expectancy across MM regimes.</div>`}
+              </div>
+            </div>`;
+        })()}
 
         ${(() => {
           const dayMap = new Map();
@@ -1056,6 +1132,7 @@
         setup: String(host.querySelector("#sdJSetup").value || "").trim(),
         mistakes: String(host.querySelector("#sdJMistake").value || "").trim(),
         notes: String(host.querySelector("#sdJNotes").value || "").trim(),
+        mmAtEntry: editing && editing.mmAtEntry != null ? editing.mmAtEntry : currentMm,
       };
       const list = loadJournal();
       if (editing) {

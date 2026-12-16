@@ -4984,13 +4984,36 @@
       return;
     }
     const mmVal = mmInfo && Number.isFinite(Number(mmInfo.mm_today)) ? Number(mmInfo.mm_today) : null;
+    if (mmVal != null) window.__tcLatestMm = mmVal;
     const dotCls = mmVal == null ? "" : mmVal >= 15 ? "is-sup" : mmVal >= 9.5 ? "is-mix" : "is-cau";
     const mmHtml = mmVal != null
       ? `<button type="button" class="qs-mm-pill" id="qsMmJumpBtn" title="Market Momentum (10D sum of 4.5%+ movers / 100) · Click to view Market momentum"><span class="qs-mm-dot ${dotCls}"></span>MM ${mmVal.toFixed(2)}</button>`
       : "";
+    let closedBadgeHtml = "";
+    try {
+      const clk = getIstClock();
+      if (!clk.isMarketOpen) {
+        const hols = new Set((window.TightCoilAlerts && window.TightCoilAlerts.NSE_HOLIDAYS) || []);
+        const istBase = new Date(Date.now() + 5.5 * 3600 * 1000);
+        const minsNow = clk.hour * 60 + clk.minute;
+        let offset = (clk.isTradingDay && minsNow < (9 * 60 + 15)) ? 0 : 1;
+        let nextDayLbl = "Mon";
+        for (let i = 0; i < 10; i += 1) {
+          const cand = new Date(istBase.getTime() + (offset + i) * 86400000);
+          const dow = cand.getUTCDay();
+          const ymd = cand.toISOString().slice(0, 10);
+          if (dow !== 0 && dow !== 6 && !hols.has(ymd)) {
+            nextDayLbl = cand.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+            break;
+          }
+        }
+        closedBadgeHtml = `<span class="qs-badge" title="NSE regular hours: Mon-Fri 09:15-15:30 IST">Market Closed &middot; Next ${esc(nextDayLbl)} 09:15 IST</span>`;
+      }
+    } catch (e) {}
     slot.classList.remove("hidden");
     slot.innerHTML = `
       <span class="qs-badge">${esc(stLabel)}${asofTxt ? ` &middot; ${esc(asofTxt)}` : ""}</span>
+      ${closedBadgeHtml}
       ${mmHtml}
       ${quotes.map((q) => {
         const chg = Number(q.chg_pct);
