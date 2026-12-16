@@ -1489,10 +1489,19 @@ def run_export(
                 rvol_val = float(bk.rvol_ratio if bk.rvol_ratio is not None else bk.vol_ratio)
                 vol_icon = "🔥" if rvol_val >= 1.5 else "📊"
                 sym_esc = _html.escape(str(bk.symbol))
+                sym_link = f'<a href="https://trade-matrix.pages.dev/?sym={sym_esc}&amp;tf={_html.escape(tf_key.lower())}"><b>{sym_esc}</b></a>'
+                sec_raw = sector_map.get(bk.symbol, "") if isinstance(sector_map, dict) else ""
+                if isinstance(sec_raw, dict):
+                    sec_raw = sec_raw.get("sector") or ""
+                sec_txt = _html.escape(str(sec_raw or "").strip())
+                conf_raw = (confluence_by_tf.get((bk.symbol, bk.timeframe)) if isinstance(confluence_by_tf, dict) else "") or ""
+                meta_bits = [b for b in [sec_txt if sec_txt and sec_txt != "Other" else "", f"{getattr(bk, 'readiness_score', 0)}/4", conf_raw if conf_raw and conf_raw != "-" else ""] if b]
+                meta_str = f" <i>({' · '.join(meta_bits)})</i>" if meta_bits else ""
                 alert_lines.append(
-                    f"{st_icon} <b>{sym_esc}</b> · <code>{coil_tag}</code> · {st_txt}\n"
-                    f"   Cmp <b>₹{bk.close:,.2f}</b> | BO ₹{bk.breakout_level:,.2f} | SL ₹{bk.coil_low:,.2f}\n"
-                    f"   Risk <b>{bk.risk_pct:.2f}%</b> | 🎯 2R <b>₹{t2r:,.2f}</b> | {vol_icon} Vol {rvol_val:.2f}x"
+                    f"{st_icon} {sym_link}{meta_str}\n"
+                    f"   <code>{coil_tag}</code> · {st_txt} · {vol_icon} Vol {rvol_val:.2f}x\n"
+                    f"   CMP <code>₹{bk.close:,.2f}</code> | BO <code>₹{bk.breakout_level:,.2f}</code> | SL <code>₹{bk.coil_low:,.2f}</code>\n"
+                    f"   Risk <b>{bk.risk_pct:.2f}%</b> | 🎯 2R <b>₹{t2r:,.2f}</b>"
                 )
         alert_lines.append("")
         alert_lines.append("━━━━━━━━━━━━━━")
@@ -1517,6 +1526,9 @@ def run_export(
             f"📊 <b>Tight-Coil Daily Close Wrap</b> ({today_iso})",
             "🏷 @tradematricx · EOD Summary",
         ]
+        mkt_wrap_ctx = _load_telegram_market_context(output_dir, html_mode=True)
+        if mkt_wrap_ctx:
+            wrap_lines.append(mkt_wrap_ctx)
         try:
             fd_path = output_dir / "fii_dii.json"
             if fd_path.exists():
@@ -1539,13 +1551,16 @@ def run_export(
             pass
         if b1d:
             wrap_lines.append("")
-            wrap_lines.append("🔥 <b>1D Breakouts:</b> " + ", ".join(f"<b>{_html.escape(e.symbol)}</b> (₹{e.close:,.1f})" for e in b1d[:8]))
+            wrap_lines.append(
+                "🔥 <b>1D Breakouts:</b> "
+                + ", ".join(f'<a href="https://trade-matrix.pages.dev/?sym={_html.escape(e.symbol)}"><b>{_html.escape(e.symbol)}</b></a> (₹{e.close:,.1f})' for e in b1d[:8])
+            )
         top_w = [e for e in w1d if e.is_tight_coil][:6]
         if top_w:
             wrap_lines.append("")
             wrap_lines.append(
                 "🎯 <b>Top Tight Coils for Tomorrow:</b>\n"
-                + "\n".join(f"• <b>{_html.escape(e.symbol)}</b> — {e.readiness_score}/4 · Dist {e.dist_to_breakout_pct:.2f}%" for e in top_w)
+                + "\n".join(f'• <a href="https://trade-matrix.pages.dev/?sym={_html.escape(e.symbol)}"><b>{_html.escape(e.symbol)}</b></a> — {e.readiness_score}/4 · Dist {e.dist_to_breakout_pct:.2f}%' for e in top_w)
             )
         wrap_lines.append("")
         wrap_lines.append('🔎 <a href="https://trade-matrix.pages.dev/">Open Screener</a> · ⚠️ <i>Educational only</i>')
@@ -1892,6 +1907,26 @@ def build_premarket_digest(output_dir: Path) -> str:
     mkt_ctx = _load_telegram_market_context(Path(output_dir), html_mode=False)
     if mkt_ctx:
         lines.append(mkt_ctx)
+    try:
+        fd_path = Path(output_dir) / "fii_dii.json"
+        if fd_path.exists():
+            fd_doc = json.loads(fd_path.read_text(encoding="utf-8"))
+            lc = fd_doc.get("latest_cash") or {}
+            fii_n = (lc.get("fii") or {}).get("net")
+            dii_n = (lc.get("dii") or {}).get("net")
+            fii_lp = ((((fd_doc.get("latest_oi") or {}).get("participants") or {}).get("FII") or {}).get("fut_idx_long_pct"))
+            vix_d = fd_doc.get("india_vix") or {}
+            fd_bits = []
+            if fii_n is not None and dii_n is not None:
+                fd_bits.append(f"FII {float(fii_n):+,.0f} Cr | DII {float(dii_n):+,.0f} Cr")
+            if fii_lp is not None:
+                fd_bits.append(f"FII Fut {float(fii_lp):.1f}% Long")
+            if vix_d.get("last") is not None:
+                fd_bits.append(f"VIX {float(vix_d['last']):.2f} ({vix_d.get('regime') or ''})")
+            if fd_bits:
+                lines.append("🏦 " + " · ".join(fd_bits))
+    except Exception:
+        pass
 
     top5_hc = clusters.get("top5_industries") or []
     if top5_hc:
