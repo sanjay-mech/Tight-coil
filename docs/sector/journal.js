@@ -671,6 +671,41 @@
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Concentration</span></div><div class="bento-val">${portRisk.warnings.length ? `${portRisk.warnings.length} alert` : "Balanced"}</div><div class="bento-sub">${portRisk.warnings.length ? esc(portRisk.warnings[0]) : "No industry has 2+ open trades"}</div></div>
           </div>
           ${portRisk.industries.length ? `<div class="hint" style="margin-top:8px;">By Industry: ${portRisk.industries.map((g) => `${esc(g.name)} (${g.count}, ${g.riskPct.toFixed(2)}%)`).join(" &middot; ")}</div>` : `<div class="hint" style="margin-top:8px;">No open trades. Add a trade without an exit price to track it here.</div>`}
+          ${(() => {
+            const symMetaMap = (sectorMap && sectorMap.symbols) || {};
+            const secRiskMap = new Map();
+            let totSecRisk = 0;
+            open.forEach((t) => {
+              const sym = String(t.symbol || "").toUpperCase();
+              const e = Number(t.entry || 0), sl = Number(t.stop || 0), q = Number(t.qty || 0);
+              if (!(e > 0 && sl > 0 && q > 0)) return;
+              const rRs = (String(t.side || "Long") === "Short" ? Math.max(0, sl - e) : Math.max(0, e - sl)) * q;
+              if (rRs <= 0) return;
+              const secNm = (symMetaMap[sym] && symMetaMap[sym].sector) || "Unclassified";
+              secRiskMap.set(secNm, (secRiskMap.get(secNm) || 0) + rRs);
+              totSecRisk += rRs;
+            });
+            if (!(totSecRisk > 0)) return "";
+            const palette = ["#3b82f6", "#f59e0b", "#10b981", "#ec4899", "#8b5cf6", "#14b8a6", "#64748b"];
+            const secRows = Array.from(secRiskMap.entries()).sort((a, b) => b[1] - a[1]);
+            return `
+              <div id="sdJSectorRiskBar" style="margin-top:10px;">
+                <div style="display:flex;height:10px;border-radius:999px;overflow:hidden;border:1px solid var(--border);background:var(--surface-2, var(--surface));">
+                  ${secRows.map(([nm, rRs], idx) => {
+                    const pct = (rRs / totSecRisk) * 100;
+                    const col = palette[idx % palette.length];
+                    return `<div title="${esc(nm)}: ${pct.toFixed(1)}% of open risk" style="width:${pct.toFixed(2)}%;background:${col};"></div>`;
+                  }).join("")}
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:var(--ink-soft);">
+                  ${secRows.map(([nm, rRs], idx) => {
+                    const pct = (rRs / totSecRisk) * 100;
+                    const col = palette[idx % palette.length];
+                    return `<span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:2px;background:${col};display:inline-block;"></span><strong>${esc(nm)}</strong> ${pct.toFixed(0)}%</span>`;
+                  }).join("")}
+                </div>
+              </div>`;
+          })()}
           ${open.length ? `
             <div class="table-scroll" style="margin-top:10px;">
               <table class="sd-flow-tbl">
@@ -687,11 +722,12 @@
                     const unPnl = cmp > 0 && entry > 0 && qty > 0 ? (isShort ? (entry - cmp) * qty : (cmp - entry) * qty) : null;
                     const riskPs = isShort ? (stop - entry) : (entry - stop);
                     const unR = (cmp > 0 && entry > 0 && riskPs > 0) ? ((isShort ? entry - cmp : cmp - entry) / riskPs) : null;
+                    const canMoveBe = unR != null && unR >= 1.5 && entry > 0 && ((isShort && stop > entry) || (!isShort && stop < entry));
                     return `<tr>
                       <td><strong>${esc(sym)}</strong></td>
                       <td class="r num">${entry ? fmtNum(entry, 2) : "-"}</td>
                       <td class="r num">${cmp ? fmtNum(cmp, 2) : "-"}</td>
-                      <td class="r num">${stop ? fmtNum(stop, 2) : "-"}</td>
+                      <td class="r num">${stop ? fmtNum(stop, 2) : "-"}${canMoveBe ? ` <button type="button" class="press btn-sm" data-j-move-be="${esc(t.id)}" title="Raise Stop-Loss to Break-Even (${fmtNum(entry, 2)})" style="margin-left:4px;padding:2px 6px;font-size:11px;">Move SL &rarr; BE</button>` : ""}</td>
                       <td class="r num ${distSl != null && distSl <= 1.5 ? "neg" : ""}">${distSl != null ? `${distSl.toFixed(2)}%` : "-"}</td>
                       <td class="r num ${unPnl != null ? (unPnl >= 0 ? "pos" : "neg") : ""}">${unPnl != null ? `${unPnl >= 0 ? "+" : ""}&#8377;${Math.round(unPnl).toLocaleString("en-IN")}${unR != null ? ` (${unR >= 0 ? "+" : ""}${unR.toFixed(2)}R)` : ""}` : "-"}</td>
                     </tr>`;
@@ -959,6 +995,20 @@
       b.addEventListener("click", () => {
         getLocalState().journalFilter = b.getAttribute("data-j-filt") || "ALL";
         renderJournalView(host);
+      });
+    });
+
+    host.querySelectorAll("[data-j-move-be]").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = b.getAttribute("data-j-move-be");
+        const list = loadJournal();
+        const idx = list.findIndex((x) => x.id === id);
+        if (idx < 0 || !(Number(list[idx].entry) > 0)) return;
+        list[idx] = { ...list[idx], stop: Number(list[idx].entry) };
+        saveJournal(list);
+        renderJournalView(host);
+        app()?.announce?.(`Moved SL to break-even for ${list[idx].symbol}`);
       });
     });
 

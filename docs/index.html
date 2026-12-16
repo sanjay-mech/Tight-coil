@@ -42,7 +42,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="preload" href="style.css?v=20261216j" as="style" />
   <link rel="preload" href="alerts.js?v=20261212f" as="script" />
-  <link rel="preload" href="app.js?v=20261216f" as="script" />
+  <link rel="preload" href="app.js?v=20261216g" as="script" />
   <link rel="stylesheet" href="style.css?v=20261216j" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
@@ -381,7 +381,12 @@
                   <button type="button" class="press filter-chip-btn" id="fnoOnlyToggle" aria-pressed="false" title="Only F&amp;O eligible stocks">F&amp;O only</button>
                   <button type="button" class="press filter-chip-btn" id="rsHighOnlyToggle" aria-pressed="false" title="Only stocks with RS Rating &ge; 80">RS &ge; 80</button>
                   <button type="button" class="press filter-chip-btn" id="readyOnlyToggle" aria-pressed="false" title="Only 4/4 readiness setups">Ready 4/4</button>
+                  <button type="button" class="press filter-chip-btn" id="multiTfOnlyToggle" aria-pressed="false" title="Only stocks aligned on 2+ timeframes">Multi-TF</button>
                   <button type="button" class="press filter-chip-btn" id="bestSetupsBtn" aria-pressed="false" title="Highest readiness score first" aria-label="Best setups: Highest readiness score first">Best setups</button>
+                  <span class="toolbar-div" aria-hidden="true"></span>
+                  <button type="button" class="press filter-chip-btn" id="presetALeadersBtn" title="Preset: Tight Coil + Dry Vol + Leading Sectors + RS &ge; 80 + Best Setups">A+ Leaders</button>
+                  <button type="button" class="press filter-chip-btn" id="presetFnoSqueezeBtn" title="Preset: F&amp;O + Tight Coil + Ready 4/4">F&amp;O Squeeze</button>
+                  <button type="button" class="press filter-chip-btn" id="presetResetBtn" title="Clear all quick filters">Reset</button>
                 </div>
               </div>
             </div>
@@ -828,6 +833,6 @@
   <script src="alerts.js?v=20261212f"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
-  <script src="app.js?v=20261216f"></script>
+  <script src="app.js?v=20261216g"></script>
 </body>
 </html>

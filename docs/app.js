@@ -40,6 +40,7 @@
     fnoOnly: false,
     rsHighOnly: false,
     readyOnly: false,
+    multiTfOnly: false,
     visualGrid: false,
     sectorFilter: "ALL",
     industryFilter: "ALL",
@@ -843,6 +844,7 @@
       if (state.leadingOnly && !isTop7SectorRow(r)) return false;
       if (state.fnoOnly && !String(r.universe || "").includes("F&O")) return false;
       if (state.readyOnly && (Number(r.readiness_score) || 0) < 4) return false;
+      if (state.multiTfOnly && !String(r.confluence || "").includes("+")) return false;
       if (state.rsHighOnly) {
         const symKey = String(r.symbol || "").toUpperCase();
         const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
@@ -3608,6 +3610,73 @@
       syncChipBtn("readyOnlyToggle", state.readyOnly);
       renderTables();
     });
+    document.getElementById("multiTfOnlyToggle")?.addEventListener("click", () => {
+      state.multiTfOnly = !state.multiTfOnly;
+      syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
+      renderTables();
+    });
+    function syncAllFilterChips() {
+      syncChipBtn("tightOnlyToggle", state.tightOnly);
+      syncChipBtn("dryVolOnlyToggle", state.dryVolOnly);
+      syncChipBtn("starredOnlyToggle", state.starredOnly);
+      syncChipBtn("leadingSectorsToggle", state.leadingOnly);
+      syncChipBtn("fnoOnlyToggle", state.fnoOnly);
+      syncChipBtn("rsHighOnlyToggle", state.rsHighOnly);
+      syncChipBtn("readyOnlyToggle", state.readyOnly);
+      syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
+      const bestBtn = document.getElementById("bestSetupsBtn");
+      if (bestBtn) {
+        bestBtn.classList.toggle("active", state.bestSetups);
+        bestBtn.setAttribute("aria-pressed", state.bestSetups ? "true" : "false");
+      }
+    }
+    document.getElementById("presetALeadersBtn")?.addEventListener("click", async () => {
+      state.tightOnly = true;
+      state.dryVolOnly = true;
+      state.leadingOnly = true;
+      state.rsHighOnly = true;
+      state.fnoOnly = false;
+      state.readyOnly = false;
+      state.multiTfOnly = false;
+      state.bestSetups = true;
+      if (!state.sectorMeta.rsMap) {
+        try {
+          const res = await fetch("data/sector/rs.json", { cache: "no-store" });
+          const rsDoc = res.ok ? await res.json() : null;
+          state.sectorMeta.rsMap = (rsDoc && rsDoc.stocks) || {};
+        } catch (err) {}
+      }
+      syncAllFilterChips();
+      renderTables();
+      announce("Applied A+ Leaders preset");
+    });
+    document.getElementById("presetFnoSqueezeBtn")?.addEventListener("click", () => {
+      state.tightOnly = true;
+      state.dryVolOnly = false;
+      state.leadingOnly = false;
+      state.rsHighOnly = false;
+      state.fnoOnly = true;
+      state.readyOnly = true;
+      state.multiTfOnly = false;
+      state.bestSetups = true;
+      syncAllFilterChips();
+      renderTables();
+      announce("Applied F&O Squeeze preset");
+    });
+    document.getElementById("presetResetBtn")?.addEventListener("click", () => {
+      state.tightOnly = false;
+      state.dryVolOnly = false;
+      state.starredOnly = false;
+      state.leadingOnly = false;
+      state.fnoOnly = false;
+      state.rsHighOnly = false;
+      state.readyOnly = false;
+      state.multiTfOnly = false;
+      state.bestSetups = false;
+      syncAllFilterChips();
+      setSearchQuery("");
+      announce("Reset scanner filters");
+    });
     document.getElementById("visualGridToggle")?.addEventListener("click", () => {
       state.visualGrid = !state.visualGrid;
       syncChipBtn("visualGridToggle", state.visualGrid);
@@ -3832,6 +3901,29 @@
           e.preventDefault();
           stepSymbolSelection(-1);
           return;
+        }
+        if (state.selectedSymbol && state.activeNav === "scanner") {
+          const keyL = e.key.toLowerCase();
+          if (keyL === "s") {
+            e.preventDefault();
+            toggleStar(state.selectedSymbol);
+            return;
+          }
+          if (keyL === "a") {
+            e.preventDefault();
+            document.getElementById("inspectorAlertBtn")?.click();
+            return;
+          }
+          if (keyL === "t") {
+            e.preventDefault();
+            document.getElementById("inspectorSizeTradeBtn")?.click();
+            return;
+          }
+          if (keyL === "l") {
+            e.preventDefault();
+            document.getElementById("inspectorLogTradeBtn")?.click();
+            return;
+          }
         }
       }
       if (e.key === "Escape") {
