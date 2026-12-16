@@ -69,12 +69,12 @@ from screener import (
 _ORIG_SEND_TELEGRAM_ALERT = send_telegram_alert
 
 
-def _dispatch_telegram(text: str, kind: str, status_path: Path) -> bool:
+def _dispatch_telegram(text: str, kind: str, status_path: Path, parse_mode: Optional[str] = None) -> bool:
     if send_telegram_alert is not _ORIG_SEND_TELEGRAM_ALERT:
         ok = bool(send_telegram_alert(text))
         record_send_attempt(status_path, kind=kind, ok=ok, error_code=None if ok else "mock_fail")
         return ok
-    return send_telegram_with_status(text, kind=kind, status_path=status_path)
+    return send_telegram_with_status(text, kind=kind, status_path=status_path, parse_mode=parse_mode)
 
 log = logging.getLogger("export_site")
 
@@ -1456,20 +1456,42 @@ def run_export(
     )
 
     if prev_summary_keys and new_breakouts_for_alert:
-        alert_lines = ["🚨 Tight-Coil NSE Breakout Alert (@tradematricx)"]
-        for bk in new_breakouts_for_alert[:12]:
-            coil_tag = "TIGHT" if bk.is_tight_coil else "WIDE"
-            status_tag = " · FORMING" if bk.is_forming else ""
-            risk_ps = max(0.0, float(bk.close) - float(bk.coil_low))
-            t2r = float(bk.close) + 2.0 * risk_ps
-            rvol_txt = f"{bk.rvol_ratio:.2f}x" if bk.rvol_ratio is not None else f"{bk.vol_ratio:.2f}x"
-            alert_lines.append(
-                f"• {bk.symbol} [{bk.timeframe.upper()} · {coil_tag}{status_tag}] "
-                f"Close={bk.close:.2f} | Breakout={bk.breakout_level:.2f} | "
-                f"Stop={bk.coil_low:.2f} | Risk={bk.risk_pct:.2f}% | 2R={t2r:.2f} | Vol={rvol_txt}"
-            )
-        alert_lines.append("Live Screener: https://trade-matrix.pages.dev/")
-        _dispatch_telegram("\n".join(alert_lines), kind="breakout", status_path=(output_dir / "telegram_status.json"))
+        import html as _html
+        tf_icons = {"1W": "📅", "1D": "📈", "1H": "⏱", "15M": "⚡"}
+        tf_order = ["1W", "1D", "1H", "15M"]
+        capped = new_breakouts_for_alert[:12]
+        grouped_bk: Dict[str, List[Any]] = {}
+        for bk in capped:
+            grouped_bk.setdefault(bk.timeframe.upper(), []).append(bk)
+
+        stamp_ist = now.strftime("%d %b · %H:%M IST")
+        alert_lines = [
+            "🚨 <b>Tight-Coil NSE Breakout Alert</b> (@tradematricx)",
+            f"🕒 {stamp_ist} · <b>{len(capped)}</b> Setup{'s' if len(capped) != 1 else ''} (Delayed)",
+        ]
+        for tf_key in [t for t in tf_order if t in grouped_bk] + [t for t in grouped_bk if t not in tf_order]:
+            items = grouped_bk[tf_key]
+            alert_lines.append("")
+            alert_lines.append(f"{tf_icons.get(tf_key, '📌')} <b>{tf_key} TIMEFRAME ({len(items)})</b>")
+            for bk in items:
+                coil_tag = "TIGHT" if bk.is_tight_coil else "WIDE"
+                st_icon = "🟡" if bk.is_forming else "✅"
+                st_txt = "FORMING" if bk.is_forming else "CONFIRMED"
+                risk_ps = max(0.0, float(bk.close) - float(bk.coil_low))
+                t2r = float(bk.close) + 2.0 * risk_ps
+                rvol_val = float(bk.rvol_ratio if bk.rvol_ratio is not None else bk.vol_ratio)
+                vol_icon = "🔥" if rvol_val >= 1.5 else "📊"
+                sym_esc = _html.escape(str(bk.symbol))
+                alert_lines.append(
+                    f"{st_icon} <b>{sym_esc}</b> · <code>{coil_tag}</code> · {st_txt}\n"
+                    f"   Cmp <b>₹{bk.close:,.2f}</b> | BO ₹{bk.breakout_level:,.2f} | SL ₹{bk.coil_low:,.2f}\n"
+                    f"   Risk <b>{bk.risk_pct:.2f}%</b> | 🎯 2R <b>₹{t2r:,.2f}</b> | {vol_icon} Vol {rvol_val:.2f}x"
+                )
+        alert_lines.append("")
+        alert_lines.append("━━━━━━━━━━━━━━")
+        alert_lines.append('🔎 <a href="https://trade-matrix.pages.dev/">Open Live Screener</a>')
+        alert_lines.append("⚠️ <i>Educational only · Not investment advice</i>")
+        _dispatch_telegram("\n".join(alert_lines), kind="breakout", status_path=(output_dir / "telegram_status.json"), parse_mode="HTML")
         tg_sent_in_run = True
 
     today_iso = now.strftime("%Y-%m-%d")
@@ -1482,20 +1504,25 @@ def run_export(
         and not is_holiday
         and "1d" in grouped_evals
     ):
+        import html as _html
         b1d, w1d, _ = grouped_evals["1d"]
-        wrap_lines = [f"📊 Tight-Coil Daily Close Wrap ({today_iso}) · @tradematricx"]
+        wrap_lines = [
+            f"📊 <b>Tight-Coil Daily Close Wrap</b> ({today_iso})",
+            "🏷 @tradematricx · EOD Summary",
+        ]
         if b1d:
-            wrap_lines.append(
-                "🔥 1D Breakouts: " + ", ".join(f"{e.symbol} ({e.close:.1f})" for e in b1d[:8])
-            )
+            wrap_lines.append("")
+            wrap_lines.append("🔥 <b>1D Breakouts:</b> " + ", ".join(f"<b>{_html.escape(e.symbol)}</b> (₹{e.close:,.1f})" for e in b1d[:8]))
         top_w = [e for e in w1d if e.is_tight_coil][:6]
         if top_w:
+            wrap_lines.append("")
             wrap_lines.append(
-                "🎯 Top Tight Coils for Tomorrow: "
-                + ", ".join(f"{e.symbol} ({e.readiness_score}/4, Dist {e.dist_to_breakout_pct:.2f}%)" for e in top_w)
+                "🎯 <b>Top Tight Coils for Tomorrow:</b>\n"
+                + "\n".join(f"• <b>{_html.escape(e.symbol)}</b> — {e.readiness_score}/4 · Dist {e.dist_to_breakout_pct:.2f}%" for e in top_w)
             )
-        wrap_lines.append("https://trade-matrix.pages.dev/")
-        _dispatch_telegram("\n".join(wrap_lines), kind="close_wrap", status_path=(output_dir / "telegram_status.json"))
+        wrap_lines.append("")
+        wrap_lines.append('🔎 <a href="https://trade-matrix.pages.dev/">Open Screener</a> · ⚠️ <i>Educational only</i>')
+        _dispatch_telegram("\n".join(wrap_lines), kind="close_wrap", status_path=(output_dir / "telegram_status.json"), parse_mode="HTML")
         tg_sent_in_run = True
         daily_summary_date = today_iso
 

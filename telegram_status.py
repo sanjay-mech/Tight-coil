@@ -155,15 +155,19 @@ def _send_telegram_http(
     chat_id: str,
     text: str,
     post_fn: Callable[..., Any] = requests.post,
+    parse_mode: Optional[str] = None,
 ) -> tuple[bool, Optional[str]]:
     """Send message to Telegram Bot API; return (ok, sanitized_error_code)."""
     register_secret(token)
     register_secret(chat_id)
     url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload: Dict[str, Any] = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
     try:
         resp = post_fn(
             url,
-            json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+            json=payload,
             timeout=15,
         )
         code = int(getattr(resp, "status_code", 0) or 0)
@@ -181,6 +185,7 @@ def send_telegram_with_status(
     status_path: Path,
     private_only: bool = False,
     post_fn: Callable[..., Any] = requests.post,
+    parse_mode: Optional[str] = None,
 ) -> bool:
     """Send Telegram alert (public or private) and update telegram_status.json safely."""
     tok = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -194,14 +199,14 @@ def send_telegram_with_status(
         if not tok or not priv_chat:
             record_send_attempt(status_path, kind=kind, ok=False, error_code="no_private_chat")
             return False
-        ok, err_code = _send_telegram_http(tok, priv_chat, text, post_fn=post_fn)
+        ok, err_code = _send_telegram_http(tok, priv_chat, text, post_fn=post_fn, parse_mode=parse_mode)
         record_send_attempt(status_path, kind=kind, ok=ok, error_code=err_code)
         return ok
 
     if not tok or not pub_chat:
         refresh_status_without_send(status_path)
         return False
-    ok, err_code = _send_telegram_http(tok, pub_chat, text, post_fn=post_fn)
+    ok, err_code = _send_telegram_http(tok, pub_chat, text, post_fn=post_fn, parse_mode=parse_mode)
     record_send_attempt(status_path, kind=kind, ok=ok, error_code=err_code)
     return ok
 

@@ -1625,7 +1625,7 @@ def test_phase1_volume_consistency_signals_dedup_and_summary_rules(
         bars_to_show=60,
     )
     assert len(sent_alerts) == 1
-    assert "NEWBK" in sent_alerts[0] and "Risk=" in sent_alerts[0]
+    assert "NEWBK" in sent_alerts[0] and "Risk <b>" in sent_alerts[0]
     assert summary2["evaluated_count"] == 2
 
 
@@ -1711,7 +1711,7 @@ def test_phase8_rsi_targets_nifty_rs_outcomes_and_daily_wrap(
     assert summary["signal_outcomes"]["by_timeframe"]["1d"]["count"] == 1
     assert summary["daily_summary_date"] == "2026-12-09"
     assert len(alerts) == 2
-    assert "@tradematricx" in alerts[0] and "2R=" in alerts[0]
+    assert "@tradematricx" in alerts[0] and "2R <b>" in alerts[0]
     assert "Daily Close Wrap" in alerts[1]
 
     chart_json = json.loads((out_dir / "charts" / "COILBK.json").read_text(encoding="utf-8"))
