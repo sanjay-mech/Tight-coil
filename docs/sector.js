@@ -717,6 +717,13 @@
       return window.TightCoilSector._renderToolsView(host, opts);
     }
   }
+
+  async function renderFiiDiiView(host, opts) {
+    await app()?.loadScriptOnce?.("sector/fii_dii.js?v=20261216c");
+    if (typeof window.TightCoilSector?._renderFiiDiiView === "function") {
+      return window.TightCoilSector._renderFiiDiiView(host, opts);
+    }
+  }
   // 4. HOLDINGS & NEWS PANEL INSIDE WATCHLIST
   // =========================================================================
   function loadHoldings() {
@@ -1362,6 +1369,7 @@
       swing: ["swingView", renderSwingView],
       journal: ["journalView", renderJournalView],
       tools: ["toolsView", renderToolsView],
+      fii_dii: ["fiiDiiView", renderFiiDiiView],
     };
     const entry = map[view];
     if (!entry) return;

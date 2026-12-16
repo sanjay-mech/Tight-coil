@@ -42,7 +42,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="preload" href="style.css?v=20261216j" as="style" />
   <link rel="preload" href="alerts.js?v=20261212f" as="script" />
-  <link rel="preload" href="app.js?v=20261216l" as="script" />
+  <link rel="preload" href="app.js?v=20261216m" as="script" />
   <link rel="stylesheet" href="style.css?v=20261216j" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
@@ -139,6 +139,10 @@
           <a href="?view=rotation" class="nav-item" data-nav="rotation">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M3 12h18"/></svg>
             <span>Rotation</span>
+          </a>
+          <a href="?view=fii_dii" class="nav-item" data-nav="fii_dii">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            <span>FII / DII Flow</span>
           </a>
         </div>
 
@@ -649,6 +653,7 @@
           <div id="swingView" class="sections-stack hidden"></div>
           <div id="journalView" class="sections-stack hidden"></div>
           <div id="toolsView" class="sections-stack hidden"></div>
+          <div id="fiiDiiView" class="sections-stack hidden"></div>
           <div id="faqView" class="sections-stack hidden"></div>
           <div id="learnView" class="sections-stack hidden"></div>
 
@@ -856,6 +861,6 @@
   <script src="alerts.js?v=20261212f"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
-  <script src="app.js?v=20261216l"></script>
+  <script src="app.js?v=20261216m"></script>
 </body>
 </html>
