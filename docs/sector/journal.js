@@ -610,6 +610,7 @@
             <button type="button" class="press btn-sm" id="sdJLoadSamplesBtn">Load sample trades</button>
             <label class="press btn-sm" style="cursor:pointer;">Import from Zerodha<input type="file" id="sdJZerodhaInp" accept=".csv,text/csv" style="display:none;"/></label>
             <button type="button" class="press btn-sm" id="sdJJumpReportBtn">See your report</button>
+            <button type="button" class="press btn-sm" id="sdJCopyReviewBtn">Copy Review</button>
           </div>
           <p class="hint" style="margin:6px 0 0;">Zerodha: Console &rarr; Reports &rarr; Tradebook &rarr; Segment <strong>Equity</strong> &rarr; Download CSV, then tap <strong>Import from Zerodha</strong>. Re-importing skips duplicate trades.</p>
         </div>
@@ -1052,6 +1053,28 @@
     });
     host.querySelector("#sdJJumpReportBtn")?.addEventListener("click", () => {
       host.querySelector("#sdJReport")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    host.querySelector("#sdJCopyReviewBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const pfStr = profitFactor != null ? (profitFactor >= 99 ? "∞" : profitFactor.toFixed(2)) : "-";
+      const wrStr = winRate != null ? `${winRate.toFixed(1)}%` : "-";
+      const rStr = avgR != null ? `${avgR >= 0 ? "+" : ""}${avgR.toFixed(2)}R` : "-";
+      const curStr = curStreak > 0 ? `${curStreak}W` : curStreak < 0 ? `${Math.abs(curStreak)}L` : "0";
+      const lines = [
+        `TradeMatrix Journal Review (${todayYmd})`,
+        `Closed: ${closed.length} trades | Win Rate: ${wrStr} | Profit Factor: ${pfStr}`,
+        `Net P&L: ${netPnl >= 0 ? "+" : ""}₹${Math.round(netPnl).toLocaleString("en-IN")} | Avg R: ${rStr} | Streak: ${maxWinStreak}W/${maxLossStreak}L (Cur: ${curStr})`,
+        `Open Risk: ₹${portRisk.totalRiskRs.toLocaleString("en-IN")} (${portRisk.totalRiskPct}% of ₹${Math.round(acctSize).toLocaleString("en-IN")}) across ${open.length} open`,
+        bestSetup ? `Top Setup: ${bestSetup.name} (${bestSetup.pnl >= 0 ? "+" : ""}₹${Math.round(bestSetup.pnl).toLocaleString("en-IN")} across ${bestSetup.count})` : "Top Setup: -",
+      ];
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy Review"; }, 1400);
+        app()?.announce?.("Copied Journal review summary");
+      } catch (err) {
+        app()?.announce?.("Clipboard copy failed");
+      }
     });
     host.querySelector("#sdJLoadSamplesBtn")?.addEventListener("click", () => {
       const cur = loadJournal();
