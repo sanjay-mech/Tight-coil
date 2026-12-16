@@ -219,7 +219,7 @@
               ${topLeaders.map((g) => {
                 const w1 = Number(g.ret_1w_pct);
                 const wTxt = Number.isFinite(w1) ? `${w1 >= 0 ? "+" : ""}${w1.toFixed(1)}% 1W` : "";
-                return `<button type="button" class="press btn-sm" data-fd-sec="${esc(g.name)}" title="RS ${fmtNum(g.rs_avg, 0)} · ${g.count} stocks · Click to view Leaders"><strong>${esc(g.name)}</strong> <span class="hint">RS ${fmtNum(g.rs_avg, 0)}${wTxt ? ` · ${wTxt}` : ""}</span></button>`;
+                return `<button type="button" class="press btn-sm" data-fd-sec="${esc(g.name)}" title="RS ${fmtNum(g.rs_avg, 0)} · ${g.count} stocks · Click to view Leaders"><strong>${esc(g.name)}</strong> <span class="hint">&middot; RS ${fmtNum(g.rs_avg, 0)}${wTxt ? ` &middot; ${wTxt}` : ""}</span></button>`;
               }).join("")}
             </div>
             <button type="button" class="press btn-sm" id="fiiDiiOpenLeadersBtn">All Leaders &rarr;</button>

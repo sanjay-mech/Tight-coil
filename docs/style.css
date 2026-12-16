@@ -8577,3 +8577,98 @@ a.sd-more-item {
 .inspector-card.is-expanded .chart-canvas {
   height: 580px !important;
 }
+
+/* =========================================================================
+   Impeccable UI & Design Polish Pass (Desktop + Mobile, Dark + Light)
+   ========================================================================= */
+
+/* 1. Global dark/light input contrast fix (.num-input, .search-input, select) */
+.num-input,
+.search-input,
+.toolbar-select {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 4px 8px;
+}
+
+/* 2. Prevent wide tables from blowing out grid/flex parents (Desktop + Mobile) */
+.main-scroll,
+.content-wrap,
+.sec-block,
+.card-frame,
+.view-section,
+.sections-stack,
+.bento-grid > *,
+.sd-j-2col > *,
+.chart-stage,
+.inspector-body > * {
+  min-width: 0;
+}
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 3. Compact #quotesStrip on Desktop & single-line horizontal scroll on Mobile */
+.quotes-strip {
+  gap: 10px;
+  font-size: 12px;
+  padding: 6px 14px;
+}
+@media (max-width: 720px) {
+  .quotes-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    gap: 8px;
+    padding: 6px 10px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .quotes-strip > * {
+    flex: 0 0 auto;
+  }
+}
+
+/* 4. FII / DII & Bento KPI compactness */
+.bento-val {
+  font-size: clamp(18px, 2vw, 24px);
+  line-height: 1.2;
+}
+
+/* 5. Chart Inspector overlay-bar & Mobile HUD / Touch Targets */
+.overlay-bar {
+  padding: 8px 12px;
+  gap: 8px;
+}
+.tag {
+  gap: 4px;
+}
+@media (max-width: 720px) {
+  .tv-chart-hud {
+    font-size: 10px;
+    max-width: calc(100% - 76px);
+    gap: 5px;
+    padding: 3px 6px;
+  }
+  #viewTabs:not(.hidden) {
+    display: flex !important;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #viewTabs .view-tab {
+    flex: 0 0 auto;
+    min-height: 40px;
+  }
+  .hero-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .btn-sm,
+  .filter-chip-btn,
+  .seg-btn {
+    min-height: 40px;
+  }
+}

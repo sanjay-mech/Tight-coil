@@ -607,7 +607,7 @@
     );
     const stamp = sum ? getFreshnessStamps(sum) : { isStale: false, reason: "" };
     const hhmm = sum ? formatIstHhmm(sum.generated_at_utc || sum.generated_at_ist) : "";
-    const timeTxt = hhmm ? `${hhmm} IST` : (sum && sum.generated_at_ist ? String(sum.generated_at_ist) : "—");
+    const timeTxt = hhmm ? (/\bIST\b/i.test(hhmm) ? hhmm : `${hhmm} IST`) : (sum && sum.generated_at_ist ? String(sum.generated_at_ist) : "—");
     const staleTag = stamp.isStale ? " · STALE" : "";
     const line = sum
       ? `Last refresh ${timeTxt} · ${evaluated.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} symbols evaluated · ${skipped.toLocaleString("en-IN")} skipped${staleTag}`
