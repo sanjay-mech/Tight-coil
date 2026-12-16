@@ -515,6 +515,63 @@ export default {
       return jsonResp({ ok: true, message: "Test requested, refresh in about a minute" }, 200, env, request);
     }
 
+    const SNAP_KEYS = new Set(["summary", "quotes", "market_momentum", "read", "flow", "ipo_vs_main"]);
+    if (path.startsWith("/api/snapshot/") && request.method === "GET") {
+      if (String(env.PUBLIC_DELAYED_ENABLED || "").toLowerCase() !== "true") {
+        return jsonResp({ ok: false, error: "Public delayed snapshots disabled (PUBLIC_DELAYED_ENABLED!=true)" }, 403, env, request);
+      }
+      const key = path.slice("/api/snapshot/".length).trim();
+      if (!SNAP_KEYS.has(key)) {
+        return jsonResp({ ok: false, error: "Invalid snapshot key" }, 400, env, request);
+      }
+      if (!env.SNAPSHOT_KV) {
+        return jsonResp({ ok: false, error: "SNAPSHOT_KV binding not configured" }, 501, env, request);
+      }
+      const val = await env.SNAPSHOT_KV.get(`snap:${key}`);
+      if (!val) {
+        return jsonResp({ ok: false, error: "Snapshot not found" }, 404, env, request);
+      }
+      const etag = `"snap-${key}-${val.length}"`;
+      if (request.headers.get("If-None-Match") === etag) {
+        return new Response(null, { status: 304, headers: { ETag: etag, ...corsHeaders(env, request) } });
+      }
+      return new Response(val, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=60",
+          ETag: etag,
+          ...corsHeaders(env, request),
+        },
+      });
+    }
+
+    if (path.startsWith("/api/admin/snapshot/") && request.method === "POST") {
+      const rl = await checkAdminRateLimit(request, env);
+      if (rl.limited) {
+        return jsonResp({ ok: false, error: "Too many failed attempts." }, 429, env, request, { "Retry-After": String(rl.retryAfter) });
+      }
+      if (!isAuthorized(request, env)) {
+        await recordAdminAuthFailure(rl.ipHash, path, env);
+        return jsonResp({ ok: false, error: "Unauthorized" }, 401, env, request);
+      }
+      await clearAdminAuthFailures(rl.ipHash, env);
+      const key = path.slice("/api/admin/snapshot/".length).trim();
+      if (!SNAP_KEYS.has(key)) {
+        return jsonResp({ ok: false, error: "Invalid snapshot key" }, 400, env, request);
+      }
+      if (!env.SNAPSHOT_KV) {
+        return jsonResp({ ok: false, error: "SNAPSHOT_KV binding not configured" }, 501, env, request);
+      }
+      const raw = await request.text();
+      if (!raw || raw.length > 512 * 1024) {
+        return jsonResp({ ok: false, error: "Payload empty or exceeds 512KB limit" }, 400, env, request);
+      }
+      JSON.parse(raw);
+      await env.SNAPSHOT_KV.put(`snap:${key}`, raw);
+      return jsonResp({ ok: true, key, bytes: raw.length }, 200, env, request);
+    }
+
     return jsonResp({ ok: false, error: "Not found" }, 404, env, request);
   },
 };

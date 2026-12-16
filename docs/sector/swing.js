@@ -85,6 +85,9 @@
 
     const dailyCount = groupsDaily.reduce((acc, g) => acc + g.symbols.length, 0);
     const weeklyCount = groupsWeekly.reduce((acc, g) => acc + g.symbols.length, 0);
+    const dailySymSet = new Set(Object.keys(dailyData.by_symbol || {}).map((s) => String(s).toUpperCase()));
+    const weeklySymSet = new Set(Object.keys(weeklyData.by_symbol || {}).map((s) => String(s).toUpperCase()));
+    const bothTfSet = new Set([...dailySymSet].filter((s) => weeklySymSet.has(s)));
 
     function renderGroupCards(groups, tfTag) {
       if (!groups.length) {
@@ -105,12 +108,14 @@
           </div>
           <div class="sd-chip-wrap">
             ${g.symbols.map((sym) => {
-              const isHi = getLocalState().swingHighlightSymbol && String(sym).toUpperCase() === getLocalState().swingHighlightSymbol;
+              const symUp = String(sym).toUpperCase();
+              const isHi = getLocalState().swingHighlightSymbol && symUp === getLocalState().swingHighlightSymbol;
+              const isMtf = bothTfSet.has(symUp);
               return `
-              <button type="button" class="press sd-sym-pill${isHi ? " sd-sym-highlighted" : ""}" data-sd-sym="${esc(sym)}" data-sd-tf="${esc(tfTag)}">
+              <span class="press sd-sym-pill${isHi ? " sd-sym-highlighted" : ""}">
                 ${starBtnHtml(sym)}
-                <span>${esc(sym)}</span>
-              </button>`;
+                <button type="button" class="sd-sym-open" data-sd-sym="${esc(sym)}" data-sd-tf="${esc(tfTag)}">${esc(sym)}</button>${isMtf ? `<span class="sd-mtf-badge" title="Setup active on both 1W and 1D">1W+1D</span>` : ""}
+              </span>`;
             }).join("")}
           </div>
         </article>`).join("")}</div>`;

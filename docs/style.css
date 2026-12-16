@@ -8300,4 +8300,50 @@ a.sd-more-item {
   .main-scroll {
     padding-bottom: 12px !important;
   }
+  .sidebar.drawer-open .sidebar-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sidebar.drawer-open .sidebar-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+  }
+}
+
+.sidebar-close-btn {
+  display: none;
+}
+
+.sd-sym-open {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sd-mtf-badge {
+  margin-left: 4px;
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--sun, #ffe066);
+  color: #111;
 }

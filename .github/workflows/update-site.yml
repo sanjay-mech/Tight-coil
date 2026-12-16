@@ -251,10 +251,13 @@ jobs:
 
       - name: Mark scan failed in summary.json
         if: failure() && steps.check_active.outputs.skip != 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
         run: |
           if [ -f docs/data/summary.json ]; then
             python - << 'PY'
-          import json, datetime as dt
+          import json, os, datetime as dt, urllib.request
           from pathlib import Path
           p = Path("docs/data/summary.json")
           data = json.loads(p.read_text(encoding="utf-8"))
@@ -263,6 +266,25 @@ jobs:
           data["scan_status"] = "failed"
           data["last_failed_utc"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           p.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+
+          tok = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+          cid = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or "").strip()
+          if tok and cid:
+              ist_now = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d %H:%M IST")
+              run_id = os.environ.get("GITHUB_RUN_ID", "")
+              msg = f"TradeMatrix alert: scan-and-publish failed at {ist_now} (run {run_id})."
+              body = json.dumps({"chat_id": cid, "text": msg}).encode("utf-8")
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{tok}/sendMessage",
+                  data=body,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      _ = resp.status
+              except Exception:
+                  print("Private Telegram failure alert skipped (network/HTTP error; secrets redacted).")
           PY
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

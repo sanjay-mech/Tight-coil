@@ -594,6 +594,12 @@ def refresh_sector_data(
         tracked_syms,
         cache_dir=(Path(cache_dir) if cache_dir is not None else Path("cache/sector")),
     )
+    if bhav_map and close_df is not None and not close_df.empty:
+        bhav_row = {s: bhav_map[s]["close"] for s in close_df.columns if s in bhav_map and bhav_map[s].get("close")}
+        if bhav_row:
+            for s, cval in bhav_row.items():
+                close_df.loc[asof_ymd, s] = float(cval)
+            close_df = close_df.sort_index()
     try:
         limiter.acquire()
         idx_resp = sess.get(NSE_ALL_INDICES_URL, timeout=timeout)
@@ -762,6 +768,12 @@ def refresh_sector_data(
                     cap_syms,
                     cache_dir=(Path(cache_dir) if cache_dir is not None else Path("cache/sector")),
                 ) if cap_syms else None
+                if bhav_map and turnover_df is not None and not turnover_df.empty:
+                    for s in turnover_df.columns:
+                        tc = (bhav_map.get(s) or {}).get("turnover_cr")
+                        if tc is not None:
+                            turnover_df.loc[asof_ymd, s] = float(tc) * 1e7
+                    turnover_df = turnover_df.sort_index()
                 flow_payload = compute_money_flow_payload(
                     close_df=close_df,
                     asof_ymd=data_asof,
