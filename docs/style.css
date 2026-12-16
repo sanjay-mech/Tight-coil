@@ -120,6 +120,8 @@ a {
 
 .sr-only {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
   padding: 0;
@@ -8284,5 +8286,18 @@ a.sd-more-item {
   .sd-sess-sq {
     width: 16px;
     height: 16px;
+  }
+
+  /* Eliminate redundant ~194px blank bottom space below footer (#mobileBottomNav is a flex sibling, not fixed) */
+  .app-frame,
+  .card-actions {
+    position: relative;
+  }
+  .site-footer {
+    padding-bottom: 16px !important;
+    margin-bottom: 0 !important;
+  }
+  .main-scroll {
+    padding-bottom: 12px !important;
   }
 }
