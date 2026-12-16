@@ -1,4 +1,4 @@
-# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-16 14:51:39 IST
+# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-16 15:21:32 IST
 360ONE
 3BBLACKBIO
 3MINDIA
@@ -314,6 +314,7 @@ CROMPTON
 CSBBANK
 CSM
 CUB
+CUBEXTUB
 CUMMINSIND
 CUPID
 CYIENT
@@ -1507,7 +1508,6 @@ VIVIANA
 VIYASH
 VMART
 VMM
-VNL
 VOEPL
 VOGL
 VOLTAMP
