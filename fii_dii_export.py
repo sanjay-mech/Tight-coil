@@ -84,6 +84,29 @@ def fetch_cash_fiidii(sess: requests.Session) -> Optional[Dict[str, Any]]:
     return None
 
 
+def fetch_india_vix(sess: requests.Session) -> Optional[Dict[str, Any]]:
+    try:
+        r = sess.get("https://www.nseindia.com/api/allIndices", timeout=20)
+        if r.status_code == 200:
+            for item in (r.json().get("data") or []):
+                if str(item.get("index") or item.get("indexSymbol") or "").strip().upper() == "INDIA VIX":
+                    last = round(_fnum(item.get("last")), 2)
+                    if last > 0:
+                        regime = "Calm" if last < 13 else ("Elevated" if last > 18 else "Normal")
+                        return {
+                            "last": last,
+                            "chg": round(_fnum(item.get("variation")), 2),
+                            "pct_chg": round(_fnum(item.get("percentChange")), 2),
+                            "prev_close": round(_fnum(item.get("previousClose")), 2),
+                            "year_high": round(_fnum(item.get("yearHigh")), 2),
+                            "year_low": round(_fnum(item.get("yearLow")), 2),
+                            "regime": regime,
+                        }
+    except Exception:
+        pass
+    return None
+
+
 def fetch_participant_oi_day(sess: requests.Session, d_iso: str) -> Optional[Dict[str, Any]]:
     dt = datetime.strptime(d_iso, "%Y-%m-%d")
     url = f"https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{dt:%d%m%Y}.csv"
@@ -174,6 +197,7 @@ def export_fii_dii(out_path: Path, lookback_oi_days: int = 50) -> Dict[str, Any]
     cash_today = fetch_cash_fiidii(sess)
     if cash_today and cash_today.get("date"):
         cash_by_date[cash_today["date"]] = cash_today
+    vix_today = fetch_india_vix(sess) or existing.get("india_vix")
 
     today_ist = datetime.now(IST).date()
     fetched_oi = 0
@@ -215,6 +239,7 @@ def export_fii_dii(out_path: Path, lookback_oi_days: int = 50) -> Dict[str, Any]
         "asof": (latest_cash or {}).get("date") or (latest_oi or {}).get("date") or today_ist.isoformat(),
         "latest_cash": latest_cash,
         "latest_oi": latest_oi,
+        "india_vix": vix_today,
         "streaks": {"fii": fii_streak, "dii": dii_streak},
         "cash_history": cash_history,
         "oi_history": oi_history,

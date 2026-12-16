@@ -6,6 +6,60 @@
   const fmtNum = (v, d) => (ctx().fmtNum ? ctx().fmtNum(v, d) : String(v ?? ""));
   const renderErrorCard = (...a) => ctx().renderErrorCard(...a);
 
+  const CASH_LOCAL_KEY = "tightcoil-fii-dii-cash-v1";
+
+  function loadLocalCashOverrides() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(CASH_LOCAL_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function parseNseFiiDiiCsv(text) {
+    const lines = String(text || "").replace(/\r/g, "").split("\n").filter((l) => l.trim());
+    if (lines.length < 2) return [];
+    const splitRow = (line) => line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").trim());
+    const hdr = splitRow(lines[0]).map((h) => h.toLowerCase());
+    const iCat = hdr.findIndex((h) => h.includes("category"));
+    const iDate = hdr.findIndex((h) => h.includes("date"));
+    const iBuy = hdr.findIndex((h) => h.includes("buy"));
+    const iSell = hdr.findIndex((h) => h.includes("sell"));
+    const iNet = hdr.findIndex((h) => h.includes("net"));
+    if (iCat < 0 || iDate < 0 || iNet < 0) return [];
+    const monMap = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
+    const normDate = (raw) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+      const m = raw.match(/^(\d{1,2})[-\/]([A-Za-z]{3})[-\/](\d{4})$/);
+      if (m) {
+        const mm = monMap[m[2].toLowerCase()];
+        if (mm) return `${m[3]}-${mm}-${m[1].padStart(2, "0")}`;
+      }
+      return null;
+    };
+    const byDate = new Map();
+    for (let i = 1; i < lines.length; i += 1) {
+      const cols = splitRow(lines[i]);
+      const d = normDate(cols[iDate] || "");
+      if (!d) continue;
+      const cat = String(cols[iCat] || "").toUpperCase();
+      const rec = {
+        buy: Number(String(cols[iBuy] || "0").replace(/,/g, "")) || 0,
+        sell: Number(String(cols[iSell] || "0").replace(/,/g, "")) || 0,
+        net: Number(String(cols[iNet] || "0").replace(/,/g, "")) || 0,
+      };
+      if (!byDate.has(d)) byDate.set(d, { date: d });
+      const row = byDate.get(d);
+      if (cat.includes("FII") || cat.includes("FPI")) row.fii = rec;
+      else if (cat.includes("DII")) row.dii = rec;
+    }
+    return Array.from(byDate.values()).map((r) => ({
+      ...r,
+      combined_net: Number((((r.fii?.net || 0) + (r.dii?.net || 0))).toFixed(2)),
+    }));
+  }
+
   function fmtCr(v) {
     const n = Number(v);
     if (!Number.isFinite(n)) return "-";
@@ -104,8 +158,26 @@
           : "Broad Institutional Outflow";
 
     const oiHist = Array.isArray(data.oi_history) ? data.oi_history : [];
-    const cashHist = Array.isArray(data.cash_history) ? data.cash_history.slice().reverse() : [];
-    const monthly = Array.isArray(data.monthly) ? data.monthly : [];
+    const mergedCashMap = new Map();
+    loadLocalCashOverrides().forEach((r) => { if (r && r.date) mergedCashMap.set(r.date, r); });
+    (Array.isArray(data.cash_history) ? data.cash_history : []).forEach((r) => { if (r && r.date) mergedCashMap.set(r.date, r); });
+    const cashHist = Array.from(mergedCashMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+    const moMap = new Map();
+    cashHist.forEach((r) => {
+      const ym = String(r.date || "").slice(0, 7);
+      if (!ym) return;
+      if (!moMap.has(ym)) moMap.set(ym, { month: ym, fii_net: 0, dii_net: 0, combined_net: 0, sessions: 0 });
+      const m = moMap.get(ym);
+      m.fii_net = Number((m.fii_net + Number(r?.fii?.net || 0)).toFixed(2));
+      m.dii_net = Number((m.dii_net + Number(r?.dii?.net || 0)).toFixed(2));
+      m.combined_net = Number((m.fii_net + m.dii_net).toFixed(2));
+      m.sessions += 1;
+    });
+    const monthly = Array.from(moMap.values()).sort((a, b) => b.month.localeCompare(a.month));
+    const vix = data.india_vix || null;
+    const vixTxt = vix && Number.isFinite(Number(vix.last))
+      ? `India VIX: <strong>${Number(vix.last).toFixed(2)}</strong> (${Number(vix.pct_chg) >= 0 ? "+" : ""}${Number(vix.pct_chg).toFixed(2)}% &middot; ${esc(vix.regime || "Normal")})`
+      : "";
 
     host.innerHTML = `
       <section class="sec-block">
@@ -116,6 +188,7 @@
             <p class="hint">Daily NSE cash market net buy/sell (&#8377; Cr) paired with ${oiHist.length}-session Participant-wise F&amp;O positioning.</p>
           </div>
           <div class="card-actions">
+            <label class="press btn-sm" style="cursor:pointer;">Import Cash CSV<input type="file" id="fiiDiiImportCsvInp" accept=".csv,text/csv" style="display:none;"/></label>
             <button type="button" class="press btn-sm" id="fiiDiiCsvBtn">Download CSV</button>
           </div>
         </div>
@@ -126,7 +199,7 @@
             <span class="idx-chip ${overallStance.badge}">${esc(overallStance.label.toUpperCase())}</span>
             <span class="hint">${esc(overallStance.note)}</span>
           </div>
-          <span class="hint">Cash: <strong class="${combNet >= 0 ? "pos" : "neg"}">${combNet >= 0 ? "Bullish" : "Bearish"}</strong> &middot; FII F&amp;O: <strong class="${fiiOiStance.label === "Bullish" ? "pos" : fiiOiStance.label === "Bearish" ? "neg" : ""}">${esc(fiiOiStance.label)}</strong></span>
+          <span class="hint">Cash: <strong class="${combNet >= 0 ? "pos" : "neg"}">${combNet >= 0 ? "Bullish" : "Bearish"}</strong> &middot; FII F&amp;O: <strong class="${fiiOiStance.label === "Bullish" ? "pos" : fiiOiStance.label === "Bearish" ? "neg" : ""}">${esc(fiiOiStance.label)}</strong>${vixTxt ? ` &middot; ${vixTxt}` : ""}</span>
         </div>
 
         <div class="bento-grid sd-bento-4" style="margin-bottom:16px;">
@@ -252,6 +325,26 @@
         </div>
       </section>
     `;
+
+    host.querySelector("#fiiDiiImportCsvInp")?.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const parsed = parseNseFiiDiiCsv(reader.result);
+        if (!parsed.length) {
+          app()?.announce?.("Could not parse FII/DII CSV (needs Date, Category, Buy, Sell, Net)");
+          return;
+        }
+        const curMap = new Map();
+        loadLocalCashOverrides().forEach((r) => { if (r && r.date) curMap.set(r.date, r); });
+        parsed.forEach((r) => curMap.set(r.date, r));
+        try { localStorage.setItem(CASH_LOCAL_KEY, JSON.stringify(Array.from(curMap.values()))); } catch (err) {}
+        renderFiiDiiView(host);
+        app()?.announce?.(`Imported ${parsed.length} FII/DII cash session(s)`);
+      };
+      reader.readAsText(file);
+    });
 
     host.querySelector("#fiiDiiCsvBtn")?.addEventListener("click", () => {
       const hdr = ["date", "fii_buy", "fii_sell", "fii_net", "dii_buy", "dii_sell", "dii_net", "combined_net"];

@@ -1517,6 +1517,26 @@ def run_export(
             f"📊 <b>Tight-Coil Daily Close Wrap</b> ({today_iso})",
             "🏷 @tradematricx · EOD Summary",
         ]
+        try:
+            fd_path = output_dir / "fii_dii.json"
+            if fd_path.exists():
+                fd_doc = json.loads(fd_path.read_text(encoding="utf-8"))
+                lc = fd_doc.get("latest_cash") or {}
+                fii_n = (lc.get("fii") or {}).get("net")
+                dii_n = (lc.get("dii") or {}).get("net")
+                fii_lp = ((((fd_doc.get("latest_oi") or {}).get("participants") or {}).get("FII") or {}).get("fut_idx_long_pct"))
+                vix_d = fd_doc.get("india_vix") or {}
+                parts_txt = []
+                if fii_n is not None and dii_n is not None:
+                    parts_txt.append(f"FII <b>{float(fii_n):+,.0f} Cr</b> | DII <b>{float(dii_n):+,.0f} Cr</b>")
+                if fii_lp is not None:
+                    parts_txt.append(f"FII Fut <b>{float(fii_lp):.1f}%</b> Long")
+                if vix_d.get("last") is not None:
+                    parts_txt.append(f"VIX <b>{float(vix_d['last']):.2f}</b> ({_html.escape(str(vix_d.get('regime') or ''))})")
+                if parts_txt:
+                    wrap_lines.append("🏦 " + " · ".join(parts_txt))
+        except Exception:
+            pass
         if b1d:
             wrap_lines.append("")
             wrap_lines.append("🔥 <b>1D Breakouts:</b> " + ", ".join(f"<b>{_html.escape(e.symbol)}</b> (₹{e.close:,.1f})" for e in b1d[:8]))
