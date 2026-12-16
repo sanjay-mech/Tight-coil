@@ -103,13 +103,14 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading Stock Finder (3,000+ NSE stocks) &amp; Calculator...</div></div>`;
     }
 
-    let rsData = { stocks: {} }, dailyData = { by_symbol: {} }, weeklyData = { by_symbol: {} };
+    let rsData = { stocks: {} }, dailyData = { by_symbol: {} }, weeklyData = { by_symbol: {} }, sectorMapData = { symbols: {} };
     let rsError = null;
     try {
-      [rsData, dailyData, weeklyData] = await Promise.all([
+      [rsData, dailyData, weeklyData, sectorMapData] = await Promise.all([
         app().fetchSectorJson("rs"),
         app().fetchSectorJson("setups-daily").catch(() => ({ by_symbol: {} })),
         app().fetchSectorJson("setups-weekly").catch(() => ({ by_symbol: {} })),
+        app().fetchSectorJson("sector_map").catch(() => ({ symbols: {} })),
       ]);
     } catch (err) {
       rsError = err;
@@ -229,6 +230,39 @@
         out.innerHTML = `<div class="empty-state-box">${esc(res.error)}</div>`;
         return;
       }
+      const sMap = (sectorMapData && sectorMapData.symbols) || {};
+      let openTrades = [];
+      let acctCap = Number(vals.capital) || 100000;
+      try {
+        const rawJ = JSON.parse(localStorage.getItem("tightcoil-journal") || "[]");
+        if (Array.isArray(rawJ)) openTrades = rawJ.filter((t) => String(t?.status || "Open") !== "Closed");
+        const rawAcct = Number(localStorage.getItem("tightcoil-journal-acct") || 0);
+        if (Number.isFinite(rawAcct) && rawAcct >= 1000) acctCap = rawAcct;
+      } catch (e) {}
+      const curOpenRisk = openTrades.reduce((acc, t) => {
+        const e = Number(t.entry || 0), sl = Number(t.stop || 0), q = Number(t.qty || 0);
+        if (!(e > 0 && sl > 0 && q > 0)) return acc;
+        const rPs = String(t.side || "Long") === "Short" ? Math.max(0, sl - e) : Math.max(0, e - sl);
+        return acc + rPs * q;
+      }, 0);
+      const curRiskPct = acctCap > 0 ? (curOpenRisk / acctCap) * 100 : 0;
+      const newRiskPct = acctCap > 0 ? ((curOpenRisk + (res.actualRisk || 0)) / acctCap) * 100 : 0;
+      const targetSym = String(draftMeta.symbol || "").toUpperCase();
+      const targetSec = targetSym ? ((sMap[targetSym] && sMap[targetSym].sector) || (stocksObj[targetSym] && stocksObj[targetSym].sector) || "") : "";
+      const sameSecCount = targetSec
+        ? openTrades.filter((t) => {
+            const ts = String(t.symbol || "").toUpperCase();
+            const tSec = (sMap[ts] && sMap[ts].sector) || (stocksObj[ts] && stocksObj[ts].sector) || "";
+            return tSec && tSec === targetSec;
+          }).length
+        : 0;
+      const guardWarn = newRiskPct > 6 || sameSecCount >= 2;
+      const guardHtml = `
+        <div id="tcRiskGuardrail" class="sd-guard-bar ${guardWarn ? "is-warn" : ""}" style="margin:0 0 10px;padding:8px 10px;border-radius:8px;border:1px solid ${guardWarn ? "var(--neg, #ef4444)" : "var(--border)"};background:var(--surface-2, var(--surface));font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span><strong>Portfolio Risk Guardrail:</strong> Open Risk <strong>${curRiskPct.toFixed(2)}% &rarr; ${newRiskPct.toFixed(2)}%</strong> of &#8377;${Math.round(acctCap).toLocaleString("en-IN")} (${openTrades.length} open)${targetSec ? ` &middot; ${esc(targetSec)}: ${sameSecCount} open` : ""}</span>
+          ${guardWarn ? `<span class="tag tag-wide">${newRiskPct > 6 ? "High Total Risk (>6%)" : "Sector Concentration"}</span>` : `<span class="tag tag-tight">Within Guardrail</span>`}
+        </div>`;
+
       out.innerHTML = `
         <div class="bento-grid sd-bento-4" style="margin-bottom:12px;">
           <div class="bento-cell"><span class="bento-label">Recommended Qty</span><div class="bento-val pos">${esc(res.qty)}</div><div class="bento-sub">${esc(res.limiting)}</div></div>
@@ -236,6 +270,7 @@
           <div class="bento-cell"><span class="bento-label">Net Risk</span><div class="bento-val neg">&#8377;${Math.round(res.actualRisk).toLocaleString("en-IN")}</div><div class="bento-sub">Risk/sh ${fmtNum(res.perShare)}</div></div>
           <div class="bento-cell"><span class="bento-label">Target (${fmtNum(res.rrActual, 2)}R)</span><div class="bento-val pos">${fmtNum(res.targetPrice)}</div><div class="bento-sub">Exp +&#8377;${Math.round(res.expNetProfit).toLocaleString("en-IN")}</div></div>
         </div>
+        ${guardHtml}
         <div class="table-scroll">
           <table class="data-table">
             <thead><tr><th>R-Multiple</th><th>Target Price</th><th>Est. Net Profit</th><th>Move %</th></tr></thead>

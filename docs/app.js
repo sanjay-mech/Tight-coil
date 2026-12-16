@@ -1499,6 +1499,7 @@
     if (tabScanEl) tabScanEl.textContent = String(breakouts.length + watchlist.length);
     renderTopAndHero();
     renderSectorStrip();
+    renderDailyRoutineCard();
     renderEarlyEntryStrip();
     renderKpis(breakouts, watchlist, tfData.evaluated ?? 0);
     syncUrlState(Boolean(state._pushUrlNext));
@@ -1674,6 +1675,89 @@
     }
     renderBreakoutVisualGrid(breakouts, watchlist);
     renderOutcomesView();
+  }
+
+  function renderDailyRoutineCard() {
+    const card = document.getElementById("dailyRoutineCard");
+    if (!card) return;
+    const istDate = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    const KEY = "tightcoil-daily-routine-v1";
+    let saved = { date: istDate, done: {}, collapsed: false };
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (raw && typeof raw === "object" && raw.date === istDate) {
+        saved = { date: istDate, done: raw.done || {}, collapsed: Boolean(raw.collapsed) };
+      }
+    } catch (e) {}
+    const steps = [
+      ["mm", "1. Check MM Regime & Size Rule"],
+      ["sec", "2. Review Top 7 Sectors / Clusters"],
+      ["flt", "3. Filter Ready 4/4 & Multi-TF"],
+      ["risk", "4. Review Open Risk & SL Proximity"],
+    ];
+    const doneCnt = steps.filter(([k]) => Boolean(saved.done[k])).length;
+
+    // Optional open-trade SL/Target proximity check from localStorage
+    const proxItems = [];
+    try {
+      const openJ = (JSON.parse(localStorage.getItem("tightcoil-journal") || "[]") || []).filter((t) => String(t?.status || "Open") !== "Closed");
+      if (openJ.length) {
+        const pxMap = new Map();
+        (state.evaluations || []).forEach((r) => {
+          const s = String(r.symbol || "").toUpperCase();
+          if (s && Number(r.close) > 0 && !pxMap.has(s)) pxMap.set(s, Number(r.close));
+        });
+        const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
+        openJ.forEach((t) => {
+          const sym = String(t.symbol || "").toUpperCase();
+          const cmp = Number((rsMap && rsMap[sym] && rsMap[sym].close) || pxMap.get(sym) || 0);
+          const stop = Number(t.stop || 0), tgt = Number(t.target || 0);
+          if (!(cmp > 0)) return;
+          const isShort = String(t.side || "Long") === "Short";
+          if (stop > 0) {
+            const dSl = isShort ? ((stop - cmp) / cmp) * 100 : ((cmp - stop) / cmp) * 100;
+            if (dSl <= 1.5) proxItems.push(`${sym}: ${dSl <= 0 ? "Below SL" : `${dSl.toFixed(1)}% to SL`}`);
+          }
+          if (tgt > 0) {
+            const dTgt = isShort ? ((cmp - tgt) / cmp) * 100 : ((tgt - cmp) / cmp) * 100;
+            if (dTgt <= 2.0) proxItems.push(`${sym}: ${dTgt <= 0 ? "At Target" : `${dTgt.toFixed(1)}% to Target`}`);
+          }
+        });
+      }
+    } catch (e) {}
+
+    card.classList.remove("hidden");
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>Daily Routine (${esc(istDate)} IST)</strong>
+          <span class="tag ${doneCnt === steps.length ? "tag-tight" : "tag-fno"}">${doneCnt}/${steps.length} done</span>
+          ${proxItems.length ? `<span class="tag tag-wide">Level Watch: ${esc(proxItems.slice(0, 3).join(" · "))}</span>` : ""}
+        </div>
+        <button type="button" class="press btn-sm" id="dailyRoutineToggleBtn">${saved.collapsed ? "Show" : "Hide"}</button>
+      </div>
+      ${saved.collapsed ? "" : `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+          ${steps.map(([k, lbl]) => `
+            <label class="toggle-pill" style="font-size:12px;">
+              <input type="checkbox" data-routine-step="${k}" ${saved.done[k] ? "checked" : ""}/>
+              <span>${esc(lbl)}</span>
+            </label>`).join("")}
+        </div>`}`;
+
+    card.querySelector("#dailyRoutineToggleBtn")?.addEventListener("click", () => {
+      saved.collapsed = !saved.collapsed;
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {}
+      renderDailyRoutineCard();
+    });
+    card.querySelectorAll("[data-routine-step]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const k = cb.getAttribute("data-routine-step");
+        if (k) saved.done[k] = Boolean(cb.checked);
+        try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {}
+        renderDailyRoutineCard();
+      });
+    });
   }
 
   function renderBreakoutVisualGrid(breakouts, watchlist) {

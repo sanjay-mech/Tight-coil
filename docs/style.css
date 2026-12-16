@@ -8509,3 +8509,37 @@ a.sd-more-item {
   color: var(--ink-soft);
   margin-top: 6px;
 }
+
+/* Printable Trade Journal Tear Sheet */
+@media print {
+  body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .sidebar,
+  .topbar,
+  .quotes-strip,
+  .mobile-bottom-nav,
+  .site-footer,
+  .sd-j-quote-bar,
+  #sdJournalForm,
+  .card-actions,
+  [data-stop-row],
+  .press,
+  button {
+    display: none !important;
+  }
+  .main-scroll,
+  .app-frame,
+  .content-wrap {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  .card-frame {
+    box-shadow: none !important;
+    border: 1px solid #ccc !important;
+    break-inside: avoid;
+  }
+}

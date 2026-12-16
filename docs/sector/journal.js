@@ -483,7 +483,30 @@
     const costlyMistake = Array.from(mistakeAgg.values()).sort((a, b) => a.pnl - b.pnl)[0];
 
     const editing = ls.journalEditingId ? trades.find((t) => t.id === ls.journalEditingId) : null;
+    const scaling = ls.journalScalingId ? trades.find((t) => t.id === ls.journalScalingId && String(t.status || "Open") !== "Closed") : null;
     const todayYmd = new Date().toISOString().slice(0, 10);
+
+    const proximityAlerts = [];
+    open.forEach((t) => {
+      const sym = String(t.symbol || "").toUpperCase();
+      const cmp = Number(rsStocks[sym]?.close || 0);
+      const stop = Number(t.stop || 0);
+      const tgt = Number(t.target || 0);
+      if (!(cmp > 0)) return;
+      const isShort = String(t.side || "Long") === "Short";
+      if (stop > 0) {
+        const distSl = isShort ? ((stop - cmp) / cmp) * 100 : ((cmp - stop) / cmp) * 100;
+        if (distSl <= 1.5) {
+          proximityAlerts.push({ sym, kind: "SL", cls: "neg", msg: distSl <= 0 ? `Below SL (${fmtNum(stop)})` : `${distSl.toFixed(2)}% from SL (${fmtNum(stop)})` });
+        }
+      }
+      if (tgt > 0) {
+        const distTgt = isShort ? ((cmp - tgt) / cmp) * 100 : ((tgt - cmp) / cmp) * 100;
+        if (distTgt <= 2.0) {
+          proximityAlerts.push({ sym, kind: "TARGET", cls: "pos", msg: distTgt <= 0 ? `At/Past Target (${fmtNum(tgt)})` : `${distTgt.toFixed(2)}% to Target (${fmtNum(tgt)})` });
+        }
+      }
+    });
 
     const q = (app()?.getSearch?.() || "").trim().toUpperCase();
     const shown = trades.filter((t) => {
@@ -506,6 +529,12 @@
             <button type="button" class="press btn-sm" id="sdJNextQuote">Next</button>
           </div>
         </div>
+
+        ${proximityAlerts.length ? `
+          <div id="sdJProximityBanner" class="card-frame sd-panel-pad" style="margin-bottom:14px;border-color:var(--accent);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>Level Watch:</strong>
+            ${proximityAlerts.map((a) => `<span class="tag ${a.kind === "SL" ? "tag-wide" : "tag-tight"}"><strong>${esc(a.sym)}</strong> &middot; ${esc(a.msg)}</span>`).join(" ")}
+          </div>` : ""}
 
         <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
           <div class="sd-sub-head">
@@ -693,6 +722,7 @@
             <label><span>Mistake Tag</span><input type="text" class="search-input sd-inp-sm" id="sdJMistake" value="${esc(editing?.mistakes || "")}" placeholder="Chased open / Wide stop"/></label>
             <label><span>Notes</span><input type="text" class="search-input sd-inp-sm" id="sdJNotes" value="${esc(editing?.notes || "")}" placeholder="Clean volume expansion"/></label>
           </div>
+          <div id="sdJFormGuardrail" style="margin-top:10px;"></div>
           <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">
             <button type="submit" class="press btn-sm">${editing ? "Update Trade" : "+ Save Trade"}</button>
           </div>
@@ -726,18 +756,36 @@
                       <td class="num">${pnlTxt}</td>
                       <td><strong>${esc(t.setup || "-")}</strong>${t.mistakes ? ` <span class="tag tag-wide">${esc(t.mistakes)}</span>` : ""}${t.notes ? ` <span class="hint">&middot; ${esc(t.notes)}</span>` : ""}</td>
                       <td>
-                        <div style="display:flex;gap:4px;" data-stop-row>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap;" data-stop-row>
+                          ${String(t.status || "Open") !== "Closed" && Number(t.qty || 0) >= 2 ? `<button type="button" class="press btn-sm" data-j-scale="${esc(t.id)}">Scale Out</button>` : ""}
                           <button type="button" class="press btn-sm" data-j-edit="${esc(t.id)}">Edit</button>
                           <button type="button" class="press btn-sm" data-j-del="${esc(t.id)}">&times;</button>
                         </div>
                       </td>
-                    </tr>`;
+                    </tr>
+                    ${scaling && scaling.id === t.id ? (() => {
+                      const symKey = String(t.symbol || "").toUpperCase();
+                      const defQty = Math.max(1, Math.floor(Number(t.qty || 2) / 2));
+                      const defExit = Number(rsStocks[symKey]?.close || t.target || t.entry || 0);
+                      const defStop = Number(t.entry || t.stop || 0);
+                      return `<tr class="sd-scale-row"><td colspan="11" style="background:var(--surface-2, var(--surface));padding:10px 12px;">
+                        <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
+                          <strong>Scale Out ${esc(t.symbol)} (Open Qty: ${esc(t.qty)}):</strong>
+                          <label style="font-size:12px;"><span>Sell Qty</span><input type="number" id="sdJScaleQty" class="num-input" min="1" max="${Math.max(1, Number(t.qty) - 1)}" value="${defQty}" style="width:76px;"/></label>
+                          <label style="font-size:12px;"><span>Exit Price</span><input type="number" id="sdJScaleExit" class="num-input" step="0.05" value="${defExit || ""}" style="width:96px;"/></label>
+                          <label style="font-size:12px;"><span>New SL (remaining)</span><input type="number" id="sdJScaleStop" class="num-input" step="0.05" value="${defStop || ""}" style="width:96px;"/></label>
+                          <button type="button" class="press btn-sm" id="sdJScaleConfirm">Confirm Scale Out</button>
+                          <button type="button" class="press btn-sm" id="sdJScaleCancel">Cancel</button>
+                        </div>
+                      </td></tr>`;
+                    })() : ""}`;
                 }).join("") : `<tr><td colspan="11" class="empty-row"><div class="empty-state-box">No trades yet. Log a trade above, or click <strong>Load sample trades</strong> to see how the journal works.</div></td></tr>`}
               </tbody>
             </table>
           </div>
           <div class="sd-panel-pad" style="border-top:1.5px solid var(--edge);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <div class="card-actions">
+              <button type="button" class="press btn-sm" id="sdJPrintBtn">Print / Save Tear Sheet</button>
               <button type="button" class="press btn-sm" id="sdJournalCsvBtn">Download backup (CSV)</button>
               <button type="button" class="press btn-sm" id="sdJournalExportBtn">Export JSON</button>
               <label class="press btn-sm" style="cursor:pointer;">Import backup<input type="file" id="sdJournalImportInp" accept=".json,application/json" style="display:none;"/></label>
@@ -748,6 +796,48 @@
         </div>
       </section>
     `;
+
+    function updateFormGuardrail() {
+      const box = host.querySelector("#sdJFormGuardrail");
+      if (!box) return;
+      const status = String(host.querySelector("#sdJStatus")?.value || "Open");
+      if (status === "Closed") {
+        box.innerHTML = "";
+        return;
+      }
+      const sym = String(host.querySelector("#sdJSym")?.value || "").trim().toUpperCase();
+      const side = String(host.querySelector("#sdJSide")?.value || "Long");
+      const entry = Number(host.querySelector("#sdJEntry")?.value || 0);
+      const stop = Number(host.querySelector("#sdJStop")?.value || 0);
+      const qty = Number(host.querySelector("#sdJQty")?.value || 0);
+      const addRisk = (entry > 0 && stop > 0 && qty > 0)
+        ? (side === "Short" ? Math.max(0, stop - entry) : Math.max(0, entry - stop)) * qty
+        : 0;
+      const baseRisk = open
+        .filter((x) => !editing || x.id !== editing.id)
+        .reduce((acc, t) => {
+          const e = Number(t.entry || 0), sl = Number(t.stop || 0), q = Number(t.qty || 0);
+          if (!(e > 0 && sl > 0 && q > 0)) return acc;
+          return acc + (String(t.side || "Long") === "Short" ? Math.max(0, sl - e) : Math.max(0, e - sl)) * q;
+        }, 0);
+      const curPct = acctSize > 0 ? (baseRisk / acctSize) * 100 : 0;
+      const nextPct = acctSize > 0 ? ((baseRisk + addRisk) / acctSize) * 100 : 0;
+      const symMeta = (sectorMap && sectorMap.symbols) || {};
+      const secName = sym && symMeta[sym] ? symMeta[sym].sector : "";
+      const secCount = secName
+        ? open.filter((x) => (!editing || x.id !== editing.id) && symMeta[String(x.symbol || "").toUpperCase()]?.sector === secName).length
+        : 0;
+      const warn = nextPct > 6 || secCount >= 2;
+      box.innerHTML = `<div class="sd-guard-bar ${warn ? "is-warn" : ""}" style="padding:7px 10px;border-radius:8px;border:1px solid ${warn ? "var(--neg, #ef4444)" : "var(--border)"};background:var(--surface-2, var(--surface));font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span><strong>Portfolio Guardrail:</strong> Open Risk <strong>${curPct.toFixed(2)}% &rarr; ${nextPct.toFixed(2)}%</strong>${secName ? ` &middot; ${esc(secName)}: ${secCount} open` : ""}</span>
+        ${warn ? `<span class="tag tag-wide">${nextPct > 6 ? "High Open Risk (>6%)" : "Sector Concentration"}</span>` : `<span class="tag tag-tight">OK</span>`}
+      </div>`;
+    }
+    ["#sdJSym", "#sdJSide", "#sdJEntry", "#sdJStop", "#sdJQty", "#sdJStatus"].forEach((sel) => {
+      host.querySelector(sel)?.addEventListener("input", updateFormGuardrail);
+      host.querySelector(sel)?.addEventListener("change", updateFormGuardrail);
+    });
+    updateFormGuardrail();
 
     host.querySelector("#sdJNextQuote")?.addEventListener("click", () => {
       ls.journalQuoteIdx = (Number(ls.journalQuoteIdx || 0) + 1) % JOURNAL_QUOTES.length;
@@ -870,6 +960,58 @@
         getLocalState().journalFilter = b.getAttribute("data-j-filt") || "ALL";
         renderJournalView(host);
       });
+    });
+
+    host.querySelectorAll("[data-j-scale]").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = b.getAttribute("data-j-scale");
+        getLocalState().journalScalingId = getLocalState().journalScalingId === id ? null : id;
+        renderJournalView(host);
+      });
+    });
+
+    host.querySelector("#sdJScaleCancel")?.addEventListener("click", () => {
+      getLocalState().journalScalingId = null;
+      renderJournalView(host);
+    });
+
+    host.querySelector("#sdJScaleConfirm")?.addEventListener("click", () => {
+      const id = getLocalState().journalScalingId;
+      const list = loadJournal();
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx < 0) return;
+      const orig = list[idx];
+      const sellQty = Math.floor(Number(host.querySelector("#sdJScaleQty")?.value || 0));
+      const exitPx = Number(host.querySelector("#sdJScaleExit")?.value || 0);
+      const newStop = Number(host.querySelector("#sdJScaleStop")?.value || 0);
+      if (!(sellQty >= 1 && sellQty < Number(orig.qty) && exitPx > 0)) {
+        app()?.announce?.("Enter valid partial exit qty (< open qty) and exit price");
+        return;
+      }
+      const closedPart = {
+        ...orig,
+        id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        qty: sellQty,
+        status: "Closed",
+        exit: exitPx,
+        exitDate: todayYmd,
+        notes: orig.notes ? `${orig.notes} · Partial exit` : "Partial exit",
+      };
+      list[idx] = {
+        ...orig,
+        qty: Number(orig.qty) - sellQty,
+        stop: newStop > 0 ? newStop : orig.stop,
+      };
+      list.unshift(closedPart);
+      saveJournal(list);
+      getLocalState().journalScalingId = null;
+      renderJournalView(host);
+      app()?.announce?.(`Scaled out ${sellQty} ${orig.symbol} @ ${exitPx}`);
+    });
+
+    host.querySelector("#sdJPrintBtn")?.addEventListener("click", () => {
+      if (typeof window !== "undefined" && typeof window.print === "function") window.print();
     });
 
     host.querySelectorAll("[data-j-edit]").forEach((b) => {
