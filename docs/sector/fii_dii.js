@@ -578,15 +578,89 @@
   }
 
   function buildFiiDiiXCaption(ctxData) {
-    const { data, lc, lo, fii, dii, fiiNet, diiNet, combNet, fiiLongPct, overallStance, vix } = ctxData;
-    const dStr = lo?.date || lc?.date || data.asof || "";
-    const vixBit = vix && Number.isFinite(Number(vix.last)) ? ` | VIX ${Number(vix.last).toFixed(2)}` : "";
-    const pcrBit = lo?.pcr ? ` | PCR ${Number(lo.pcr).toFixed(2)}` : "";
+    const { data, lc, lo, fii, dii, fiiNet, diiNet, combNet, fiiLongPct } = ctxData;
+    const rawDate = String(lo?.date || lc?.date || data.asof || "");
+    let dateStr = rawDate || "-";
+    try {
+      const m = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (m) {
+        const mons = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        dateStr = `${m[3]}-${mons[Number(m[2]) - 1] || m[2]}-${m[1]}`;
+      }
+    } catch (e) {}
+
+    const fiiIdxLp = Number.isFinite(fiiLongPct) ? fiiLongPct : 50.0;
+    const fiiStkLp = Number(fii.fut_stk_long_pct ?? 50.0);
+    const fiiCallNet = Number(fii.opt_call_net || 0);
+    const fiiPutNet = Number(fii.opt_put_net || 0);
+    const optScore = 50.0 + (fiiCallNet > 0 ? 15 : fiiCallNet < 0 ? -15 : 0) + (fiiPutNet > 0 ? -10 : fiiPutNet < 0 ? 10 : 0);
+    const cashScore = Math.max(0, Math.min(100, 50 + (fiiNet / 5000) * 50));
+    const score = Math.round(Math.max(0, Math.min(100, 0.40 * fiiIdxLp + 0.25 * fiiStkLp + 0.15 * optScore + 0.20 * cashScore)));
+    const filled = Math.max(0, Math.min(10, Math.round(score / 10)));
+    const bar = "▓".repeat(filled) + "░".repeat(10 - filled);
+    const sentLbl = score >= 60 ? "🟢 Bullish" : score >= 45 ? "⚪ Neutral" : "🔴 Bearish";
+
+    const pcr = Number(lo?.pcr || 0);
+    const pcrLbl = pcr <= 0 ? "🔴 Extreme Fear" : pcr >= 1.30 ? "🟢 Bullish" : pcr >= 0.90 ? "⚪ Neutral" : "🔴 Bearish";
+
+    const fiNet = Number(fii.fut_idx_net || 0);
+    const fiDot = fiNet >= 0 ? "🟢" : "🔴";
+    const fiBias = fiiIdxLp >= 55 ? "⬆️ LONG HEAVY" : fiiIdxLp <= 45 ? "⬇️ SHORT HEAVY" : "↔️ BALANCED";
+
+    const callDesc = fiiCallNet >= 0 ? "Buying = Bullish" : "Writing = Bearish";
+    const putDesc = fiiPutNet >= 0 ? "Buying = Hedging" : "Writing = Bullish";
+
+    const fsNet = Number(fii.fut_stk_net || 0);
+    const fsDot = fsNet >= 0 ? "🟢" : "🔴";
+
+    const diiFiNet = Number(dii.fut_idx_net || 0);
+    const diiFsNet = Number(dii.fut_stk_net || 0);
+    const diiFiDot = diiFiNet >= 0 ? "🟢" : "🔴";
+    const diiFsDot = diiFsNet >= 0 ? "🟢" : "🔴";
+
+    const fSt = Number(data?.streaks?.fii || 0);
+    const dSt = Number(data?.streaks?.dii || 0);
+    const fStTxt = fSt ? `${Math.abs(fSt)}d ${fSt > 0 ? "Buy" : "Sell"}` : "Flat";
+    const dStTxt = dSt ? `${Math.abs(dSt)}d ${dSt > 0 ? "Buy" : "Sell"}` : "Flat";
+
+    const bottomLine = score >= 60
+      ? "🟢 Institutional positioning leans bullish."
+      : score >= 45
+        ? "⚪ Mixed signals. No clear directional bias."
+        : `🔴 FII index futures short-heavy (${fiiIdxLp.toFixed(1)}% long). Cautious bias.`;
+
     return [
-      `📊 FII & DII (${dStr}) · ${overallStance.label}`,
-      `💵 Cash: FII ${fiiNet >= 0 ? "+" : ""}₹${fiiNet.toFixed(0)}Cr | DII ${diiNet >= 0 ? "+" : ""}₹${diiNet.toFixed(0)}Cr | Net ${combNet >= 0 ? "+" : ""}₹${combNet.toFixed(0)}Cr`,
-      `🏦 FII Idx Fut: ${fmtKL(fii.fut_idx_net, "K")} (${Number.isFinite(fiiLongPct) ? fiiLongPct.toFixed(1) : "-"}% Long) | Stk: ${fmtKL(fii.fut_stk_net, "L")}${vixBit}${pcrBit}`,
-      `https://trade-matrix.pages.dev/?view=fii_dii #Nifty50 #FIIDII`,
+      `📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · F&O Positioning`,
+      `📅 ${dateStr}`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `📊 SENTIMENT OVERVIEW`,
+      `Score: ${score}/100 ${sentLbl}`,
+      `[${bar}]`,
+      `PCR: ${pcr ? pcr.toFixed(2) : "0"} — ${pcrLbl}`,
+      `🏦 FII INDEX FUTURES`,
+      `├ Long: ${fmtKL(fii.fut_idx_long, "K")} contracts`,
+      `├ Short: ${fmtKL(fii.fut_idx_short, "K")} contracts`,
+      `└ ${fiDot} Net: ${fmtKL(fiNet, "K")} ${fiBias}`,
+      `📋 FII INDEX OPTIONS`,
+      `├ Call Net: ${fmtKL(fiiCallNet, "K")} (${callDesc})`,
+      `└ Put Net: ${fmtKL(fiiPutNet, "K")} (${putDesc})`,
+      `📦 FII STOCK FUTURES`,
+      `├ Long: ${fmtKL(fii.fut_stk_long, "L")}`,
+      `├ Short: ${fmtKL(fii.fut_stk_short, "L")}`,
+      `└ ${fsDot} Net: ${fmtKL(fsNet, "L")}`,
+      `🏛 DII POSITIONING`,
+      `├ Index Fut Net: ${fmtKL(diiFiNet, "K")} ${diiFiDot}`,
+      `└ Stock Fut Net: ${fmtKL(diiFsNet, "L")} ${diiFsDot}`,
+      `💵 CASH FLOW (₹ Cr)`,
+      `├ FII Cash: ${fiiNet >= 0 ? "+" : ""}${fiiNet.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr (${fStTxt})`,
+      `├ DII Cash: ${diiNet >= 0 ? "+" : ""}${diiNet.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr (${dStTxt})`,
+      `└ Combined: ${combNet >= 0 ? "+" : ""}${combNet.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr`,
+      `─ ─ ─ ─ ─ ─ ─ ─ ─ ─`,
+      `⚡️ BOTTOM LINE: ${bottomLine}`,
+      `─ ─ ─ ─ ─ ─ ─ ─ ─ ─`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · by TradeMatrix`,
+      `📲 Telegram: https://t.me/tradematricx`,
     ].join("\n");
   }
 
@@ -618,8 +692,8 @@
           <button type="button" class="press btn-sm" id="fiiDiiXCloseBtn">Close</button>
         </div>
         <img src="${dataUrl}" alt="FII DII X Snapshot" style="width:100%;height:auto;border:1.5px solid var(--edge);border-radius:10px;display:block;margin-bottom:12px;" />
-        <label class="hint" style="display:block;margin-bottom:4px;">Ready-to-post X caption (&lt;280 chars). Tip: click <strong>Copy Image</strong> or <strong>Post on X</strong>, then press <strong>Ctrl+V</strong> in X to attach the PNG:</label>
-        <textarea id="fiiDiiXCaptionBox" rows="5" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1.5px solid var(--edge);border-radius:8px;background:var(--paper, #faf6ee);color:var(--ink);margin-bottom:10px;">${esc(caption)}</textarea>
+        <label class="hint" style="display:block;margin-bottom:4px;">Ready-to-post X caption. Tip: click <strong>Copy Image</strong> or <strong>Post on X</strong>, then press <strong>Ctrl+V</strong> in X to attach the PNG:</label>
+        <textarea id="fiiDiiXCaptionBox" rows="12" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1.5px solid var(--edge);border-radius:8px;background:var(--paper, #faf6ee);color:var(--ink);margin-bottom:10px;">${esc(caption)}</textarea>
         <div class="card-actions" style="justify-content:flex-end;">
           <button type="button" class="press btn-sm" id="fiiDiiXCopyImgBtn">Copy Image (PNG)</button>
           <button type="button" class="press btn-sm" id="fiiDiiXCopyBtn">Copy Caption</button>
