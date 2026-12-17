@@ -2019,21 +2019,32 @@
       return;
     }
     const allRows = Array.isArray(data.signals) ? data.signals : [];
-    const counts = data.counts || {};
+    const univRows = allRows.filter((r) => universeMatch(r.universe, state.univ));
+    const counts = {
+      pocket_pivot: 0,
+      ema_pullback: 0,
+      high_tight_flag: 0,
+      gap_hold: 0,
+    };
+    univRows.forEach((r) => {
+      if (r.signal_type && Object.prototype.hasOwnProperty.call(counts, r.signal_type)) {
+        counts[r.signal_type] += 1;
+      }
+    });
     const meta = data.meta || {};
     const tabEl = document.getElementById("tabCountAltSignals");
-    if (tabEl) tabEl.textContent = String(allRows.length);
+    if (tabEl) tabEl.textContent = String(univRows.length);
 
     const activeType = state.altSignalType || "ALL";
     const q = String(state.search || "").trim().toUpperCase();
-    const filtered = allRows.filter((r) => {
+    const filtered = univRows.filter((r) => {
       if (activeType !== "ALL" && r.signal_type !== activeType) return false;
       if (q && !String(r.symbol || "").toUpperCase().includes(q) && !String(r.sector || "").toUpperCase().includes(q)) return false;
       return true;
     });
 
     const tabs = [
-      ["ALL", "All Signals", allRows.length],
+      ["ALL", "All Signals", univRows.length],
       ["pocket_pivot", "Pocket Pivot", counts.pocket_pivot || 0],
       ["ema_pullback", "10/21 EMA Pullback", counts.ema_pullback || 0],
       ["high_tight_flag", "High Tight Flag", counts.high_tight_flag || 0],
@@ -2117,7 +2128,8 @@
           state.altSignals = await res.json();
           const tabEl = document.getElementById("tabCountAltSignals");
           if (tabEl && Array.isArray(state.altSignals?.signals)) {
-            tabEl.textContent = String(state.altSignals.signals.length);
+            const cnt = state.altSignals.signals.filter((r) => universeMatch(r.universe, state.univ)).length;
+            tabEl.textContent = String(cnt);
           }
         }
       } catch (e) {}
@@ -3438,6 +3450,13 @@
     if (sel && sel.value !== univVal) sel.value = univVal;
     renderTopAndHero();
     renderTables();
+    if (state.altSignals && Array.isArray(state.altSignals.signals)) {
+      const tabEl = document.getElementById("tabCountAltSignals");
+      if (tabEl) {
+        tabEl.textContent = String(state.altSignals.signals.filter((r) => universeMatch(r.universe, state.univ)).length);
+      }
+    }
+    if (state.activeView === "alt_signals") renderAltSignalsView();
   }
 
   function setSearchQuery(val) {
@@ -3450,6 +3469,7 @@
     if (mobHdr && mobHdr.value !== state.search) mobHdr.value = state.search;
     renderTables();
     renderSignalsLog();
+    if (state.activeView === "alt_signals") renderAltSignalsView();
     if (window.TightCoilSector && typeof window.TightCoilSector.onSearchChange === "function") {
       try { window.TightCoilSector.onSearchChange(state.search); } catch (e) {}
     }
