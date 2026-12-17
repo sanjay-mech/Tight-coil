@@ -198,6 +198,7 @@
             <p class="hint">Daily NSE cash market net buy/sell (&#8377; Cr) paired with ${oiHist.length}-session Participant-wise F&amp;O positioning.</p>
           </div>
           <div class="card-actions">
+            <button type="button" class="press btn-sm" id="fiiDiiXSnapshotBtn" style="background:var(--ink);color:var(--paper);">X / Twitter Snapshot</button>
             <label class="press btn-sm" style="cursor:pointer;">Import Cash CSV<input type="file" id="fiiDiiImportCsvInp" accept=".csv,text/csv" style="display:none;"/></label>
             <button type="button" class="press btn-sm" id="fiiDiiCsvBtn">Download CSV</button>
           </div>
@@ -396,6 +397,240 @@
       a.download = `tradematrix_fii_dii_${data.asof || "flow"}.csv`;
       a.click();
       URL.revokeObjectURL(url);
+    });
+
+    host.querySelector("#fiiDiiXSnapshotBtn")?.addEventListener("click", () => {
+      openFiiDiiXSnapshotModal({
+        data,
+        lc: cash,
+        lo: latestOi,
+        parts,
+        fii: fiiOi,
+        dii: parts.DII || {},
+        fiiNet,
+        diiNet,
+        combNet,
+        fiiLongPct,
+        overallStance,
+        vix,
+        topLeaders,
+      });
+    });
+  }
+
+  function fmtKL(v, unit) {
+    const n = Number(v || 0);
+    const div = unit === "L" ? 100000 : 1000;
+    const val = n / div;
+    return `${val >= 0 ? "+" : ""}${val.toFixed(1)}${unit}`;
+  }
+
+  function drawRoundedCard(c, x, y, w, h, r, fill, stroke, shadowOffset) {
+    if (shadowOffset) {
+      c.fillStyle = stroke;
+      c.beginPath();
+      c.roundRect(x + shadowOffset, y + shadowOffset, w, h, r);
+      c.fill();
+    }
+    c.fillStyle = fill;
+    c.strokeStyle = stroke;
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.roundRect(x, y, w, h, r);
+    c.fill();
+    c.stroke();
+  }
+
+  function renderFiiDiiXSnapshotCanvas(ctxData) {
+    const { data, lc, lo, fii, dii, fiiNet, diiNet, combNet, fiiLongPct, overallStance, vix, topLeaders } = ctxData;
+    const W = 1200, H = 675;
+    const canvas = document.createElement("canvas");
+    canvas.width = W * 2;
+    canvas.height = H * 2;
+    const c = canvas.getContext("2d");
+    c.scale(2, 2);
+
+    const INK = "#141414";
+    const PAPER = "#FAF6EE";
+    const CARD = "#FFFFFF";
+    const GREEN = "#0F8A5F";
+    const RED = "#D13B2B";
+    const AMBER = "#D97706";
+    const MUTED = "#5C5850";
+
+    c.fillStyle = PAPER;
+    c.fillRect(0, 0, W, H);
+
+    // Header
+    c.fillStyle = INK;
+    c.font = "800 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+    c.fillText(`NSE INSTITUTIONAL SNAPSHOT  ·  ${lo?.date || lc?.date || data.asof || "-"}`, 36, 42);
+
+    c.font = "900 32px system-ui, -apple-system, Segoe UI, sans-serif";
+    c.fillText("FII & DII Flow · F&O Positioning", 36, 80);
+
+    // Stance pill
+    const stanceCol = overallStance.label === "Bullish" ? "#D1FAE5" : overallStance.label === "Bearish" ? "#FEE2E2" : "#FEF3C7";
+    drawRoundedCard(c, W - 260, 26, 224, 52, 12, stanceCol, INK, 4);
+    c.fillStyle = INK;
+    c.font = "800 11px ui-monospace, monospace";
+    c.fillText("INSTITUTIONAL STANCE", W - 242, 46);
+    c.font = "900 18px system-ui, sans-serif";
+    c.fillText(overallStance.label.toUpperCase(), W - 242, 68);
+
+    // Row 1: 4 summary KPI tiles
+    const kpiY = 104, kpiH = 112, gap = 16;
+    const kpiW = (W - 72 - gap * 3) / 4;
+    const kpis = [
+      { label: "FII CASH NET", val: `${fiiNet >= 0 ? "+" : ""}₹${fiiNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`, sub: `Streak: ${data?.streaks?.fii || 0}d`, col: fiiNet >= 0 ? GREEN : RED },
+      { label: "DII CASH NET", val: `${diiNet >= 0 ? "+" : ""}₹${diiNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`, sub: `Streak: ${data?.streaks?.dii || 0}d`, col: diiNet >= 0 ? GREEN : RED },
+      { label: "COMBINED NET", val: `${combNet >= 0 ? "+" : ""}₹${combNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`, sub: combNet >= 0 ? "Net Institutional Inflow" : "Net Institutional Outflow", col: combNet >= 0 ? GREEN : RED },
+      { label: "FII IDX FUT LONG%", val: Number.isFinite(fiiLongPct) ? `${fiiLongPct.toFixed(1)}%` : "-", sub: `Net: ${fmtKL(fii.fut_idx_net, "K")}${lo?.pcr ? ` · PCR ${Number(lo.pcr).toFixed(2)}` : ""}`, col: fiiLongPct >= 55 ? GREEN : fiiLongPct < 45 ? RED : AMBER },
+    ];
+    kpis.forEach((k, i) => {
+      const x = 36 + i * (kpiW + gap);
+      drawRoundedCard(c, x, kpiY, kpiW, kpiH, 12, CARD, INK, 4);
+      c.fillStyle = MUTED;
+      c.font = "800 11px ui-monospace, monospace";
+      c.fillText(k.label, x + 16, kpiY + 26);
+      c.fillStyle = k.col;
+      c.font = "900 24px ui-monospace, monospace";
+      c.fillText(k.val, x + 16, kpiY + 64);
+      c.fillStyle = MUTED;
+      c.font = "600 12px system-ui, sans-serif";
+      c.fillText(k.sub, x + 16, kpiY + 92);
+    });
+
+    // Row 2: 2 detailed positioning panels
+    const pY = 236, pH = 290, pW = (W - 72 - 18) / 2;
+    drawRoundedCard(c, 36, pY, pW, pH, 14, CARD, INK, 5);
+    drawRoundedCard(c, 36 + pW + 18, pY, pW, pH, 14, CARD, INK, 5);
+
+    // Left panel: FII F&O Breakdown
+    c.fillStyle = INK;
+    c.font = "900 18px system-ui, sans-serif";
+    c.fillText("FII Derivatives Breakdown", 56, pY + 34);
+    const leftRows = [
+      ["Index Futures Long", `${fmtKL(fii.fut_idx_long, "K")} contracts`, INK],
+      ["Index Futures Short", `${fmtKL(fii.fut_idx_short, "K")} contracts`, INK],
+      ["Index Futures Net", `${fmtKL(fii.fut_idx_net, "K")} (${Number(fiiLongPct || 0).toFixed(1)}% Long)`, Number(fii.fut_idx_net || 0) >= 0 ? GREEN : RED],
+      ["Index Call Net", `${fmtKL(fii.opt_call_net, "K")} (${Number(fii.opt_call_net || 0) >= 0 ? "Buying" : "Writing"})`, Number(fii.opt_call_net || 0) >= 0 ? GREEN : RED],
+      ["Index Put Net", `${fmtKL(fii.opt_put_net, "K")} (${Number(fii.opt_put_net || 0) >= 0 ? "Hedging" : "Writing"})`, INK],
+      ["Stock Futures Net", `${fmtKL(fii.fut_stk_net, "L")} (${Number(fii.fut_stk_long_pct || 50).toFixed(1)}% Long)`, Number(fii.fut_stk_net || 0) >= 0 ? GREEN : RED],
+    ];
+    leftRows.forEach((r, idx) => {
+      const ry = pY + 72 + idx * 36;
+      c.fillStyle = MUTED;
+      c.font = "600 14px system-ui, sans-serif";
+      c.fillText(r[0], 56, ry);
+      c.fillStyle = r[2];
+      c.font = "800 14px ui-monospace, monospace";
+      c.textAlign = "right";
+      c.fillText(r[1], 36 + pW - 20, ry);
+      c.textAlign = "left";
+    });
+
+    // Right panel: DII, Context & Leading Sectors
+    const rx = 36 + pW + 18;
+    c.fillStyle = INK;
+    c.font = "900 18px system-ui, sans-serif";
+    c.fillText("DII Positioning & Market Context", rx + 20, pY + 34);
+    const rightRows = [
+      ["DII Index Fut Net", `${fmtKL(dii.fut_idx_net, "K")}`, Number(dii.fut_idx_net || 0) >= 0 ? GREEN : RED],
+      ["DII Stock Fut Net", `${fmtKL(dii.fut_stk_net, "L")}`, Number(dii.fut_stk_net || 0) >= 0 ? GREEN : RED],
+      ["India VIX", vix && Number.isFinite(Number(vix.last)) ? `${Number(vix.last).toFixed(2)} (${vix.regime || "Normal"})` : "-", INK],
+      ["Index Options PCR", lo?.pcr ? Number(lo.pcr).toFixed(2) : "-", INK],
+    ];
+    rightRows.forEach((r, idx) => {
+      const ry = pY + 72 + idx * 36;
+      c.fillStyle = MUTED;
+      c.font = "600 14px system-ui, sans-serif";
+      c.fillText(r[0], rx + 20, ry);
+      c.fillStyle = r[2];
+      c.font = "800 14px ui-monospace, monospace";
+      c.textAlign = "right";
+      c.fillText(r[1], rx + pW - 20, ry);
+      c.textAlign = "left";
+    });
+
+    if (topLeaders.length) {
+      c.fillStyle = MUTED;
+      c.font = "800 11px ui-monospace, monospace";
+      c.fillText("TOP LEADING SECTORS", rx + 20, pY + 224);
+      c.fillStyle = INK;
+      c.font = "700 14px system-ui, sans-serif";
+      c.fillText(topLeaders.slice(0, 4).map((g) => g.name).join("  ·  "), rx + 20, pY + 250, pW - 40);
+    }
+
+    // Bottom Line & Watermark footer
+    drawRoundedCard(c, 36, 546, W - 72, 56, 12, "#FEF9C3", INK, 4);
+    c.fillStyle = INK;
+    c.font = "700 15px system-ui, sans-serif";
+    c.fillText(`Bottom Line: ${overallStance.note}`, 56, 580, W - 112);
+
+    c.fillStyle = MUTED;
+    c.font = "800 13px ui-monospace, monospace";
+    c.fillText("TradeMatrix · Tight-Coil NSE Screener", 36, 642);
+    c.textAlign = "right";
+    c.fillText("https://trade-matrix.pages.dev/  ·  @tradematricx", W - 36, 642);
+    c.textAlign = "left";
+    return canvas;
+  }
+
+  function buildFiiDiiXCaption(ctxData) {
+    const { data, lc, lo, fii, dii, fiiNet, diiNet, combNet, fiiLongPct, overallStance, vix } = ctxData;
+    const dStr = lo?.date || lc?.date || data.asof || "";
+    const lines = [
+      `📊 FII & DII Institutional Flow (${dStr}) — ${overallStance.label}`,
+      ``,
+      `💵 Cash Market:`,
+      `• FII: ${fiiNet >= 0 ? "+" : ""}₹${fiiNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`,
+      `• DII: ${diiNet >= 0 ? "+" : ""}₹${diiNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`,
+      `• Combined: ${combNet >= 0 ? "+" : ""}₹${combNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`,
+      ``,
+      `🏦 FII F&O Positioning:`,
+      `• Index Fut Net: ${fmtKL(fii.fut_idx_net, "K")} (${Number.isFinite(fiiLongPct) ? fiiLongPct.toFixed(1) : "-"}% Long)`,
+      `• Stock Fut Net: ${fmtKL(fii.fut_stk_net, "L")} | DII Idx Fut: ${fmtKL(dii.fut_idx_net, "K")}`,
+      vix && Number.isFinite(Number(vix.last)) ? `• India VIX: ${Number(vix.last).toFixed(2)} (${vix.regime || "Normal"})${lo?.pcr ? ` | PCR: ${Number(lo.pcr).toFixed(2)}` : ""}` : "",
+      ``,
+      `🔎 Live Screener & Flow: https://trade-matrix.pages.dev/?view=fii_dii`,
+      `#Nifty50 #FIIDII #NSE #IndianStockMarket`,
+    ].filter((x) => x !== "");
+    return lines.join("\n");
+  }
+
+  function openFiiDiiXSnapshotModal(ctxData) {
+    document.getElementById("fiiDiiXModal")?.remove();
+    const canvas = renderFiiDiiXSnapshotCanvas(ctxData);
+    const dataUrl = canvas.toDataURL("image/png");
+    const caption = buildFiiDiiXCaption(ctxData);
+    const dStr = ctxData.lo?.date || ctxData.lc?.date || ctxData.data.asof || "snapshot";
+
+    const modal = document.createElement("div");
+    modal.id = "fiiDiiXModal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:16px;";
+    modal.innerHTML = `
+      <div class="card-frame sd-panel-pad" style="max-width:760px;width:100%;max-height:92vh;overflow:auto;background:var(--card, #fff);">
+        <div class="sd-sub-head" style="margin-bottom:10px;">
+          <strong>X / Twitter Snapshot Card (1200×675)</strong>
+          <button type="button" class="press btn-sm" id="fiiDiiXCloseBtn">Close</button>
+        </div>
+        <img src="${dataUrl}" alt="FII DII X Snapshot" style="width:100%;height:auto;border:1.5px solid var(--edge);border-radius:10px;display:block;margin-bottom:12px;" />
+        <label class="hint" style="display:block;margin-bottom:4px;">Ready-to-post X / Twitter caption:</label>
+        <textarea id="fiiDiiXCaptionBox" rows="6" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1.5px solid var(--edge);border-radius:8px;background:var(--paper, #faf6ee);color:var(--ink);margin-bottom:10px;">${esc(caption)}</textarea>
+        <div class="card-actions" style="justify-content:flex-end;">
+          <button type="button" class="press btn-sm" id="fiiDiiXCopyBtn">Copy Caption</button>
+          <a class="press btn-sm" id="fiiDiiXDownloadBtn" href="${dataUrl}" download="tradematrix-fii-dii-${esc(dStr)}-x.png" style="text-decoration:none;">Download PNG</a>
+          <a class="press btn-sm" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(caption)}" style="text-decoration:none;background:var(--ink);color:var(--paper);">Post on X &rarr;</a>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
+    modal.querySelector("#fiiDiiXCloseBtn")?.addEventListener("click", () => modal.remove());
+    modal.querySelector("#fiiDiiXCopyBtn")?.addEventListener("click", () => {
+      const txt = modal.querySelector("#fiiDiiXCaptionBox")?.value || caption;
+      navigator.clipboard?.writeText(txt).then(() => app()?.announce?.("Copied X/Twitter caption to clipboard")).catch(() => {});
     });
   }
 
