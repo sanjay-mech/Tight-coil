@@ -2936,6 +2936,120 @@ def test_c2_news_pruning_30_days_and_20_items() -> None:
     assert len(out["items"]["BIGCO"]) == 20
 
 
+def test_fno_coiling_watchlist_telegram_alerts_all_timeframes(tmp_path: Path, monkeypatch) -> None:
+    import datetime as dt
+    import json
+    import pandas as pd
+    import export_site
+    from screener import RuleEval
+
+    out_dir = tmp_path / "docs_data"
+    cache_dir = tmp_path / "cache"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    # Seed prior summary so alert diffing is active (and ensure daily wrap doesn't fire)
+    (out_dir / "summary.json").write_text(
+        json.dumps({
+            "daily_summary_date": "2026-12-17",
+            "results": {
+                "1d": {
+                    "breakouts": [{"symbol": "PREV", "timestamp": "2026-12-16 00:00:00+05:30"}],
+                    "watchlist": [{"symbol": "ALREADYCOIL", "timestamp": "2026-12-16 00:00:00+05:30"}],
+                }
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(export_site, "now_ist", lambda: dt.datetime(2026, 12, 17, 10, 30, tzinfo=export_site.IST))
+    monkeypatch.setattr(
+        export_site,
+        "resolve_export_universe",
+        lambda *_a, **_kw: (
+            ["SIEMENS", "ALREADYCOIL", "SMALLCO"],
+            {"SIEMENS": "F&O", "ALREADYCOIL": "F&O+IPO", "SMALLCO": "NSE"},
+            {"F&O": 2, "IPO": 1, "NSE": 1},
+        ),
+    )
+
+    def _mk_wl(sym: str, tf: str) -> RuleEval:
+        return RuleEval(
+            symbol=sym,
+            timeframe=tf,
+            timestamp=pd.Timestamp("2026-12-17 10:15:00+05:30"),
+            close=3800.0,
+            pct_change=0.5,
+            breakout_level=3824.5,
+            coil_low=3742.9,
+            coil_width_pct=1.0,
+            coil_bars=8,
+            contraction_ratio=0.7,
+            vol_ratio=1.2,
+            rvol_ratio=1.4,
+            rsi14=60.0,
+            ext_ema21_pct=1.0,
+            strong_close_ratio=0.7,
+            passed_required=False,
+            is_coiling_watchlist=True,
+            is_tight_coil=True,
+            dist_to_breakout_pct=0.64,
+            readiness_score=4,
+            failed_rules=["breakout"],
+            is_forming=True,
+            confirmed=False,
+        )
+
+    def _fake_scan(**kwargs):
+        tfs = kwargs["timeframes"]
+        res = {
+            tf: [_mk_wl("SIEMENS", tf)] + ([_mk_wl("ALREADYCOIL", tf), _mk_wl("SMALLCO", tf)] if tf == "1d" else [])
+            for tf in tfs
+        }
+        return res, [], {}, [], True
+
+    monkeypatch.setattr(export_site, "run_scan_once", _fake_scan)
+    monkeypatch.setattr(export_site, "_resolve_sectors", lambda *_a, **_kw: {})
+    monkeypatch.setattr(export_site, "_resolve_high52w_map", lambda *_a, **_kw: {})
+    monkeypatch.setattr(export_site, "_resolve_earnings_map", lambda *_a, **_kw: {})
+    monkeypatch.setattr(export_site, "_compute_nifty_rs_for_tf", lambda *_a, **_kw: {})
+
+    sent_alerts: list[str] = []
+    monkeypatch.setattr(export_site, "send_telegram_alert", lambda txt: sent_alerts.append(txt) or True)
+
+    stub_provider = type("_P", (), {"fetch_ohlcv": lambda *a, **kw: pd.DataFrame()})()
+    export_site.run_export(
+        output_dir=out_dir,
+        base_dir=tmp_path,
+        timeframes=("1w", "1d", "1h", "15m"),
+        provider=stub_provider,
+        snapshot_only=False,
+        include_all_nse=False,
+    )
+
+    wl_msgs = [m for m in sent_alerts if "F&amp;O Coiling Watchlist Alert" in m]
+    assert len(wl_msgs) == 1
+    msg = wl_msgs[0]
+    for tf_hdr in ("1W COILING WATCHLIST", "1D COILING WATCHLIST", "1H COILING WATCHLIST", "15M COILING WATCHLIST"):
+        assert tf_hdr in msg
+    assert "SIEMENS" in msg
+    assert "SMALLCO" not in msg
+    assert "ALREADYCOIL" not in msg
+
+    # Second run with same watchlist should NOT re-alert SIEMENS
+    sent_alerts.clear()
+    export_site.run_export(
+        output_dir=out_dir,
+        base_dir=tmp_path,
+        timeframes=("1w", "1d", "1h", "15m"),
+        provider=stub_provider,
+        snapshot_only=False,
+        include_all_nse=False,
+    )
+    assert not [m for m in sent_alerts if "F&amp;O Coiling Watchlist Alert" in m]
+
+
+
 
 
 

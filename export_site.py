@@ -1232,6 +1232,7 @@ def run_export(
         )
 
     prev_summary_keys: Set[Tuple[str, str, str]] = set()
+    prev_watchlist_keys: Set[Tuple[str, str]] = set()
     prev_daily_summary_date = ""
     summary_path = output_dir / "summary.json"
     if summary_path.exists():
@@ -1241,8 +1242,11 @@ def run_export(
             for prev_tf, tf_obj in (old_sum.get("results") or {}).items():
                 for row in tf_obj.get("breakouts") or []:
                     prev_summary_keys.add((str(prev_tf), str(row.get("symbol", "")), str(row.get("timestamp", ""))))
+                for row in tf_obj.get("watchlist") or []:
+                    prev_watchlist_keys.add((str(prev_tf), str(row.get("symbol", ""))))
         except Exception:
             prev_summary_keys = set()
+            prev_watchlist_keys = set()
 
     tf_list = [tf for tf in timeframes if tf in ("1w", "1d", "1h", "15m")] or list(DEFAULT_TIMEFRAMES)
     scan_stats: Dict[str, Any] = {}
@@ -1318,6 +1322,7 @@ def run_export(
     eval_lookup: Dict[str, Dict[str, RuleEval]] = {}
     all_evals_flat: List[RuleEval] = []
     new_breakouts_for_alert: List[RuleEval] = []
+    new_fno_watchlist_for_alert: List[RuleEval] = []
     evaluated_symbols_set: Set[str] = set()
     rs_by_tf: Dict[str, Dict[str, float]] = {}
 
@@ -1349,6 +1354,9 @@ def run_export(
                 e.symbol,
             )
         )
+        for wl in watchlist:
+            if "F&O" in str(universe_tags.get(wl.symbol, "")) and (tf, wl.symbol) not in prev_watchlist_keys:
+                new_fno_watchlist_for_alert.append(wl)
 
         near_misses = [e for e in evals if not e.passed_required and not e.is_coiling_watchlist]
         near_misses.sort(key=lambda e: (len(e.failed_rules), -e.quality_score, e.symbol))
@@ -1508,6 +1516,55 @@ def run_export(
         alert_lines.append('🔎 <a href="https://trade-matrix.pages.dev/">Open Live Screener</a>')
         alert_lines.append("⚠️ <i>Educational only · Not investment advice</i>")
         _dispatch_telegram("\n".join(alert_lines), kind="breakout", status_path=(output_dir / "telegram_status.json"), parse_mode="HTML")
+        tg_sent_in_run = True
+
+    if (prev_summary_keys or prev_watchlist_keys) and new_fno_watchlist_for_alert:
+        import html as _html
+        tf_icons = {"1W": "📅", "1D": "📈", "1H": "⏱", "15M": "⚡"}
+        tf_order = ["1W", "1D", "1H", "15M"]
+        sorted_wl = sorted(
+            new_fno_watchlist_for_alert,
+            key=lambda e: (not e.is_tight_coil, -e.readiness_score, e.dist_to_breakout_pct, e.symbol),
+        )
+        capped_wl = sorted_wl[:16]
+        grouped_wl: Dict[str, List[Any]] = {}
+        for wl in capped_wl:
+            grouped_wl.setdefault(wl.timeframe.upper(), []).append(wl)
+
+        stamp_ist = now.strftime("%d %b · %H:%M IST")
+        wl_lines = [
+            "🌀 <b>F&amp;O Coiling Watchlist Alert</b> (@tradematricx)",
+            f"🕒 {stamp_ist} · <b>{len(capped_wl)}</b> New F&amp;O Setup{'s' if len(capped_wl) != 1 else ''} Near Trigger",
+        ]
+        mkt_ctx = _load_telegram_market_context(output_dir, html_mode=True)
+        if mkt_ctx:
+            wl_lines.append(mkt_ctx)
+        for tf_key in [t for t in tf_order if t in grouped_wl] + [t for t in grouped_wl if t not in tf_order]:
+            items = grouped_wl[tf_key]
+            wl_lines.append("")
+            wl_lines.append(f"{tf_icons.get(tf_key, '📌')} <b>{tf_key} COILING WATCHLIST ({len(items)})</b>")
+            for wl in items:
+                coil_tag = "TIGHT" if wl.is_tight_coil else "WIDE"
+                rvol_val = float(wl.rvol_ratio if wl.rvol_ratio is not None else wl.vol_ratio)
+                sym_esc = _html.escape(str(wl.symbol))
+                sym_link = f'<a href="https://trade-matrix.pages.dev/?sym={sym_esc}&amp;tf={_html.escape(tf_key.lower())}"><b>{sym_esc}</b></a>'
+                sec_raw = sector_map.get(wl.symbol, "") if isinstance(sector_map, dict) else ""
+                if isinstance(sec_raw, dict):
+                    sec_raw = sec_raw.get("sector") or ""
+                sec_txt = _html.escape(str(sec_raw or "").strip())
+                conf_raw = (confluence_by_tf.get((wl.symbol, wl.timeframe)) if isinstance(confluence_by_tf, dict) else "") or ""
+                meta_bits = [b for b in [sec_txt if sec_txt and sec_txt != "Other" else "", f"{getattr(wl, 'readiness_score', 0)}/4", conf_raw if conf_raw and conf_raw != "-" else ""] if b]
+                meta_str = f" <i>({' · '.join(meta_bits)})</i>" if meta_bits else ""
+                wl_lines.append(
+                    f"🎯 {sym_link}{meta_str}\n"
+                    f"   <code>{coil_tag}</code> · Dist <b>{wl.dist_to_breakout_pct:.2f}%</b> · Vol {rvol_val:.2f}x\n"
+                    f"   CMP <code>₹{wl.close:,.2f}</code> | Trigger <code>₹{wl.breakout_level:,.2f}</code> | SL <code>₹{wl.coil_low:,.2f}</code>"
+                )
+        wl_lines.append("")
+        wl_lines.append("━━━━━━━━━━━━━━")
+        wl_lines.append('🔎 <a href="https://trade-matrix.pages.dev/">Open Live Screener</a>')
+        wl_lines.append("⚠️ <i>Educational only · Not investment advice</i>")
+        _dispatch_telegram("\n".join(wl_lines), kind="watchlist", status_path=(output_dir / "telegram_status.json"), parse_mode="HTML")
         tg_sent_in_run = True
 
     today_iso = now.strftime("%Y-%m-%d")
