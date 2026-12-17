@@ -1,4 +1,4 @@
-# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-16 15:51:46 IST
+# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-17 09:21:32 IST
 360ONE
 3BBLACKBIO
 3MINDIA
@@ -1366,7 +1366,6 @@ SYNCOMF
 SYNGENE
 SYRMA
 TAALTECH
-TAJGVK
 TALBROAUTO
 TANLA
 TARC
