@@ -580,23 +580,14 @@
   function buildFiiDiiXCaption(ctxData) {
     const { data, lc, lo, fii, dii, fiiNet, diiNet, combNet, fiiLongPct, overallStance, vix } = ctxData;
     const dStr = lo?.date || lc?.date || data.asof || "";
-    const lines = [
-      `📊 FII & DII Institutional Flow (${dStr}) — ${overallStance.label}`,
-      ``,
-      `💵 Cash Market:`,
-      `• FII: ${fiiNet >= 0 ? "+" : ""}₹${fiiNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`,
-      `• DII: ${diiNet >= 0 ? "+" : ""}₹${diiNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`,
-      `• Combined: ${combNet >= 0 ? "+" : ""}₹${combNet.toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr`,
-      ``,
-      `🏦 FII F&O Positioning:`,
-      `• Index Fut Net: ${fmtKL(fii.fut_idx_net, "K")} (${Number.isFinite(fiiLongPct) ? fiiLongPct.toFixed(1) : "-"}% Long)`,
-      `• Stock Fut Net: ${fmtKL(fii.fut_stk_net, "L")} | DII Idx Fut: ${fmtKL(dii.fut_idx_net, "K")}`,
-      vix && Number.isFinite(Number(vix.last)) ? `• India VIX: ${Number(vix.last).toFixed(2)} (${vix.regime || "Normal"})${lo?.pcr ? ` | PCR: ${Number(lo.pcr).toFixed(2)}` : ""}` : "",
-      ``,
-      `🔎 Live Screener & Flow: https://trade-matrix.pages.dev/?view=fii_dii`,
-      `#Nifty50 #FIIDII #NSE #IndianStockMarket`,
-    ].filter((x) => x !== "");
-    return lines.join("\n");
+    const vixBit = vix && Number.isFinite(Number(vix.last)) ? ` | VIX ${Number(vix.last).toFixed(2)}` : "";
+    const pcrBit = lo?.pcr ? ` | PCR ${Number(lo.pcr).toFixed(2)}` : "";
+    return [
+      `📊 FII & DII (${dStr}) · ${overallStance.label}`,
+      `💵 Cash: FII ${fiiNet >= 0 ? "+" : ""}₹${fiiNet.toFixed(0)}Cr | DII ${diiNet >= 0 ? "+" : ""}₹${diiNet.toFixed(0)}Cr | Net ${combNet >= 0 ? "+" : ""}₹${combNet.toFixed(0)}Cr`,
+      `🏦 FII Idx Fut: ${fmtKL(fii.fut_idx_net, "K")} (${Number.isFinite(fiiLongPct) ? fiiLongPct.toFixed(1) : "-"}% Long) | Stk: ${fmtKL(fii.fut_stk_net, "L")}${vixBit}${pcrBit}`,
+      `https://trade-matrix.pages.dev/?view=fii_dii #Nifty50 #FIIDII`,
+    ].join("\n");
   }
 
   function openFiiDiiXSnapshotModal(ctxData) {
@@ -606,28 +597,47 @@
     const caption = buildFiiDiiXCaption(ctxData);
     const dStr = ctxData.lo?.date || ctxData.lc?.date || ctxData.data.asof || "snapshot";
 
+    const copyImageToClipboard = () => new Promise((resolve) => {
+      if (!navigator.clipboard || typeof ClipboardItem === "undefined" || !canvas.toBlob) {
+        resolve(false);
+        return;
+      }
+      canvas.toBlob((blob) => {
+        if (!blob) return resolve(false);
+        navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(() => resolve(true)).catch(() => resolve(false));
+      }, "image/png");
+    });
+
     const modal = document.createElement("div");
     modal.id = "fiiDiiXModal";
     modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:16px;";
     modal.innerHTML = `
-      <div class="card-frame sd-panel-pad" style="max-width:760px;width:100%;max-height:92vh;overflow:auto;background:var(--card, #fff);">
+      <div class="card-frame sd-panel-pad" style="max-width:760px;width:100%;max-height:92vh;overflow:auto;background:var(--paper, #faf6ee);color:var(--ink, #141414);">
         <div class="sd-sub-head" style="margin-bottom:10px;">
           <strong>X / Twitter Snapshot Card (1200×675)</strong>
           <button type="button" class="press btn-sm" id="fiiDiiXCloseBtn">Close</button>
         </div>
         <img src="${dataUrl}" alt="FII DII X Snapshot" style="width:100%;height:auto;border:1.5px solid var(--edge);border-radius:10px;display:block;margin-bottom:12px;" />
-        <label class="hint" style="display:block;margin-bottom:4px;">Ready-to-post X / Twitter caption:</label>
-        <textarea id="fiiDiiXCaptionBox" rows="6" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1.5px solid var(--edge);border-radius:8px;background:var(--paper, #faf6ee);color:var(--ink);margin-bottom:10px;">${esc(caption)}</textarea>
+        <label class="hint" style="display:block;margin-bottom:4px;">Ready-to-post X caption (&lt;280 chars). Tip: click <strong>Copy Image</strong> or <strong>Post on X</strong>, then press <strong>Ctrl+V</strong> in X to attach the PNG:</label>
+        <textarea id="fiiDiiXCaptionBox" rows="5" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1.5px solid var(--edge);border-radius:8px;background:var(--paper, #faf6ee);color:var(--ink);margin-bottom:10px;">${esc(caption)}</textarea>
         <div class="card-actions" style="justify-content:flex-end;">
+          <button type="button" class="press btn-sm" id="fiiDiiXCopyImgBtn">Copy Image (PNG)</button>
           <button type="button" class="press btn-sm" id="fiiDiiXCopyBtn">Copy Caption</button>
           <a class="press btn-sm" id="fiiDiiXDownloadBtn" href="${dataUrl}" download="tradematrix-fii-dii-${esc(dStr)}-x.png" style="text-decoration:none;">Download PNG</a>
-          <a class="press btn-sm" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(caption)}" style="text-decoration:none;background:var(--ink);color:var(--paper);">Post on X &rarr;</a>
+          <a class="press btn-sm" id="fiiDiiXPostBtn" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(caption)}" style="text-decoration:none;background:var(--ink);color:var(--paper);">Post on X &rarr;</a>
         </div>
       </div>
     `;
     document.body.appendChild(modal);
     modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
     modal.querySelector("#fiiDiiXCloseBtn")?.addEventListener("click", () => modal.remove());
+    modal.querySelector("#fiiDiiXCopyImgBtn")?.addEventListener("click", async () => {
+      const ok = await copyImageToClipboard();
+      app()?.announce?.(ok ? "Copied PNG image — press Ctrl+V in X to attach" : "Clipboard image copy blocked; use Download PNG");
+    });
+    modal.querySelector("#fiiDiiXPostBtn")?.addEventListener("click", () => {
+      copyImageToClipboard();
+    });
     modal.querySelector("#fiiDiiXCopyBtn")?.addEventListener("click", () => {
       const txt = modal.querySelector("#fiiDiiXCaptionBox")?.value || caption;
       navigator.clipboard?.writeText(txt).then(() => app()?.announce?.("Copied X/Twitter caption to clipboard")).catch(() => {});
