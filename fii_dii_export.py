@@ -214,7 +214,7 @@ def export_fii_dii(out_path: Path, lookback_oi_days: int = 50) -> Dict[str, Any]
             fetched_oi += 1
         time.sleep(0.08)
 
-    cash_history = sorted(cash_by_date.values(), key=lambda x: x["date"])[-180:]
+    cash_history = sorted(cash_by_date.values(), key=lambda x: x["date"])[-400:]
     oi_history = sorted(oi_by_date.values(), key=lambda x: x["date"])[-60:]
 
     latest_cash = cash_history[-1] if cash_history else None
