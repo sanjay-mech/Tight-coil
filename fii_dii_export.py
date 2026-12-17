@@ -346,7 +346,7 @@ def export_fii_dii(out_path: Path, lookback_oi_days: int = 50) -> Dict[str, Any]
         if d.weekday() >= 5:
             continue
         d_iso = d.isoformat()
-        if d_iso in oi_by_date:
+        if d_iso in oi_by_date and not (back <= 3 and oi_by_date[d_iso].get("pcr") is None):
             continue
         rec = fetch_participant_oi_day(sess, d_iso)
         if rec:
