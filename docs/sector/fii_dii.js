@@ -331,8 +331,8 @@
           <div class="card-frame sd-panel-pad">
             <div class="sd-sub-head"><strong>Monthly Institutional Totals</strong><span class="hint">Aggregated from recorded sessions</span></div>
             <div class="table-scroll" style="margin-top:8px;">
-              <table class="data-table">
-                <thead><tr><th>Month</th><th class="r">Sessions</th><th class="r">FII Net</th><th class="r">DII Net</th><th class="r">Combined</th></tr></thead>
+              <table class="data-table fii-monthly-table">
+                <thead><tr><th>Month</th><th class="r">Sess</th><th class="r">FII Net</th><th class="r">DII Net</th><th class="r">Combined</th></tr></thead>
                 <tbody>
                   ${monthly.length ? monthly.map((m) => `<tr>
                     <td><strong>${esc(m.month)}</strong></td>

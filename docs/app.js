@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261216h";
+  const SECTOR_ASSET_VER = "20261217a";
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
@@ -918,7 +918,10 @@
       const m = String(state.summary?.generated_at_ist || "").match(/(\d{2}:\d{2})/);
       if (m) label = `${label} @ ${m[1]}`;
     }
-    return `<span class="tag ${isForming ? "tag-forming" : "tag-confirmed"}">${esc(label)}</span>`;
+    const fromCoilHtml = r.from_coil
+      ? ` <span class="tag tag-from-coil" title="Graduated from prior Coiling Watchlist (${esc((r.from_coil_tfs || []).map((t) => String(t).toUpperCase()).join(", "))})">From Coil</span>`
+      : "";
+    return `<span class="tag ${isForming ? "tag-forming" : "tag-confirmed"}">${esc(label)}</span>${fromCoilHtml}`;
   }
 
   function fmtPct(v) {
@@ -1654,6 +1657,7 @@
       emptyWlHint
     );
     renderMobileCards("watchlistMobileCards", "watchlist", state.renderedRows.watchlist, "No coiling setups match your filters", emptyWlHint);
+    renderFnoCoilingRadar();
 
     renderTable(
       "nearMissTable",
@@ -1687,6 +1691,92 @@
     }
     renderBreakoutVisualGrid(breakouts, watchlist);
     renderOutcomesView();
+  }
+
+  function renderFnoCoilingRadar() {
+    const host = document.getElementById("fnoCoilingRadar");
+    if (!host) return;
+    const res = state.summary?.results || {};
+    const bySym = new Map();
+    for (const tf of ["1w", "1d", "1h", "15m"]) {
+      const wl = res[tf]?.watchlist || [];
+      for (const r of wl) {
+        if (!String(r.universe || "").includes("F&O")) continue;
+        const sym = String(r.symbol || "").toUpperCase();
+        if (!sym) continue;
+        let entry = bySym.get(sym);
+        if (!entry) {
+          entry = { symbol: sym, items: [], tfs: [], tightCount: 0, maxReady: 0, minDist: 999, bestTf: tf };
+          bySym.set(sym, entry);
+        }
+        entry.items.push({ tf, row: r });
+        entry.tfs.push(tf.toUpperCase());
+        if (r.is_tight_coil) entry.tightCount += 1;
+        const rd = Number(r.readiness_score || 0);
+        const dist = Number(r.dist_to_breakout_pct ?? 999);
+        if (rd > entry.maxReady || (rd === entry.maxReady && dist < entry.minDist)) {
+          entry.maxReady = rd;
+          entry.minDist = dist;
+          entry.bestTf = tf;
+        } else if (dist < entry.minDist) {
+          entry.minDist = dist;
+        }
+      }
+    }
+    const allItems = Array.from(bySym.values()).sort(
+      (a, b) => (b.tightCount - a.tightCount) || (b.maxReady - a.maxReady) || (a.minDist - b.minDist) || a.symbol.localeCompare(b.symbol)
+    );
+    if (!allItems.length) {
+      host.hidden = true;
+      host.innerHTML = "";
+      return;
+    }
+    const tightOnly = state.fnoRadarTightOnly !== false;
+    const filtered = tightOnly ? allItems.filter((x) => x.tightCount > 0) : allItems;
+    const shown = (state.fnoRadarExpanded ? filtered : filtered.slice(0, 14));
+    host.hidden = false;
+    host.innerHTML = `
+      <div class="fno-radar-head">
+        <div class="fno-radar-title">
+          <span class="fno-radar-dot" aria-hidden="true"></span>
+          <strong>F&amp;O Coiling Radar (All TFs)</strong>
+          <span class="hint">${filtered.length} ${tightOnly ? "tight " : ""}F&amp;O stock${filtered.length === 1 ? "" : "s"} coiling across 1W / 1D / 1H / 15M</span>
+        </div>
+        <div class="fno-radar-actions">
+          <button type="button" class="press btn-sm ${tightOnly ? "is-active" : ""}" id="fnoRadarTightBtn">Tight Only (${allItems.filter((x) => x.tightCount > 0).length})</button>
+          <button type="button" class="press btn-sm ${!tightOnly ? "is-active" : ""}" id="fnoRadarAllBtn">All (${allItems.length})</button>
+          ${filtered.length > 14 ? `<button type="button" class="press btn-sm" id="fnoRadarMoreBtn">${state.fnoRadarExpanded ? "Show Top 14" : `Show All (${filtered.length})`}</button>` : ""}
+        </div>
+      </div>
+      <div class="fno-radar-chips">
+        ${shown.length ? shown.map((x) => `
+          <button type="button" class="fno-radar-chip${x.tightCount > 0 ? " is-tight" : ""}${state.selectedSymbol === x.symbol ? " is-selected" : ""}" data-radar-sym="${esc(x.symbol)}" data-radar-tf="${esc(x.bestTf)}" title="Click to inspect ${esc(x.symbol)} (${esc(x.bestTf.toUpperCase())})">
+            <strong>${esc(x.symbol)}</strong>
+            <span class="radar-tfs">${esc(x.tfs.join("·"))}</span>
+            <span class="radar-meta">${x.maxReady}/4 · ${Number.isFinite(x.minDist) && x.minDist < 900 ? `${x.minDist.toFixed(1)}%` : "—"}</span>
+          </button>
+        `).join("") : `<span class="hint">No tight F&amp;O coils right now — switch to All (${allItems.length}).</span>`}
+      </div>
+    `;
+    host.querySelector("#fnoRadarTightBtn")?.addEventListener("click", () => {
+      state.fnoRadarTightOnly = true;
+      renderFnoCoilingRadar();
+    });
+    host.querySelector("#fnoRadarAllBtn")?.addEventListener("click", () => {
+      state.fnoRadarTightOnly = false;
+      renderFnoCoilingRadar();
+    });
+    host.querySelector("#fnoRadarMoreBtn")?.addEventListener("click", () => {
+      state.fnoRadarExpanded = !state.fnoRadarExpanded;
+      renderFnoCoilingRadar();
+    });
+    host.querySelectorAll("[data-radar-sym]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sym = btn.getAttribute("data-radar-sym");
+        const tf = btn.getAttribute("data-radar-tf") || state.tf;
+        if (sym) selectSymbol(sym, tf, true);
+      });
+    });
   }
 
   function renderDailyRoutineCard() {

@@ -1233,6 +1233,7 @@ def run_export(
 
     prev_summary_keys: Set[Tuple[str, str, str]] = set()
     prev_watchlist_keys: Set[Tuple[str, str]] = set()
+    prev_watchlist_tfs_by_sym: Dict[str, List[str]] = {}
     prev_daily_summary_date = ""
     summary_path = output_dir / "summary.json"
     if summary_path.exists():
@@ -1243,10 +1244,16 @@ def run_export(
                 for row in tf_obj.get("breakouts") or []:
                     prev_summary_keys.add((str(prev_tf), str(row.get("symbol", "")), str(row.get("timestamp", ""))))
                 for row in tf_obj.get("watchlist") or []:
-                    prev_watchlist_keys.add((str(prev_tf), str(row.get("symbol", ""))))
+                    sym_w = str(row.get("symbol", ""))
+                    prev_watchlist_keys.add((str(prev_tf), sym_w))
+                    if sym_w:
+                        prev_watchlist_tfs_by_sym.setdefault(sym_w, [])
+                        if str(prev_tf) not in prev_watchlist_tfs_by_sym[sym_w]:
+                            prev_watchlist_tfs_by_sym[sym_w].append(str(prev_tf))
         except Exception:
             prev_summary_keys = set()
             prev_watchlist_keys = set()
+            prev_watchlist_tfs_by_sym = {}
 
     tf_list = [tf for tf in timeframes if tf in ("1w", "1d", "1h", "15m")] or list(DEFAULT_TIMEFRAMES)
     scan_stats: Dict[str, Any] = {}
@@ -1409,15 +1416,18 @@ def run_export(
         breakouts, watchlist, near_misses = grouped_evals[tf]
         cmap = confluence_by_tf[tf]
         rs_map = rs_by_tf.get(tf, {})
-        b_rows = [
-            eval_to_dict(
+        b_rows = []
+        for e in breakouts:
+            bd = eval_to_dict(
                 e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
                 rs_map=rs_map, sector_map=sector_map, high_52w_map=high_52w_map,
                 earnings_map=earnings_map, early_entry_map=early_entry_map,
                 include_rule_details=False, compact_summary=True,
             )
-            for e in breakouts
-        ]
+            if e.symbol in prev_watchlist_tfs_by_sym:
+                bd["from_coil"] = True
+                bd["from_coil_tfs"] = prev_watchlist_tfs_by_sym[e.symbol]
+            b_rows.append(bd)
         w_rows = [
             eval_to_dict(
                 e, universe_tags.get(e.symbol, "NSE"), cmap, now_dt=now, cfg=cfg,
@@ -1503,7 +1513,9 @@ def run_export(
                     sec_raw = sec_raw.get("sector") or ""
                 sec_txt = _html.escape(str(sec_raw or "").strip())
                 conf_raw = (confluence_by_tf.get((bk.symbol, bk.timeframe)) if isinstance(confluence_by_tf, dict) else "") or ""
-                meta_bits = [b for b in [sec_txt if sec_txt and sec_txt != "Other" else "", f"{getattr(bk, 'readiness_score', 0)}/4", conf_raw if conf_raw and conf_raw != "-" else ""] if b]
+                coil_src = prev_watchlist_tfs_by_sym.get(bk.symbol) or []
+                coil_src_txt = f"🎯 From Coil ({'/'.join(t.upper() for t in coil_src)})" if coil_src else ""
+                meta_bits = [b for b in [sec_txt if sec_txt and sec_txt != "Other" else "", f"{getattr(bk, 'readiness_score', 0)}/4", conf_raw if conf_raw and conf_raw != "-" else "", coil_src_txt] if b]
                 meta_str = f" <i>({' · '.join(meta_bits)})</i>" if meta_bits else ""
                 alert_lines.append(
                     f"{st_icon} {sym_link}{meta_str}\n"

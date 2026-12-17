@@ -8672,3 +8672,104 @@ a.sd-more-item {
     min-height: 40px;
   }
 }
+
+/* ---- From Coil badge, F&O Coiling Radar & FII/DII Monthly Table ---- */
+.tag-from-coil {
+  background: rgba(16, 185, 129, 0.16);
+  color: #065f46;
+  border-color: rgba(16, 185, 129, 0.55);
+}
+:root[data-theme="dark"] .tag-from-coil {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.fno-radar-strip {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 3px 3px 0 var(--edge);
+}
+.fno-radar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.fno-radar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fno-radar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: inline-block;
+}
+.fno-radar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fno-radar-actions .btn-sm.is-active {
+  background: var(--yellow);
+  color: #111;
+}
+.fno-radar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.fno-radar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1.5px solid var(--edge);
+  border-radius: 8px;
+  background: var(--paper, transparent);
+  color: var(--ink);
+  font-size: 12px;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.fno-radar-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: 2px 2px 0 var(--edge);
+}
+.fno-radar-chip.is-tight {
+  border-color: #d97706;
+}
+.fno-radar-chip.is-selected {
+  background: var(--yellow);
+  color: #111;
+}
+.fno-radar-chip .radar-tfs {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.14);
+}
+.fno-radar-chip .radar-meta {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.fii-monthly-table th,
+.fii-monthly-table td {
+  padding: 6px 5px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
