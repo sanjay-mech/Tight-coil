@@ -3049,6 +3049,93 @@ def test_fno_coiling_watchlist_telegram_alerts_all_timeframes(tmp_path: Path, mo
     assert not [m for m in sent_alerts if "F&amp;O Coiling Watchlist Alert" in m]
 
 
+def test_fii_dii_telegram_message_format_and_dedup(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import fii_dii_export as fde
+    import telegram_status
+
+    sample_payload = {
+        "asof": "2026-12-17",
+        "latest_cash": {
+            "date": "2026-12-17",
+            "fii": {"buy": 14220.8, "sell": 12748.14, "net": 1472.66},
+            "dii": {"buy": 15790.01, "sell": 14439.52, "net": 1350.49},
+            "combined_net": 2823.15,
+        },
+        "streaks": {"fii": 4, "dii": 1},
+        "latest_oi": {
+            "date": "2026-12-17",
+            "pcr": 1.12,
+            "participants": {
+                "FII": {
+                    "fut_idx_long": 44412,
+                    "fut_idx_short": 142605,
+                    "fut_idx_net": -98193,
+                    "fut_idx_long_pct": 23.75,
+                    "fut_stk_long": 3458726,
+                    "fut_stk_short": 2746073,
+                    "fut_stk_net": 712653,
+                    "fut_stk_long_pct": 55.74,
+                    "opt_call_net": -164622,
+                    "opt_put_net": 283575,
+                },
+                "DII": {
+                    "fut_idx_net": 15996,
+                    "fut_stk_net": -4136611,
+                },
+            },
+        },
+    }
+
+    msg = fde.build_fii_dii_telegram_message(sample_payload)
+    for token in (
+        "📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · F&O Positioning",
+        "📅 17-Dec-2026",
+        "📊 SENTIMENT OVERVIEW",
+        "PCR: 1.12 — ⚪ Neutral",
+        "🏦 FII INDEX FUTURES",
+        "├ Long: +44.4K contracts",
+        "├ Short: +142.6K contracts",
+        "└ 🔴 Net: -98.2K ⬇️ SHORT HEAVY",
+        "📋 FII INDEX OPTIONS",
+        "📦 FII STOCK FUTURES",
+        "🏛️ DII POSITIONING",
+        "💵 CASH FLOW (₹ Cr)",
+        "⚡ BOTTOM LINE:",
+        "📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · by TradeMatrix",
+    ):
+        assert token in msg
+
+    out_path = tmp_path / "fii_dii.json"
+    out_path.write_text(
+        json.dumps({
+            "cash_history": [sample_payload["latest_cash"]],
+            "oi_history": [sample_payload["latest_oi"]],
+        }),
+        encoding="utf-8",
+    )
+
+    sent: list[str] = []
+    monkeypatch.setattr(fde, "fetch_cash_fiidii", lambda _s: None)
+    monkeypatch.setattr(fde, "fetch_india_vix", lambda _s: None)
+    monkeypatch.setattr(fde, "fetch_participant_oi_day", lambda _s, _d: None)
+    monkeypatch.setattr(
+        telegram_status,
+        "send_telegram_with_status",
+        lambda text, kind="fii_dii", status_path=None, **_kw: sent.append(text) or True,
+    )
+
+    res1 = fde.export_fii_dii(out_path, lookback_oi_days=0)
+    assert len(sent) == 1
+    assert res1["last_telegram_oi_date"] == "2026-12-17"
+
+    # Second run with same latest_oi date should NOT re-send
+    res2 = fde.export_fii_dii(out_path, lookback_oi_days=0)
+    assert len(sent) == 1
+    assert res2["last_telegram_oi_date"] == "2026-12-17"
+
+
+
 
 
 

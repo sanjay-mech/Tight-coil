@@ -120,6 +120,8 @@ def fetch_participant_oi_day(sess: requests.Session, d_iso: str) -> Optional[Dic
             return None
         rdr = csv.DictReader(lines[start:])
         parts: Dict[str, Any] = {}
+        tot_call_oi = 0
+        tot_put_oi = 0
         for row in rdr:
             clean = {str(k).strip(): str(v).strip() for k, v in row.items() if k is not None}
             ct = clean.get("Client Type", "").upper()
@@ -133,6 +135,8 @@ def fetch_participant_oi_day(sess: requests.Session, d_iso: str) -> Optional[Dic
             oc_s = int(_fnum(clean.get("Option Index Call Short")))
             op_l = int(_fnum(clean.get("Option Index Put Long")))
             op_s = int(_fnum(clean.get("Option Index Put Short")))
+            tot_call_oi += oc_l
+            tot_put_oi += op_l
             fi_tot = fi_l + fi_s
             fs_tot = fs_l + fs_s
             parts[ct] = {
@@ -148,10 +152,146 @@ def fetch_participant_oi_day(sess: requests.Session, d_iso: str) -> Optional[Dic
                 "opt_put_net": op_l - op_s,
             }
         if parts:
-            return {"date": d_iso, "participants": parts}
+            pcr = round(tot_put_oi / tot_call_oi, 2) if tot_call_oi > 0 else 0.0
+            return {"date": d_iso, "pcr": pcr, "participants": parts}
     except Exception:
         pass
     return None
+
+
+def _fmt_k(v: float) -> str:
+    val = float(v or 0.0) / 1000.0
+    sign = "+" if val >= 0 else ""
+    return f"{sign}{val:.1f}K"
+
+
+def _fmt_l(v: float) -> str:
+    val = float(v or 0.0) / 100000.0
+    sign = "+" if val >= 0 else ""
+    return f"{sign}{val:.1f}L"
+
+
+def build_fii_dii_telegram_message(payload: Dict[str, Any]) -> str:
+    """Format the FII & DII F&O Positioning + Cash Flow Telegram alert."""
+    oi = payload.get("latest_oi") or {}
+    parts = oi.get("participants") or {}
+    fii = parts.get("FII") or {}
+    dii = parts.get("DII") or {}
+    cash = payload.get("latest_cash") or {}
+    streaks = payload.get("streaks") or {}
+
+    raw_date = str(oi.get("date") or cash.get("date") or payload.get("asof") or "")
+    try:
+        date_str = datetime.strptime(raw_date, "%Y-%m-%d").strftime("%d-%b-%Y")
+    except Exception:
+        date_str = raw_date or "-"
+
+    fii_idx_lp = float(fii.get("fut_idx_long_pct") or 50.0)
+    fii_stk_lp = float(fii.get("fut_stk_long_pct") or 50.0)
+    fii_call_net = float(fii.get("opt_call_net") or 0.0)
+    fii_put_net = float(fii.get("opt_put_net") or 0.0)
+    fii_cash_net = float(((cash.get("fii") or {}).get("net")) or 0.0)
+
+    opt_score = 50.0 + (15.0 if fii_call_net > 0 else (-15.0 if fii_call_net < 0 else 0.0)) + (-10.0 if fii_put_net > 0 else (10.0 if fii_put_net < 0 else 0.0))
+    cash_score = max(0.0, min(100.0, 50.0 + (fii_cash_net / 5000.0) * 50.0))
+    score = int(round(max(0.0, min(100.0, 0.40 * fii_idx_lp + 0.25 * fii_stk_lp + 0.15 * opt_score + 0.20 * cash_score))))
+    filled = max(0, min(10, int(round(score / 10.0))))
+    bar = "▓" * filled + "░" * (10 - filled)
+
+    if score >= 60:
+        sent_lbl = "🟢 Bullish"
+    elif score >= 45:
+        sent_lbl = "⚪ Neutral"
+    else:
+        sent_lbl = "🔴 Bearish"
+
+    pcr = float(oi.get("pcr") or 0.0)
+    if pcr <= 0:
+        pcr_lbl = "🔴 Extreme Fear"
+    elif pcr >= 1.30:
+        pcr_lbl = "🟢 Bullish"
+    elif pcr >= 0.90:
+        pcr_lbl = "⚪ Neutral"
+    else:
+        pcr_lbl = "🔴 Bearish"
+
+    fi_l = float(fii.get("fut_idx_long") or 0.0)
+    fi_s = float(fii.get("fut_idx_short") or 0.0)
+    fi_net = float(fii.get("fut_idx_net") or 0.0)
+    fi_dot = "🟢" if fi_net >= 0 else "🔴"
+    if fii_idx_lp >= 55.0:
+        fi_bias = "⬆️ LONG HEAVY"
+    elif fii_idx_lp <= 45.0:
+        fi_bias = "⬇️ SHORT HEAVY"
+    else:
+        fi_bias = "↔️ BALANCED"
+
+    call_desc = "Buying = Bullish" if fii_call_net >= 0 else "Writing = Bearish"
+    put_desc = "Buying = Hedging" if fii_put_net >= 0 else "Writing = Bullish"
+
+    fs_l = float(fii.get("fut_stk_long") or 0.0)
+    fs_s = float(fii.get("fut_stk_short") or 0.0)
+    fs_net = float(fii.get("fut_stk_net") or 0.0)
+    fs_dot = "🟢" if fs_net >= 0 else "🔴"
+
+    dii_fi_net = float(dii.get("fut_idx_net") or 0.0)
+    dii_fs_net = float(dii.get("fut_stk_net") or 0.0)
+    dii_fi_dot = "🟢" if dii_fi_net >= 0 else "🔴"
+    dii_fs_dot = "🟢" if dii_fs_net >= 0 else "🔴"
+
+    if score >= 60:
+        bottom_line = "🟢 Institutional positioning leans bullish."
+    elif score >= 45:
+        bottom_line = "⚪ Mixed signals. No clear directional bias."
+    else:
+        bottom_line = f"🔴 FII index futures short-heavy ({fii_idx_lp:.1f}% long). Cautious bias."
+
+    lines = [
+        "📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · F&O Positioning",
+        f"📅 {date_str}",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "📊 SENTIMENT OVERVIEW",
+        f"Score: {score}/100 {sent_lbl}",
+        f"[{bar}]",
+        f"PCR: {pcr:g} — {pcr_lbl}",
+        "🏦 FII INDEX FUTURES",
+        f"├ Long: {_fmt_k(fi_l)} contracts",
+        f"├ Short: {_fmt_k(fi_s)} contracts",
+        f"└ {fi_dot} Net: {_fmt_k(fi_net)} {fi_bias}",
+        "📋 FII INDEX OPTIONS",
+        f"├ Call Net: {_fmt_k(fii_call_net)} ({call_desc})",
+        f"└ Put Net: {_fmt_k(fii_put_net)} ({put_desc})",
+        "📦 FII STOCK FUTURES",
+        f"├ Long: {_fmt_l(fs_l)}",
+        f"├ Short: {_fmt_l(fs_s)}",
+        f"└ {fs_dot} Net: {_fmt_l(fs_net)}",
+        "🏛️ DII POSITIONING",
+        f"├ Index Fut Net: {_fmt_k(dii_fi_net)} {dii_fi_dot}",
+        f"└ Stock Fut Net: {_fmt_l(dii_fs_net)} {dii_fs_dot}",
+    ]
+
+    if cash.get("fii") or cash.get("dii"):
+        dii_cash_net = float(((cash.get("dii") or {}).get("net")) or 0.0)
+        comb_net = float(cash.get("combined_net") or (fii_cash_net + dii_cash_net))
+        f_st = int(streaks.get("fii") or 0)
+        d_st = int(streaks.get("dii") or 0)
+        f_st_txt = f"{abs(f_st)}d {'Buy' if f_st > 0 else 'Sell'}" if f_st else "Flat"
+        d_st_txt = f"{abs(d_st)}d {'Buy' if d_st > 0 else 'Sell'}" if d_st else "Flat"
+        lines.extend([
+            "💵 CASH FLOW (₹ Cr)",
+            f"├ FII Cash: {fii_cash_net:+,.2f} Cr ({f_st_txt})",
+            f"├ DII Cash: {dii_cash_net:+,.2f} Cr ({d_st_txt})",
+            f"└ Combined: {comb_net:+,.2f} Cr",
+        ])
+
+    lines.extend([
+        "─ ─ ─ ─ ─ ─ ─ ─ ─ ─",
+        f"⚡ BOTTOM LINE: {bottom_line}",
+        "─ ─ ─ ─ ─ ─ ─ ─ ─ ─",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · by TradeMatrix",
+    ])
+    return "\n".join(lines)
 
 
 def _compute_streak(rows: List[Dict[str, Any]], who: str) -> int:
@@ -234,6 +374,9 @@ def export_fii_dii(out_path: Path, lookback_oi_days: int = 50) -> Dict[str, Any]
         m["sessions"] += 1
     monthly = sorted(monthly_map.values(), key=lambda x: x["month"], reverse=True)
 
+    last_tg_date = str(existing.get("last_telegram_oi_date") or "")
+    latest_oi_date = str((latest_oi or {}).get("date") or "")
+
     payload = {
         "generated_at_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
         "asof": (latest_cash or {}).get("date") or (latest_oi or {}).get("date") or today_ist.isoformat(),
@@ -245,7 +388,23 @@ def export_fii_dii(out_path: Path, lookback_oi_days: int = 50) -> Dict[str, Any]
         "oi_history": oi_history,
         "monthly": monthly,
         "oi_fetched_this_run": fetched_oi,
+        "last_telegram_oi_date": last_tg_date,
     }
+
+    if latest_oi and latest_oi_date and latest_oi_date != last_tg_date:
+        try:
+            from telegram_status import send_telegram_with_status
+            msg = build_fii_dii_telegram_message(payload)
+            ok = send_telegram_with_status(
+                msg,
+                kind="fii_dii",
+                status_path=out_path.parent / "telegram_status.json",
+            )
+            if ok:
+                payload["last_telegram_oi_date"] = latest_oi_date
+        except Exception:
+            pass
+
     out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     return payload
 

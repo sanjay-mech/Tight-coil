@@ -17,7 +17,7 @@ import requests
 from providers import SecretRedactionFilter, install_secret_redaction_filter, register_secret
 
 IST = ZoneInfo("Asia/Kolkata")
-VALID_KINDS = ("breakout", "digest", "close_wrap", "test")
+VALID_KINDS = ("breakout", "digest", "close_wrap", "watchlist", "fii_dii", "test")
 log = logging.getLogger("screener.telegram_status")
 install_secret_redaction_filter()
 

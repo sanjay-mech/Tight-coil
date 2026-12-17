@@ -72,8 +72,21 @@ jobs:
           restore-keys: |
             tightcoil-sector-1d-v1-
 
+      - name: Hydrate previous fii_dii.json from data branch
+        if: steps.holiday_check.outputs.skip != 'true'
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch --depth=1 origin data
+            git checkout origin/data -- docs/data/fii_dii.json || true
+            git reset -- docs/data/fii_dii.json || true
+          fi
+
       - name: Run evening TradeMatrix Sectors exporter
         if: steps.holiday_check.outputs.skip != 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
         run: |
           python sector_export.py
           python fii_dii_export.py || true
