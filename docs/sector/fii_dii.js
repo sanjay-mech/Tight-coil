@@ -188,6 +188,11 @@
     const vixTxt = vix && Number.isFinite(Number(vix.last))
       ? `India VIX: <strong>${Number(vix.last).toFixed(2)}</strong> (${Number(vix.pct_chg) >= 0 ? "+" : ""}${Number(vix.pct_chg).toFixed(2)}% &middot; ${esc(vix.regime || "Normal")})`
       : "";
+    const pcrVal = Number(latestOi?.pcr);
+    const pcrStance = pcrVal >= 1.30 ? { lbl: "Bullish", cls: "pos" } : pcrVal >= 0.90 ? { lbl: "Neutral", cls: "" } : { lbl: "Bearish", cls: "neg" };
+    const pcrTxt = Number.isFinite(pcrVal) && pcrVal > 0
+      ? `PCR: <strong class="${pcrStance.cls}">${pcrVal.toFixed(2)}</strong> (${pcrStance.lbl})`
+      : "";
 
     host.innerHTML = `
       <section class="sec-block">
@@ -210,7 +215,7 @@
             <span class="idx-chip ${overallStance.badge}">${esc(overallStance.label.toUpperCase())}</span>
             <span class="hint">${esc(overallStance.note)}</span>
           </div>
-          <span class="hint">Cash: <strong class="${combNet >= 0 ? "pos" : "neg"}">${combNet >= 0 ? "Bullish" : "Bearish"}</strong> &middot; FII F&amp;O: <strong class="${fiiOiStance.label === "Bullish" ? "pos" : fiiOiStance.label === "Bearish" ? "neg" : ""}">${esc(fiiOiStance.label)}</strong>${vixTxt ? ` &middot; ${vixTxt}` : ""}</span>
+          <span class="hint">Cash: <strong class="${combNet >= 0 ? "pos" : "neg"}">${combNet >= 0 ? "Bullish" : "Bearish"}</strong> &middot; FII F&amp;O: <strong class="${fiiOiStance.label === "Bullish" ? "pos" : fiiOiStance.label === "Bearish" ? "neg" : ""}">${esc(fiiOiStance.label)}</strong>${vixTxt ? ` &middot; ${vixTxt}` : ""}${pcrTxt ? ` &middot; ${pcrTxt}` : ""}</span>
         </div>
 
         ${topLeaders.length ? `
