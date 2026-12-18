@@ -220,10 +220,15 @@
 
     let leadersData = null;
     let rsData = null;
+    let oiSummary = null;
+    let ownerOi = false;
+    try { ownerOi = localStorage.getItem("tightcoil-owner-oi") === "1"; } catch (e) {}
+    const oiEnabled = ownerOi || window.TIGHTCOIL_CONFIG?.PUBLIC_OI_ENABLED === true;
     try {
-      [leadersData, rsData] = await Promise.all([
+      [leadersData, rsData, oiSummary] = await Promise.all([
         A.fetchSectorJson("leaders"),
         A.fetchSectorJson("rs").catch(() => ({ stocks: {} })),
+        oiEnabled ? fetch("data/oi/summary.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
       ]);
     } catch (err) {
       host.innerHTML = `
@@ -237,6 +242,32 @@
 
     const rows = getGroupRows(leadersData);
     const rsStocks = (rsData && rsData.stocks) || {};
+    const oiBySym = new Map();
+    if (oiSummary && Array.isArray(oiSummary.rows)) {
+      oiSummary.rows.forEach((o) => {
+        if (o && o.symbol) oiBySym.set(String(o.symbol).toUpperCase(), o.buildup_code || "no_signal");
+      });
+    }
+    const oiBreadthForRow = (r) => {
+      if (!oiBySym.size) return "";
+      const syms = Array.isArray(r.stocks) ? r.stocks : [];
+      let lb = 0, sb = 0, sc = 0, lu = 0;
+      for (const s of syms) {
+        const sym = typeof s === "string" ? s : (s && s.symbol);
+        const code = sym ? oiBySym.get(String(sym).toUpperCase()) : "";
+        if (code === "long_buildup") lb++;
+        else if (code === "short_buildup") sb++;
+        else if (code === "short_covering") sc++;
+        else if (code === "long_unwinding") lu++;
+      }
+      if (!(lb + sb + sc + lu)) return '<span class="muted-dash">&mdash;</span>';
+      const parts = [];
+      if (lb) parts.push(`<span class="pos" title="Long Buildup">${lb}LB</span>`);
+      if (sc) parts.push(`<span style="color:#0284c7" title="Short Covering">${sc}SC</span>`);
+      if (sb) parts.push(`<span class="neg" title="Short Buildup">${sb}SB</span>`);
+      if (lu) parts.push(`<span class="hint" title="Long Unwinding">${lu}LU</span>`);
+      return parts.join(" ");
+    };
     const drawerRow = st.drawerIndustry ? rows.find((r) => r.name === st.drawerIndustry) || null : null;
     const sortArrow = (k) => (st.sortKey === k ? (st.sortAsc ? " &#9650;" : " &#9660;") : "");
     const ariaSort = (k) => (st.sortKey === k ? (st.sortAsc ? "ascending" : "descending") : "none");
@@ -306,6 +337,7 @@
                     <th class="num sortable" tabindex="0" data-ld-sort="ret_1w_pct" aria-sort="${ariaSort("ret_1w_pct")}">1W${sortArrow("ret_1w_pct")}</th>
                     <th class="num sortable" tabindex="0" data-ld-sort="ret_1m_pct" aria-sort="${ariaSort("ret_1m_pct")}">1M${sortArrow("ret_1m_pct")}</th>
                     <th class="num sortable" tabindex="0" data-ld-sort="ret_3m_pct" aria-sort="${ariaSort("ret_3m_pct")}">3M${sortArrow("ret_3m_pct")}</th>
+                    ${oiBySym.size ? `<th class="num" title="F&amp;O EOD OI buildup breadth (Long Buildup / Short Covering / Short Buildup / Long Unwinding)">OI Breadth</th>` : ""}
                   </tr>
                 </thead>
                 <tbody>
@@ -321,6 +353,7 @@
                       <td class="num ${retToneClass(r.ret_1w_pct)}">${fmtPct(r.ret_1w_pct)}</td>
                       <td class="num ${retToneClass(r.ret_1m_pct)}">${fmtPct(r.ret_1m_pct)}</td>
                       <td class="num ${retToneClass(r.ret_3m_pct)}">${fmtPct(r.ret_3m_pct)}</td>
+                      ${oiBySym.size ? `<td class="num">${oiBreadthForRow(r)}</td>` : ""}
                     </tr>`).join("")}
                 </tbody>
               </table>

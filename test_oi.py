@@ -353,6 +353,51 @@ def test_slice9_unusual_activity_streaks_and_divergence() -> None:
     assert m["contract_value"] == 1058750.0
 
 
+def test_slice5_signals_log_oi_columns(tmp_path):
+    """Slice 5: signals_log.csv records oi_buildup_code/label and stays backward-compatible."""
+    import csv
+    from datetime import datetime
+    from types import SimpleNamespace
+    from screener import CONFIG, SIGNALS_LOG_FIELDS, append_signals_log
+
+    csv_path = tmp_path / "signals_log.csv"
+    # Pre-existing legacy CSV without oi_buildup_code/label columns
+    with csv_path.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["timestamp", "timeframe", "symbol", "close", "confirmed"])
+        w.writerow(["2026-12-16 15:30:00", "1d", "ABB", "5000.00", "True"])
+
+    ev = SimpleNamespace(
+        symbol="SIEMENS",
+        timeframe="1d",
+        timestamp=datetime(2026, 12, 17, 15, 30),
+        close=3850.0,
+        status="confirmed",
+        is_forming=False,
+        is_new=True,
+        passed_required=True,
+    )
+    append_signals_log(
+        csv_path,
+        evals=[ev],
+        recorded_keys=set(),
+        scan_ts=datetime(2026, 12, 17, 15, 30),
+        cfg=CONFIG,
+        all_evals=[ev],
+        market_context={"oi_map": {"SIEMENS": {"buildup_code": "long_buildup", "buildup_label": "Long Buildup"}}},
+    )
+
+    with csv_path.open("r", encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 2
+    assert set(SIGNALS_LOG_FIELDS).issubset(set(rows[0].keys()))
+    assert rows[0]["symbol"] == "ABB" and rows[0]["oi_buildup_code"] == ""
+    assert rows[1]["symbol"] == "SIEMENS"
+    assert rows[1]["oi_buildup_code"] == "long_buildup"
+    assert rows[1]["oi_buildup_label"] == "Long Buildup"
+
+
+
 
 
 

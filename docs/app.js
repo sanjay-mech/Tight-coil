@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261218h";
+  const SECTOR_ASSET_VER = "20261218i";
   try {
     if (new URLSearchParams(window.location.search).get("oi_csv") === "1") {
       localStorage.setItem("tightcoil-owner-oi", "1");
@@ -47,6 +47,9 @@
     readyOnly: false,
     multiTfOnly: false,
     closestOnly: false,
+    fromCoilOnly: false,
+    oiBuildupOnly: false,
+    oiMap: null,
     visualGrid: false,
     altSignals: null,
     altSignalType: "ALL",
@@ -861,6 +864,10 @@
         if (!Number.isFinite(d) || d > 2.0) return false;
       }
       if (state.fromCoilOnly && !r.from_coil) return false;
+      if (state.oiBuildupOnly) {
+        const oi = state.oiMap && state.oiMap[String(r.symbol || "").toUpperCase()];
+        if (!oi || !oi.buildup_code || oi.buildup_code === "no_signal") return false;
+      }
       if (state.rsHighOnly) {
         const symKey = String(r.symbol || "").toUpperCase();
         const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
@@ -909,6 +916,20 @@
     if (u === "YoungIPO") return '<span class="tag tag-ipo">YoungIPO</span>';
     if (u === "F&O+IPO") return '<span class="tag tag-fno">F&amp;O</span> <span class="tag tag-ipo">IPO</span>';
     return `<span class="tag tag-fno">${esc(u || "NSE")}</span>`;
+  }
+
+  function oiBuildupBadge(sym) {
+    const oi = state.oiMap && state.oiMap[String(sym || "").toUpperCase()];
+    if (!oi || !oi.buildup_code || oi.buildup_code === "no_signal") return "";
+    const code = oi.buildup_code;
+    const lbl = oi.buildup_label || code.replace(/_/g, " ");
+    const chg = Number.isFinite(Number(oi.oi_chg_pct)) ? ` (${Number(oi.oi_chg_pct) >= 0 ? "+" : ""}${Number(oi.oi_chg_pct).toFixed(1)}% OI)` : "";
+    const tip = `EOD OI Buildup: ${lbl}${chg}`;
+    if (code === "long_buildup") return ` <span class="tag tag-tight" title="${esc(tip)}">OI: LB</span>`;
+    if (code === "short_covering") return ` <span class="tag tag-fno" title="${esc(tip)}">OI: SC</span>`;
+    if (code === "short_buildup") return ` <span class="tag tag-wide" style="background:rgba(220,38,38,.12);color:#b91c1c;border-color:rgba(220,38,38,.28);" title="${esc(tip)}">OI: SB</span>`;
+    if (code === "long_unwinding") return ` <span class="tag tag-wide" title="${esc(tip)}">OI: LU</span>`;
+    return "";
   }
 
   function coilBadge(r) {
@@ -1392,7 +1413,7 @@
           : `<div class="m-kv"><span>Dist%</span>${fmtNum(r.dist_to_breakout_pct)}%</div>`;
         const indTag = rowIndustryBadgeHtml(r);
         const tags = [
-          univBadge(r.universe),
+          univBadge(r.universe) + oiBuildupBadge(r.symbol),
           coilBadge(r),
           indTag,
           r.readiness_score != null ? `<span class="tag tag-fno">Ready ${esc(r.readiness_score)}/4</span>` : "",
@@ -1584,7 +1605,7 @@
     const rsCol = { label: "RS Nifty", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "-"), sort: n("rs_nifty_pct") };
     const rsiCol = { label: "RSI(14)", render: (r) => fmtNum(r.rsi14, 1), sort: n("rsi14") };
     const targetCol = { label: "2R Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") };
-    const univCol = { label: "Univ", render: (r) => univBadge(r.universe), sort: str("universe") };
+    const univCol = { label: "Univ", render: (r) => `${univBadge(r.universe)}${oiBuildupBadge(r.symbol)}`, sort: str("universe") };
     const coilCol = {
       label: "Coil",
       render: (r) => {
@@ -2105,7 +2126,7 @@
                   const chgCls = Number.isFinite(chg) ? (chg >= 0 ? "pos" : "neg") : "";
                   return `
                     <tr class="row-clickable" data-alt-sym="${sym}" tabindex="0">
-                      <td><strong>${sym}</strong></td>
+                      <td><strong>${sym}</strong>${oiBuildupBadge(r.symbol)}</td>
                       <td><span class="tag tag-fno">${esc(r.signal_label)}</span></td>
                       <td>${esc(r.sector || "-")}</td>
                       <td class="r num">${fmtNum(r.close)}</td>
@@ -4023,6 +4044,11 @@
       syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
       renderTables();
     });
+    document.getElementById("oiBuildupOnlyToggle")?.addEventListener("click", () => {
+      state.oiBuildupOnly = !state.oiBuildupOnly;
+      syncChipBtn("oiBuildupOnlyToggle", state.oiBuildupOnly);
+      renderTables();
+    });
     function syncAllFilterChips() {
       syncChipBtn("tightOnlyToggle", state.tightOnly);
       syncChipBtn("dryVolOnlyToggle", state.dryVolOnly);
@@ -4034,6 +4060,7 @@
       syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
       syncChipBtn("closestOnlyToggle", state.closestOnly);
       syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
+      syncChipBtn("oiBuildupOnlyToggle", state.oiBuildupOnly);
       const bestBtn = document.getElementById("bestSetupsBtn");
       if (bestBtn) {
         bestBtn.classList.toggle("active", state.bestSetups);
@@ -4088,6 +4115,7 @@
       state.multiTfOnly = false;
       state.closestOnly = false;
       state.fromCoilOnly = false;
+      state.oiBuildupOnly = false;
       state.bestSetups = false;
       syncAllFilterChips();
       setSearchQuery("");
@@ -4706,6 +4734,26 @@
         announce,
       });
     }
+  }
+
+  async function loadOiSummaryLight() {
+    let ownerOn = false;
+    try { ownerOn = localStorage.getItem("tightcoil-owner-oi") === "1"; } catch (e) {}
+    if (!ownerOn && window.TIGHTCOIL_CONFIG?.PUBLIC_OI_ENABLED !== true) return;
+    try {
+      const res = await fetch(`data/oi/summary.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const doc = await res.json();
+      const rows = doc && Array.isArray(doc.rows) ? doc.rows : [];
+      if (!rows.length) return;
+      const map = {};
+      for (const r of rows) {
+        if (r && r.symbol) map[String(r.symbol).toUpperCase()] = r;
+      }
+      state.oiMap = map;
+      renderTables();
+      if (state.altSignals) renderAltSignalsView();
+    } catch (e) {}
   }
 
   async function loadSummary(isPoll) {
@@ -5411,6 +5459,7 @@
     await loadSummary(false);
     ensureAltSignalsLoadedAndRender();
     loadSectorMetaLight();
+    loadOiSummaryLight();
     initQuotesStrip();
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
     document.getElementById("dataCheckFooter")?.addEventListener("toggle", (e) => {

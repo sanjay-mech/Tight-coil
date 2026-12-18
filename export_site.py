@@ -1467,6 +1467,22 @@ def run_export(
     signals_csv = root / str(cfg.get("signals_log_csv", "signals_log.csv"))
     existing_log_keys: Set[Tuple[str, str, str]] = set()
     signal_ctx = _load_signal_market_context(output_dir / "sector")
+    oi_summary_path = output_dir / "oi" / "summary.json"
+    if oi_summary_path.exists():
+        try:
+            oi_payload = json.loads(oi_summary_path.read_text(encoding="utf-8"))
+            oi_rows = oi_payload.get("rows") if isinstance(oi_payload, dict) else None
+            if isinstance(oi_rows, list):
+                signal_ctx["oi_map"] = {
+                    str(r.get("symbol") or "").upper(): {
+                        "buildup_code": str(r.get("buildup_code") or ""),
+                        "buildup_label": str(r.get("buildup_label") or ""),
+                    }
+                    for r in oi_rows
+                    if isinstance(r, dict) and r.get("symbol")
+                }
+        except Exception:
+            pass
     append_signals_log(
         signals_csv,
         evals=all_evals_flat,
