@@ -313,13 +313,13 @@
 
   async function renderOiView(host) {
     if (!host) return;
-    const publicEnabled = Boolean(window.TIGHTCOIL_CONFIG && window.TIGHTCOIL_CONFIG.PUBLIC_OI_ENABLED === true);
+    const publicEnabled = window.TIGHTCOIL_CONFIG ? window.TIGHTCOIL_CONFIG.PUBLIC_OI_ENABLED !== false : true;
     if (!publicEnabled) {
       host.innerHTML = `
         <section class="sec-block">
           <div class="card-frame sd-panel-pad">
             <h2>F&amp;O Open Interest Analysis</h2>
-            <p class="hint">NSE-derived Open Interest data is currently disabled for public display (<code>PUBLIC_OI_ENABLED: false</code>) pending redistribution permission.</p>
+            <p class="hint">NSE-derived Open Interest data is currently disabled (<code>PUBLIC_OI_ENABLED: false</code>).</p>
           </div>
         </section>`;
       return;
@@ -362,12 +362,12 @@
       return;
     }
 
-    if (summaryDoc.public_oi_enabled === false || !Array.isArray(summaryDoc.rows)) {
+    if (!Array.isArray(summaryDoc.rows)) {
       host.innerHTML = `
         <section class="sec-block">
           <div class="card-frame sd-panel-pad">
             <h2>F&amp;O Open Interest Analysis</h2>
-            <p class="hint">${esc(summaryDoc.message || "OI data is not available publicly.")}</p>
+            <p class="hint">EOD F&amp;O Open Interest data has not been published yet. Run the evening <strong>Update Sector Data</strong> workflow to populate <code>data/oi/</code>.</p>
           </div>
         </section>`;
       return;

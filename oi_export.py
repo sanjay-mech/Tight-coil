@@ -411,8 +411,12 @@ def publish_oi_json_files(
         "asof_date": asof_date,
         "source": OI_SOURCE_LABEL,
         "state": state,
-        "public_oi_enabled": False,
-        "message": "NSE-derived OI data is disabled for public display (owner-only until redistribution permission is confirmed).",
+        "public_oi_enabled": bool(public_enabled),
+        "message": (
+            "No EOD OI data available yet (awaiting next NSE EOD download)."
+            if public_enabled
+            else "NSE-derived OI data is disabled for public display."
+        ),
     }
 
     if not latest_doc:
