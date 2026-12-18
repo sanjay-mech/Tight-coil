@@ -22,7 +22,14 @@ import requests
 
 log = logging.getLogger("oi_provider")
 
-POLITE_USER_AGENT = "TradeMatrix-EOD-Research/1.0 (+https://trade-matrix.pages.dev/; educational)"
+NSE_ARCHIVE_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 REQUIRED_UDIFF_COLS: Set[str] = {
     "TradDt",
@@ -264,7 +271,7 @@ class NSEArchiveOIProvider(OIDataSource):
         self.timeout = int(timeout)
         self._last_req_ts = 0.0
         self._sess = requests.Session()
-        self._sess.headers.update({"User-Agent": POLITE_USER_AGENT, "Accept": "*/*"})
+        self._sess.headers.update(NSE_ARCHIVE_HEADERS)
 
     def _polite_get(self, url: str) -> Optional[bytes]:
         for attempt in range(self.max_retries):
