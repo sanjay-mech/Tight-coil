@@ -46,6 +46,34 @@
     short_weak_rs: { label: "Short Buildup + Weak RS ≤40", desc: "Short Buildup stocks with weak relative strength RS <= 40 (descriptive only)." },
   };
 
+  const OI_GLOSSARY = [
+    ["Open Interest (OI)", "Total active futures or options contracts currently open and not yet settled."],
+    ["Buildup", "Combines price direction with OI direction to describe whether positions are being added or closed."],
+    ["Rollover %", "Share of open futures contracts already shifted from the expiring near month into the next month."],
+    ["Max Pain", "Strike price where option buyers as a group would see the lowest total expiry intrinsic value."],
+    ["Put-Call Ratio (PCR)", "Total Put OI divided by Total Call OI for the selected expiry."],
+    ["MWPL", "Market-Wide Position Limit: NSE cap on total derivative OI in a stock; >=95% triggers F&O ban."],
+    ["Futures Basis", "Percentage difference between near-month futures settlement price and spot price."],
+  ];
+
+  function loadWatchlistSet() {
+    const out = new Set();
+    try {
+      const s = JSON.parse(localStorage.getItem("tightcoil-watchlist-v1") || "[]");
+      if (Array.isArray(s)) s.forEach((x) => { if (x) out.add(String(x).toUpperCase()); });
+    } catch (e) {}
+    return out;
+  }
+
+  function isOiCsvAllowed() {
+    if (window.TIGHTCOIL_CONFIG?.PUBLIC_OI_CSV_ENABLED === true) return true;
+    try {
+      if (new URLSearchParams(window.location.search).get("oi_csv") === "1") return true;
+      if (localStorage.getItem("tightcoil-owner-oi") === "1") return true;
+    } catch (e) {}
+    return false;
+  }
+
   function buildupBadgeHtml(code) {
     const info = BUILDUP_INFO[code] || BUILDUP_INFO.no_signal;
     return `<span class="idx-chip ${info.badge}" title="${esc(info.desc)}">${esc(info.label)}</span>`;
@@ -404,6 +432,7 @@
           </div>
           <div class="card-actions">
             <button type="button" class="press btn-sm" id="oiCopyTvBtn">Copy for TradingView (${filtered.length})</button>
+            ${isOiCsvAllowed() ? `<button type="button" class="press btn-sm" id="oiCsvBtn">Download Derived CSV</button>` : `<span class="hint" style="font-size:11px;" title="CSV export is owner-only until NSE redistribution permission is confirmed">CSV: Owner-only</span>`}
           </div>
         </div>
 
@@ -416,8 +445,31 @@
             <p><strong>PCR &amp; Max Pain:</strong> ${esc(defs.pcr || "")} ${esc(defs.max_pain || "")}</p>
             <p><strong>Strike Activity:</strong> ${esc(defs.strike_activity || "")}</p>
             <p><strong>Unusual Activity &amp; Streaks:</strong> ${esc(defs.unusual_activity || "")}</p>
+            <hr style="margin:8px 0;opacity:0.2;"/>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;">
+              ${OI_GLOSSARY.map(([t, d]) => `<div><strong>${esc(t)}:</strong> <span class="hint">${esc(d)}</span></div>`).join("")}
+            </div>
+            <p style="margin-top:8px;"><a href="?view=learn" id="oiLearnLink">Open Learning Library &rarr;</a></p>
           </div>
         </details>
+
+        ${(() => {
+          const wlSet = loadWatchlistSet();
+          const wlRows = allRows.filter((r) => wlSet.has(String(r.symbol || "").toUpperCase()));
+          if (!wlRows.length) return "";
+          return `
+            <details open class="card-frame sd-panel-pad" style="margin-bottom:14px;">
+              <summary style="cursor:pointer;font-weight:800;">My Watchlist OI Summary (${wlRows.length})</summary>
+              <div class="table-scroll" style="margin-top:8px;">
+                <table class="data-table">
+                  <thead><tr><th>Symbol</th><th>Buildup</th><th class="r">Price%</th><th class="r">OI%</th><th class="r">PCR</th><th class="r">Max Pain</th></tr></thead>
+                  <tbody>
+                    ${wlRows.map((r) => `<tr class="row-clickable" data-oi-sym="${esc(r.symbol)}"><td><strong>${esc(r.symbol)}</strong></td><td>${buildupBadgeHtml(r.buildup_code)}</td><td class="r num ${(r.price_chg_pct || 0) >= 0 ? "pos" : "neg"}">${fmtSignedPct(r.price_chg_pct)}</td><td class="r num ${(r.fut_oi_chg_pct || 0) >= 0 ? "pos" : "neg"}">${fmtSignedPct(r.fut_oi_chg_pct)}</td><td class="r num">${r.options?.pcr_oi != null ? Number(r.options.pcr_oi).toFixed(2) : "-"}</td><td class="r num">${r.options?.max_pain ?? "-"}</td></tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </details>`;
+        })()}
 
         <div id="oiStockDrawer"></div>
 
@@ -649,6 +701,24 @@
     host.querySelector("#oiCopyTvBtn")?.addEventListener("click", () => {
       const txt = filtered.map((r) => `NSE:${r.symbol}`).join(",");
       navigator.clipboard?.writeText(txt).then(() => app()?.announce?.(`Copied ${filtered.length} OI symbols for TradingView`)).catch(() => {});
+    });
+    host.querySelector("#oiCsvBtn")?.addEventListener("click", () => {
+      const lines = [
+        `# Source: ${summaryDoc.source || "NSE Archives (UDiFF EOD)"} | As-Of: ${summaryDoc.asof_date || "-"} | Educational only`,
+        "symbol,sector,buildup,price_chg_pct,oi_chg_pct,fut_oi,lot_size,contract_value,basis_pct,pcr_oi,max_pain",
+        ...filtered.map((r) => [
+          r.symbol, r.sector || "", r.buildup_label || "", r.price_chg_pct ?? "", r.fut_oi_chg_pct ?? "",
+          r.fut_oi ?? "", r.lot_size ?? "", r.contract_value ?? "", r.basis_pct ?? "",
+          r.options?.pcr_oi ?? "", r.options?.max_pain ?? "",
+        ].join(",")),
+      ];
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tradematrix_oi_derived_${summaryDoc.asof_date || "eod"}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
     });
     if (uiState.selectedSym) openOiStockDrawer(uiState.selectedSym, summaryDoc);
   }

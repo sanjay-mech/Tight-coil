@@ -682,4 +682,5 @@ test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity deliver
 test("Slice 3: PUBLIC_OI_ENABLED is configured in docs/config.js", () => {
   const cfgSrc = fs.readFileSync(path.join(rootDir, "docs", "config.js"), "utf8");
   assert.match(cfgSrc, /PUBLIC_OI_ENABLED\s*:\s*true/);
+  assert.match(cfgSrc, /PUBLIC_OI_CSV_ENABLED\s*:\s*false/);
 });

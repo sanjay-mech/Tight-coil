@@ -13,7 +13,12 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261218g";
+  const SECTOR_ASSET_VER = "20261218h";
+  try {
+    if (new URLSearchParams(window.location.search).get("oi_csv") === "1") {
+      localStorage.setItem("tightcoil-owner-oi", "1");
+    }
+  } catch (e) {}
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi"]);
@@ -3115,6 +3120,42 @@
       }
     }
 
+    if (
+      document.getElementById("showOiLevels")?.checked &&
+      window.TIGHTCOIL_CONFIG?.PUBLIC_OI_ENABLED === true &&
+      String(payload.universe || "").includes("F&O")
+    ) {
+      state.oiSymbolCache = state.oiSymbolCache || new Map();
+      const symKey = String(payload.symbol || "").toUpperCase();
+      const applyOiOverlay = (oiDoc) => {
+        if (!oiDoc || state.tvChart !== chart) return;
+        const opt = oiDoc.metrics?.options || {};
+        if (Number(opt.max_call_strike) > 0) {
+          candleSeries.createPriceLine({ price: Number(opt.max_call_strike), color: "#dc2626", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: "Max Call OI" });
+        }
+        if (Number(opt.max_put_strike) > 0) {
+          candleSeries.createPriceLine({ price: Number(opt.max_put_strike), color: "#16a34a", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: "Max Put OI" });
+        }
+        if (Number(opt.max_pain) > 0) {
+          candleSeries.createPriceLine({ price: Number(opt.max_pain), color: "#eab308", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: true, title: "Max Pain" });
+        }
+        const oiHist = (oiDoc.oi_history || []).filter((h) => h.date && Number(h.fut_oi) > 0).map((h) => ({ time: h.date, value: Number(h.fut_oi) }));
+        if (oiHist.length >= 2 && (state.chartTf === "1d" || state.chartTf === "1w")) {
+          const oiLine = chart.addLineSeries({ color: "#2563eb", lineWidth: 1.5, priceScaleId: "oi", priceLineVisible: false, lastValueVisible: true, title: "Fut OI" });
+          chart.priceScale("oi").applyOptions({ scaleMargins: { top: 0.84, bottom: 0.02 }, borderColor: pal.border });
+          oiLine.setData(oiHist);
+        }
+      };
+      if (state.oiSymbolCache.has(symKey)) {
+        applyOiOverlay(state.oiSymbolCache.get(symKey));
+      } else {
+        fetch(`data/oi/symbols/${safeFilename(symKey)}.json`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => { if (d) { state.oiSymbolCache.set(symKey, d); applyOiOverlay(d); } })
+          .catch(() => {});
+      }
+    }
+
     const totalBarsCount = tfData.candles.length;
     if (state.chartRangeBars > 0 && totalBarsCount > state.chartRangeBars) {
       chart.timeScale().setVisibleLogicalRange({
@@ -4187,7 +4228,7 @@
       });
     });
 
-    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi"].forEach((id) => {
+    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi", "showOiLevels"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", () => {
         renderChartLegend();
         if (!state.selectedSymbol) return;
