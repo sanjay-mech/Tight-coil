@@ -168,3 +168,71 @@ def test_oi_store_holiday_expiry_lot_change_idempotency_and_stale(tmp_path: Path
     assert h3["state"] == "STALE"
     assert h3["latest_date"] == "2026-12-17"
     assert "missing_expected_eod:2026-12-18" in h3["stale_reason"]
+
+
+def test_slice2_oi_metrics_formulas_and_edge_cases() -> None:
+    import oi_metrics as om
+
+    # 1. All 4 buildup classes + minimum threshold 'No clear signal'
+    assert om.classify_futures_buildup(1.2, 5.0) == ("long_buildup", "Long Buildup")
+    assert om.classify_futures_buildup(-1.2, 5.0) == ("short_buildup", "Short Buildup")
+    assert om.classify_futures_buildup(1.2, -5.0) == ("short_covering", "Short Covering")
+    assert om.classify_futures_buildup(-1.2, -5.0) == ("long_unwinding", "Long Unwinding")
+    assert om.classify_futures_buildup(0.10, 5.0) == ("no_signal", "No clear signal")
+    assert om.classify_futures_buildup(1.5, 0.5) == ("no_signal", "No clear signal")
+    assert om.classify_futures_buildup(None, 5.0) == ("no_signal", "No clear signal")
+
+    # 2. Hand-calculated Max Pain & PCR
+    # Strikes 100 (CE=10, PE=0), 110 (CE=10, PE=20), 120 (CE=0, PE=30)
+    # Loss at K=100: 10*0 + 20*(110-100) + 30*(120-100) = 200 + 600 = 800
+    # Loss at K=110: 10*(110-100) + 30*(120-110) = 100 + 300 = 400 (minimum)
+    # Loss at K=120: 10*(120-100) + 10*(120-110) = 300 -> wait: K=120 CE loss = 10*20 + 10*10 = 300! So 120 wins (300 < 400).
+    strikes = {
+        "100": {"strike": 100.0, "CE": {"oi": 10, "chg_oi": 1, "volume": 5}, "PE": {"oi": 0, "chg_oi": 0, "volume": 0}},
+        "110": {"strike": 110.0, "CE": {"oi": 10, "chg_oi": 2, "volume": 10}, "PE": {"oi": 20, "chg_oi": 4, "volume": 15}},
+        "120": {"strike": 120.0, "CE": {"oi": 0, "chg_oi": 0, "volume": 0}, "PE": {"oi": 30, "chg_oi": 5, "volume": 25}},
+    }
+    assert om.compute_max_pain(strikes) == 120.0
+    assert om.compute_max_pain({}) is None
+
+    # 3. Full symbol OI metrics (near+next rollover, basis/carry, expiry day DTE=0, MWPL ban/near-ban)
+    cur_rec = {
+        "underlying_price": 1000.0,
+        "lot_size": 500,
+        "futures": [
+            {"expiry": "2026-12-17", "open": 1002, "high": 1010, "low": 998, "close": 1005, "prev_close": 995, "settlement": 1005.0, "oi": 60000, "chg_oi": 5000, "volume": 1000, "turnover": 500.0},
+            {"expiry": "2027-01-26", "open": 1012, "high": 1020, "low": 1008, "close": 1015, "prev_close": 1005, "settlement": 1015.0, "oi": 40000, "chg_oi": 5000, "volume": 400, "turnover": 200.0},
+        ],
+        "options": {"2026-12-17": strikes},
+        "mwpl": {"mwpl_pct": 85.0},
+        "in_ban": False,
+    }
+    prev_rec = {"underlying_price": 980.0}
+    m = om.compute_symbol_oi_metrics("TESTCO", cur_rec, prev_rec, "2026-12-17", cycle_rollover_history=[35.0, 45.0])
+    assert m["price_chg_pct"] == 2.04
+    assert m["fut_oi"] == 100000
+    assert m["fut_oi_chg_pct"] == 11.11  # 10000 / 90000 * 100
+    assert m["buildup_code"] == "long_buildup"
+    assert m["rollover_pct"] == 40.0
+    assert m["typical_rollover_pct"] == 40.0
+    assert m["dte"] == 0
+    assert m["basis_pct"] == 0.5
+    assert m["annualized_carry_pct"] == 182.5  # 0.5 * 365 / max(1, 0)
+    assert m["near_ban"] is True
+    assert m["options"]["pcr_oi"] == 2.5  # 50 / 20
+    assert m["options"]["pcr_vol"] == 2.67  # 40 / 15
+    assert m["options"]["max_call_strike"] == 100.0
+    assert m["options"]["max_put_strike"] == 120.0
+
+    # Zero Call OI edge case
+    zero_ce = om.compute_options_summary({"2026-12-17": {"100": {"strike": 100.0, "CE": {"oi": 0, "volume": 0}, "PE": {"oi": 10, "volume": 5}}}}, "2026-12-17")
+    assert zero_ce["pcr_oi"] is None and zero_ce["pcr_vol"] is None
+
+    # 4. Participant DoD change
+    dod = om.compute_participant_dod(
+        {"participants": {"FII": {"fut_idx_net": -90000, "fut_stk_net": 700000, "opt_call_net": -160000, "opt_put_net": 280000}}},
+        {"participants": {"FII": {"fut_idx_net": -100000, "fut_stk_net": 650000, "opt_call_net": -150000, "opt_put_net": 250000}}},
+    )
+    assert dod["FII"]["fut_idx_net_chg"] == 10000
+    assert dod["FII"]["opt_call_net_chg"] == -10000
+
