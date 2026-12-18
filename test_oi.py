@@ -343,6 +343,16 @@ def test_slice9_unusual_activity_streaks_and_divergence() -> None:
     assert res_long["streak_days"] == 3
     assert res_long["divergence"] == "Price Up / OI Down (3d)"
 
+    # Slice 10: contract_value = lot_size * underlying_price
+    m = om.compute_symbol_oi_metrics(
+        "SIEMENS",
+        {"underlying_price": 3850.0, "lot_size": 275, "futures": [], "options": {}},
+        None,
+        "2026-12-17",
+    )
+    assert m["contract_value"] == 1058750.0
+
+
 
 
 

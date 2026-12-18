@@ -29,11 +29,21 @@
   const uiState = {
     buildupFilter: "ALL",
     sectorFilter: "ALL",
+    preset: "ALL",
+    minContractLakhs: 0,
+    sectorViewMode: "heatmap",
     search: "",
     liquidOnly: true,
     sortKey: "fut_oi_chg_pct",
     sortAsc: false,
     selectedSym: null,
+  };
+
+  const OI_PRESETS = {
+    ALL: { label: "All Stocks", desc: "All F&O underlyings matching current filters." },
+    long_52w_rs: { label: "Long Buildup + Near 52W + RS ≥70", desc: "Long Buildup stocks within 10% of 52W high and RS >= 70 (descriptive only)." },
+    cover_top_sec: { label: "Short Covering + Top Sector", desc: "Short Covering stocks in All-4-Green / Top-RS sectors (descriptive only)." },
+    short_weak_rs: { label: "Short Buildup + Weak RS ≤40", desc: "Short Buildup stocks with weak relative strength RS <= 40 (descriptive only)." },
   };
 
   function buildupBadgeHtml(code) {
@@ -98,6 +108,38 @@
         <text x="4" y="${baseY}" fill="currentColor" font-size="9.5" opacity="0.65">0</text>
         ${bars}
         ${spotX != null ? `<line x1="${spotX.toFixed(1)}" y1="${padT}" x2="${spotX.toFixed(1)}" y2="${baseY}" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="4 2"/><text x="${spotX.toFixed(1)}" y="${padT - 4}" text-anchor="middle" fill="#2563eb" font-size="9.5" font-weight="700">Spot</text>` : ""}
+      </svg>`;
+  }
+
+  function renderIndexTrendsSvg(indexTrends, fiiTrend) {
+    const fRows = Array.isArray(fiiTrend) ? fiiTrend : [];
+    const iRows = Array.isArray(indexTrends) ? indexTrends : [];
+    if (fRows.length < 2 && iRows.length < 2) {
+      return '<div class="empty-state-box">Need at least 2 sessions of index / FII OI history to plot trends.</div>';
+    }
+    const W = 720, H = 155, padL = 44, padR = 44, padT = 16, padB = 24;
+    const ptsFor = (arr, getV, minB, maxB) => {
+      const span = Math.max(0.1, maxB - minB);
+      return arr.map((r, i) => {
+        const x = padL + (i / Math.max(1, arr.length - 1)) * (W - padL - padR);
+        const y = padT + ((maxB - Number(getV(r) || 0)) / span) * (H - padT - padB);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+    };
+    const fLine = fRows.length >= 2 ? `<polyline fill="none" stroke="#f59e0b" stroke-width="2.2" points="${ptsFor(fRows, (r) => r.fii_long_pct, 0, 100)}"/>` : "";
+    const pcrs = iRows.map((r) => Number(r.nifty_pcr || 0)).filter((v) => v > 0);
+    const pLine = iRows.length >= 2 && pcrs.length >= 2
+      ? `<polyline fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="4 2" points="${ptsFor(iRows, (r) => r.nifty_pcr || 1, 0.4, 1.8)}"/>`
+      : "";
+    const firstD = (iRows[0]?.date || fRows[0]?.date || "");
+    const lastD = (iRows[iRows.length - 1]?.date || fRows[fRows.length - 1]?.date || "");
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="FII Index Futures Long percentage and Nifty PCR trends">
+        <line x1="${padL}" y1="${(padT + (H - padT - padB) / 2).toFixed(1)}" x2="${W - padR}" y2="${(padT + (H - padT - padB) / 2).toFixed(1)}" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="3 3"/>
+        ${fLine}
+        ${pLine}
+        <text x="${padL}" y="${H - 6}" fill="currentColor" font-size="10" opacity="0.7">${esc(firstD)}</text>
+        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="currentColor" font-size="10" opacity="0.7">${esc(lastD)} · Amber: FII Idx Long% | Blue dashed: Nifty PCR</text>
       </svg>`;
   }
 
@@ -251,16 +293,22 @@
     let summaryDoc = null;
     let leadersDoc = null;
     let healthDoc = null;
+    let rsDoc = null;
+    let secLeadersDoc = null;
     try {
-      const [rSum, rLed, rHlth] = await Promise.all([
+      const [rSum, rLed, rHlth, rRs, rSecLd] = await Promise.all([
         fetch(`data/oi/summary.json?t=${Date.now()}`, { cache: "no-store" }),
         fetch(`data/oi/leaders.json?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
         fetch(`data/oi/health.json?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
+        fetch(`data/sector/rs.json?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
+        fetch(`data/sector/leaders.json?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
       ]);
       if (!rSum.ok) throw new Error(`HTTP ${rSum.status}`);
       summaryDoc = await rSum.json();
       leadersDoc = rLed && rLed.ok ? await rLed.json() : null;
       healthDoc = rHlth && rHlth.ok ? await rHlth.json() : null;
+      rsDoc = rRs && rRs.ok ? await rRs.json() : null;
+      secLeadersDoc = rSecLd && rSecLd.ok ? await rSecLd.json() : null;
     } catch (err) {
       renderErrorCard(host, "Couldn't load EOD F&O Open Interest data", err.message, () => renderOiView(host));
       return;
@@ -277,16 +325,52 @@
       return;
     }
 
-    const allRows = summaryDoc.rows || [];
+    const rsStocks = (rsDoc && rsDoc.stocks) || {};
+    const topSecNames = new Set(
+      ((secLeadersDoc && secLeadersDoc.groups && secLeadersDoc.groups.industries) || [])
+        .filter((g) => g.all_green || Number(g.rs_avg || 0) >= 60)
+        .map((g) => String(g.name || ""))
+    );
+
+    const allRows = (summaryDoc.rows || []).map((r) => {
+      const rsRow = rsStocks[r.symbol] || {};
+      const cVal = Number(r.contract_value || (Number(r.underlying_price || 0) * Number(r.lot_size || 0)));
+      return {
+        ...r,
+        contract_value: cVal,
+        rs: rsRow.rs != null ? Number(rsRow.rs) : null,
+        pct_from_52w_high: rsRow.pct_from_52w_high != null ? Number(rsRow.pct_from_52w_high) : null,
+        is_top_sector: topSecNames.has(String(r.sector || "")),
+      };
+    });
     const sectors = ["ALL", ...Array.from(new Set(allRows.map((r) => r.sector || "Other"))).sort()];
     const q = uiState.search.trim().toUpperCase();
+    const minValRs = Number(uiState.minContractLakhs || 0) * 100000;
     const filtered = allRows.filter((r) => {
       if (uiState.liquidOnly && !r.liquid) return false;
+      if (minValRs > 0 && Number(r.contract_value || 0) < minValRs) return false;
       if (uiState.buildupFilter !== "ALL" && r.buildup_code !== uiState.buildupFilter) return false;
       if (uiState.sectorFilter !== "ALL" && (r.sector || "Other") !== uiState.sectorFilter) return false;
+      if (uiState.preset === "long_52w_rs" && !(r.buildup_code === "long_buildup" && r.pct_from_52w_high != null && r.pct_from_52w_high >= -10 && r.rs != null && r.rs >= 70)) return false;
+      if (uiState.preset === "cover_top_sec" && !(r.buildup_code === "short_covering" && r.is_top_sector)) return false;
+      if (uiState.preset === "short_weak_rs" && !(r.buildup_code === "short_buildup" && r.rs != null && r.rs <= 40)) return false;
       if (q && !String(r.symbol || "").toUpperCase().includes(q)) return false;
       return true;
     });
+
+    // Sector OI breadth aggregation
+    const secAggMap = new Map();
+    allRows.forEach((r) => {
+      const sName = r.sector || "Other";
+      if (!secAggMap.has(sName)) {
+        secAggMap.set(sName, { sector: sName, count: 0, long_buildup: 0, short_buildup: 0, short_covering: 0, long_unwinding: 0, net_chg_oi: 0 });
+      }
+      const b = secAggMap.get(sName);
+      b.count += 1;
+      if (Object.prototype.hasOwnProperty.call(b, r.buildup_code)) b[r.buildup_code] += 1;
+      b.net_chg_oi += Number(r.fut_chg_oi || 0);
+    });
+    const sectorOiRows = Array.from(secAggMap.values()).sort((a, b) => (b.long_buildup - b.short_buildup) - (a.long_buildup - a.short_buildup));
 
     filtered.sort((a, b) => {
       const av = a[uiState.sortKey];
@@ -373,7 +457,13 @@
             <select id="oiSectorSel" style="padding:6px 8px;border:1.5px solid var(--edge);border-radius:8px;">
               ${sectors.map((s) => `<option value="${esc(s)}" ${uiState.sectorFilter === s ? "selected" : ""}>Sector: ${esc(s)}</option>`).join("")}
             </select>
+            <select id="oiMinValSel" aria-label="Minimum contract value" style="padding:6px 8px;border:1.5px solid var(--edge);border-radius:8px;">
+              ${[[0, "Contract Val: All"], [5, "Val ≥ ₹5L"], [7.5, "Val ≥ ₹7.5L"], [10, "Val ≥ ₹10L"]].map(([v, l]) => `<option value="${v}" ${Number(uiState.minContractLakhs) === v ? "selected" : ""}>${l}</option>`).join("")}
+            </select>
             <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;"><input type="checkbox" id="oiLiquidChk" ${uiState.liquidOnly ? "checked" : ""}/> Liquid only</label>
+          </div>
+          <div class="seg-group" style="margin-top:8px;flex-wrap:wrap;">
+            ${Object.entries(OI_PRESETS).map(([pk, po]) => `<button type="button" class="press seg-btn ${uiState.preset === pk ? "active" : ""}" data-oi-preset="${pk}" title="${esc(po.desc)}">${esc(po.label)}</button>`).join("")}
           </div>
 
           <div class="table-scroll" style="margin-top:10px;">
@@ -386,6 +476,7 @@
                   <th class="r sortable" data-oi-sort="fut_oi_chg_pct">OI%</th>
                   <th class="r sortable" data-oi-sort="fut_oi">Fut OI</th>
                   <th class="r">Lot</th>
+                  <th class="r sortable" data-oi-sort="contract_value">Value</th>
                   <th class="r sortable" data-oi-sort="basis_pct">Basis%</th>
                   <th class="r">PCR</th>
                   <th class="r">Max Pain</th>
@@ -394,16 +485,17 @@
               <tbody>
                 ${filtered.length ? filtered.slice(0, 120).map((r) => `
                   <tr class="row-clickable" data-oi-sym="${esc(r.symbol)}" tabindex="0">
-                    <td><strong>${esc(r.symbol)}</strong><div class="hint" style="font-size:10px;">${esc(r.sector || "")}</div></td>
+                    <td><strong>${esc(r.symbol)}</strong><div class="hint" style="font-size:10px;">${esc(r.sector || "")}${r.rs != null ? ` · RS ${Math.round(r.rs)}` : ""}</div></td>
                     <td>${buildupBadgeHtml(r.buildup_code)}</td>
                     <td class="r num ${(r.price_chg_pct || 0) >= 0 ? "pos" : "neg"}">${fmtSignedPct(r.price_chg_pct)}</td>
                     <td class="r num ${(r.fut_oi_chg_pct || 0) >= 0 ? "pos" : "neg"}">${fmtSignedPct(r.fut_oi_chg_pct)}</td>
                     <td class="r num">${fmtInt(r.fut_oi)}</td>
                     <td class="r num">${fmtInt(r.lot_size)}</td>
+                    <td class="r num">&#8377;${(Number(r.contract_value || 0) / 100000).toFixed(1)}L</td>
                     <td class="r num">${fmtSignedPct(r.basis_pct)}</td>
                     <td class="r num">${r.options?.pcr_oi != null ? Number(r.options.pcr_oi).toFixed(2) : "-"}</td>
                     <td class="r num">${r.options?.max_pain ?? "-"}</td>
-                  </tr>`).join("") : `<tr><td colspan="9" class="empty-row"><div class="empty-state-box">No F&amp;O stocks match your filter.</div></td></tr>`}
+                  </tr>`).join("") : `<tr><td colspan="10" class="empty-row"><div class="empty-state-box">No F&amp;O stocks match your filter.</div></td></tr>`}
               </tbody>
             </table>
           </div>
@@ -476,6 +568,43 @@
             </table>
           </div>
         </details>
+
+        <div class="sd-j-2col" style="margin-bottom:14px;">
+          <details open class="card-frame sd-panel-pad">
+            <summary style="cursor:pointer;font-weight:800;">Sector OI Breadth (${uiState.sectorViewMode === "heatmap" ? "Heatmap" : "Table"})</summary>
+            <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="hint">Counts of F&amp;O buildup classes per sector</span>
+              <button type="button" class="press btn-sm" id="oiSecModeBtn">${uiState.sectorViewMode === "heatmap" ? "Switch to Table" : "Switch to Heatmap"}</button>
+            </div>
+            ${uiState.sectorViewMode === "heatmap" ? `
+              <div class="sd-kpi-grid" style="margin-top:8px;">
+                ${sectorOiRows.slice(0, 8).map((b) => {
+                  const netL = b.long_buildup - b.short_buildup;
+                  const bg = netL > 0 ? "rgba(34,197,94,0.16)" : netL < 0 ? "rgba(239,68,68,0.16)" : "rgba(245,158,11,0.14)";
+                  return `<div class="bento-cell" style="background:${bg};">
+                    <span class="bento-label">${esc(b.sector)}</span>
+                    <div class="bento-sub">Long ${b.long_buildup} · Short ${b.short_buildup} · Cover ${b.short_covering}</div>
+                    <div class="bento-sub">Net OI Chg: ${fmtInt(b.net_chg_oi)}</div>
+                  </div>`;
+                }).join("")}
+              </div>
+            ` : `
+              <div class="table-scroll" style="margin-top:8px;">
+                <table class="data-table">
+                  <thead><tr><th>Sector</th><th class="r">Long</th><th class="r">Short</th><th class="r">Cover</th><th class="r">Unwind</th><th class="r">Net OI Chg</th></tr></thead>
+                  <tbody>
+                    ${sectorOiRows.map((b) => `<tr><td><strong>${esc(b.sector)}</strong></td><td class="r num pos">${b.long_buildup}</td><td class="r num neg">${b.short_buildup}</td><td class="r num">${b.short_covering}</td><td class="r num">${b.long_unwinding}</td><td class="r num">${fmtInt(b.net_chg_oi)}</td></tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </details>
+
+          <details open class="card-frame sd-panel-pad">
+            <summary style="cursor:pointer;font-weight:800;">Index PCR &amp; FII Long% Trends</summary>
+            <div style="margin-top:8px;">${renderIndexTrendsSvg(summaryDoc.index_trends, summaryDoc.fii_ratio_trend)}</div>
+          </details>
+        </div>
       </section>
     `;
 
@@ -489,6 +618,18 @@
     }));
     host.querySelector("#oiSectorSel")?.addEventListener("change", (e) => {
       uiState.sectorFilter = e.target.value || "ALL";
+      renderOiView(host);
+    });
+    host.querySelector("#oiMinValSel")?.addEventListener("change", (e) => {
+      uiState.minContractLakhs = Number(e.target.value || 0);
+      renderOiView(host);
+    });
+    host.querySelectorAll("[data-oi-preset]").forEach((b) => b.addEventListener("click", () => {
+      uiState.preset = b.getAttribute("data-oi-preset") || "ALL";
+      renderOiView(host);
+    }));
+    host.querySelector("#oiSecModeBtn")?.addEventListener("click", () => {
+      uiState.sectorViewMode = uiState.sectorViewMode === "heatmap" ? "table" : "heatmap";
       renderOiView(host);
     });
     host.querySelector("#oiLiquidChk")?.addEventListener("change", (e) => {

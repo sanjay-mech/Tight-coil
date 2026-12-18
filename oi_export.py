@@ -425,8 +425,29 @@ def publish_oi_json_files(
         counts_by_buildup[m["buildup_code"]] = counts_by_buildup.get(m["buildup_code"], 0) + 1
         rows.append(m)
 
+    # Index trend series (NIFTY / BANKNIFTY PCR & Fut OI) from stored normalized days
+    index_trends: List[Dict[str, Any]] = []
+    for d_doc in docs:
+        d_str = str(d_doc.get("date") or "")
+        syms_d = d_doc.get("symbols") or {}
+        n_rec = syms_d.get("NIFTY") or {}
+        b_rec = syms_d.get("BANKNIFTY") or {}
+        n_opt = om.compute_options_summary(n_rec.get("options") or {}, d_str) if n_rec else {}
+        b_opt = om.compute_options_summary(b_rec.get("options") or {}, d_str) if b_rec else {}
+        n_oi = sum(int(f.get("oi") or 0) for f in (n_rec.get("futures") or [])[:2])
+        b_oi = sum(int(f.get("oi") or 0) for f in (b_rec.get("futures") or [])[:2])
+        if n_rec or b_rec:
+            index_trends.append({
+                "date": d_str,
+                "nifty_pcr": n_opt.get("pcr_oi"),
+                "nifty_fut_oi": n_oi,
+                "banknifty_pcr": b_opt.get("pcr_oi"),
+                "banknifty_fut_oi": b_oi,
+            })
+
     # Participant DoD from docs/data/fii_dii.json if present
     participant_dod: Dict[str, Any] = {}
+    fii_ratio_trend: List[Dict[str, Any]] = []
     fd_path = base_dir / "docs" / "data" / "fii_dii.json"
     if fd_path.exists():
         try:
@@ -434,6 +455,14 @@ def publish_oi_json_files(
             oi_h = fd_doc.get("oi_history") or []
             if oi_h:
                 participant_dod = om.compute_participant_dod(oi_h[-1], oi_h[-2] if len(oi_h) >= 2 else None)
+                fii_ratio_trend = [
+                    {
+                        "date": x.get("date"),
+                        "fii_long_pct": ((x.get("participants") or {}).get("FII") or {}).get("fut_idx_long_pct"),
+                    }
+                    for x in oi_h[-30:]
+                    if ((x.get("participants") or {}).get("FII") or {}).get("fut_idx_long_pct") is not None
+                ]
         except Exception:
             pass
 
@@ -447,6 +476,8 @@ def publish_oi_json_files(
         "definitions": om.METRIC_DEFINITIONS,
         "counts_by_buildup": counts_by_buildup,
         "indices": latest_doc.get("indices") or {},
+        "index_trends": index_trends,
+        "fii_ratio_trend": fii_ratio_trend,
         "participant_dod": participant_dod,
         "ban_symbols": [r["symbol"] for r in rows if r.get("in_ban")],
         "near_ban_symbols": [r["symbol"] for r in rows if r.get("near_ban")],

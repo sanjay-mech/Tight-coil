@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261218f";
+  const SECTOR_ASSET_VER = "20261218g";
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi"]);

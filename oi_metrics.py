@@ -362,6 +362,7 @@ def compute_symbol_oi_metrics(
         "underlying_price": und,
         "price_chg_pct": price_chg_pct,
         "lot_size": lot_size,
+        "contract_value": round(und * lot_size, 2) if und > 0 else 0.0,
         "fut_oi": comb_oi,
         "fut_chg_oi": comb_chg_oi,
         "fut_oi_chg_pct": oi_chg_pct,
