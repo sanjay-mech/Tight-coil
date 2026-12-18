@@ -8776,4 +8776,19 @@ a.sd-more-item {
   font-size: 11.5px;
   white-space: nowrap;
 }
+.sd-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 900px) {
+  .sd-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .sd-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
 
