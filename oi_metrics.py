@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 PRICE_CHG_MIN_PCT = 0.25
 OI_CHG_MIN_PCT = 1.0
+OPT_PRICE_CHG_MIN_PCT = 1.0
+OPT_OI_CHG_MIN_PCT = 2.0
 
 METRIC_DEFINITIONS: Dict[str, str] = {
     "buildup": (
@@ -21,6 +23,12 @@ METRIC_DEFINITIONS: Dict[str, str] = {
     "basis": "Basis% = (Near Futures Settlement - Underlying) / Underlying * 100; Annualized Carry = Basis% * (365 / max(1, DTE)).",
     "pcr": "Nearest active expiry: PCR (OI) = Total Put OI / Total Call OI; PCR (Vol) = Total Put Vol / Total Call Vol.",
     "max_pain": "Strike K minimizing total option intrinsic payout at expiry: sum(max(0, K - S)*CE_OI(S) + max(0, S - K)*PE_OI(S)).",
+    "strike_activity": (
+        "Per-strike option activity from option Close vs Prev Close % and Chg in OI / Prev OI % "
+        "(thresholds: |Price%| >= 1.0% and |OI%| >= 2.0%, else 'No clear signal'): "
+        "OI up + Price up = Fresh Buying; OI up + Price down = Fresh Writing; "
+        "OI down + Price up = Short Covering; OI down + Price down = Long Unwinding."
+    ),
 }
 
 
@@ -42,6 +50,57 @@ def classify_futures_buildup(
     if price_chg_pct > 0 and oi_chg_pct < 0:
         return "short_covering", "Short Covering"
     return "long_unwinding", "Long Unwinding"
+
+
+def classify_option_strike_activity(
+    close_px: float,
+    prev_close_px: float,
+    oi: int,
+    chg_oi: int,
+    settlement_px: float = 0.0,
+    min_price_pct: float = OPT_PRICE_CHG_MIN_PCT,
+    min_oi_pct: float = OPT_OI_CHG_MIN_PCT,
+) -> Tuple[str, str, Optional[float], Optional[float]]:
+    """Classify strike-level option activity into (code, label, price_chg_pct, oi_chg_pct)."""
+    px = float(close_px or 0.0) or float(settlement_px or 0.0)
+    prev_px = float(prev_close_px or 0.0)
+    price_chg_pct: Optional[float] = round(((px - prev_px) / prev_px) * 100.0, 2) if (px > 0 and prev_px > 0) else None
+    prev_oi = int(oi or 0) - int(chg_oi or 0)
+    oi_chg_pct: Optional[float] = round((int(chg_oi or 0) / prev_oi) * 100.0, 2) if prev_oi > 0 else None
+
+    if price_chg_pct is None or oi_chg_pct is None:
+        return "no_signal", "No clear signal", price_chg_pct, oi_chg_pct
+    if abs(price_chg_pct) < min_price_pct or abs(oi_chg_pct) < min_oi_pct:
+        return "no_signal", "No clear signal", price_chg_pct, oi_chg_pct
+    if oi_chg_pct > 0 and price_chg_pct > 0:
+        return "fresh_buying", "Fresh Buying", price_chg_pct, oi_chg_pct
+    if oi_chg_pct > 0 and price_chg_pct < 0:
+        return "fresh_writing", "Fresh Writing", price_chg_pct, oi_chg_pct
+    if oi_chg_pct < 0 and price_chg_pct > 0:
+        return "short_covering", "Short Covering", price_chg_pct, oi_chg_pct
+    return "long_unwinding", "Long Unwinding", price_chg_pct, oi_chg_pct
+
+
+def top_oi_walls(
+    strikes_map: Dict[str, Dict[str, Any]],
+    top_n: int = 3,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Return top N Call and Put OI strikes for one expiry."""
+    calls: List[Dict[str, Any]] = []
+    puts: List[Dict[str, Any]] = []
+    for st in (strikes_map or {}).values():
+        k = float(st.get("strike") or 0.0)
+        if k <= 0:
+            continue
+        ce_oi = int(((st.get("CE") or {}).get("oi")) or 0)
+        pe_oi = int(((st.get("PE") or {}).get("oi")) or 0)
+        if ce_oi > 0:
+            calls.append({"strike": k, "oi": ce_oi})
+        if pe_oi > 0:
+            puts.append({"strike": k, "oi": pe_oi})
+    calls.sort(key=lambda x: x["oi"], reverse=True)
+    puts.sort(key=lambda x: x["oi"], reverse=True)
+    return {"top_calls": calls[:top_n], "top_puts": puts[:top_n]}
 
 
 def compute_max_pain(strikes_map: Dict[str, Dict[str, Any]]) -> Optional[float]:

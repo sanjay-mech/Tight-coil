@@ -289,3 +289,28 @@ def test_slice3_publish_oi_json_gating_and_compact_schema(tmp_path: Path) -> Non
     assert sym_doc["option_chain"]["strikes"][0]["strike"] == 3800.0
 
 
+def test_slice8_strike_activity_walls_and_multi_expiry() -> None:
+    import oi_metrics as om
+
+    # 1. All 4 strike activity classes + No clear signal + zero prev_close/prev_oi edge cases
+    assert om.classify_option_strike_activity(110.0, 100.0, 55000, 5000)[:2] == ("fresh_buying", "Fresh Buying")
+    assert om.classify_option_strike_activity(90.0, 100.0, 55000, 5000)[:2] == ("fresh_writing", "Fresh Writing")
+    assert om.classify_option_strike_activity(110.0, 100.0, 45000, -5000)[:2] == ("short_covering", "Short Covering")
+    assert om.classify_option_strike_activity(90.0, 100.0, 45000, -5000)[:2] == ("long_unwinding", "Long Unwinding")
+    assert om.classify_option_strike_activity(100.5, 100.0, 55000, 5000)[:2] == ("no_signal", "No clear signal")
+    assert om.classify_option_strike_activity(100.0, 0.0, 55000, 5000)[:2] == ("no_signal", "No clear signal")
+    assert om.classify_option_strike_activity(110.0, 100.0, 5000, 5000)[:2] == ("no_signal", "No clear signal")
+
+    # 2. Top 3 OI walls
+    strikes_map = {
+        "3700": {"strike": 3700.0, "CE": {"oi": 10000}, "PE": {"oi": 90000}},
+        "3800": {"strike": 3800.0, "CE": {"oi": 40000}, "PE": {"oi": 60000}},
+        "3900": {"strike": 3900.0, "CE": {"oi": 80000}, "PE": {"oi": 30000}},
+        "4000": {"strike": 4000.0, "CE": {"oi": 50000}, "PE": {"oi": 5000}},
+    }
+    walls = om.top_oi_walls(strikes_map, top_n=3)
+    assert [x["strike"] for x in walls["top_calls"]] == [3900.0, 4000.0, 3800.0]
+    assert [x["strike"] for x in walls["top_puts"]] == [3700.0, 3800.0, 3900.0]
+
+
+

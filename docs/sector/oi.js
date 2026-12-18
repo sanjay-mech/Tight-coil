@@ -41,6 +41,66 @@
     return `<span class="idx-chip ${info.badge}" title="${esc(info.desc)}">${esc(info.label)}</span>`;
   }
 
+  const STRIKE_ACT_INFO = {
+    fresh_buying: { label: "Fresh Buying", cls: "bg-mint" },
+    fresh_writing: { label: "Fresh Writing", cls: "bg-coral" },
+    short_covering: { label: "Short Covering", cls: "bg-cyan" },
+    long_unwinding: { label: "Long Unwinding", cls: "bg-yellow" },
+    no_signal: { label: "No clear signal", cls: "" },
+  };
+
+  function strikeActBadgeHtml(code) {
+    const info = STRIKE_ACT_INFO[code] || STRIKE_ACT_INFO.no_signal;
+    return `<span class="idx-chip ${info.cls}" style="font-size:10px;padding:1px 6px;">${esc(info.label)}</span>`;
+  }
+
+  function renderStrikeOiProfileSvg(strikes, spot, maxPain) {
+    const rows = Array.isArray(strikes) ? strikes : [];
+    if (!rows.length) {
+      return '<div class="empty-state-box">No strike-level OI data available for this expiry.</div>';
+    }
+    const W = 720, H = 190, padL = 46, padR = 16, padT = 18, padB = 30;
+    const maxOi = Math.max(1, ...rows.map((r) => Math.max(Number(r.ce_oi || 0), Number(r.pe_oi || 0))));
+    const slotW = (W - padL - padR) / rows.length;
+    const barW = Math.max(4, Math.min(14, slotW * 0.36));
+    const yOf = (v) => padT + ((maxOi - v) / maxOi) * (H - padT - padB);
+    const baseY = H - padB;
+
+    const bars = rows.map((r, i) => {
+      const cx = padL + (i + 0.5) * slotW;
+      const ceH = Math.max(1, baseY - yOf(Number(r.ce_oi || 0)));
+      const peH = Math.max(1, baseY - yOf(Number(r.pe_oi || 0)));
+      const isMp = maxPain != null && Math.abs(Number(r.strike) - Number(maxPain)) < 0.01;
+      const lbl = (rows.length <= 10 || i % 2 === 0) ? String(r.strike) : "";
+      return `
+        <rect x="${(cx - barW - 1).toFixed(1)}" y="${(baseY - ceH).toFixed(1)}" width="${barW.toFixed(1)}" height="${ceH.toFixed(1)}" rx="1.5" fill="#dc2626" opacity="0.86"><title>${r.strike} CE OI: ${fmtInt(r.ce_oi)}</title></rect>
+        <rect x="${(cx + 1).toFixed(1)}" y="${(baseY - peH).toFixed(1)}" width="${barW.toFixed(1)}" height="${peH.toFixed(1)}" rx="1.5" fill="#16a34a" opacity="0.86"><title>${r.strike} PE OI: ${fmtInt(r.pe_oi)}</title></rect>
+        ${isMp ? `<line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${baseY}" stroke="#eab308" stroke-width="1.8" stroke-dasharray="3 2"/>` : ""}
+        ${lbl ? `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="currentColor" font-size="9.5" opacity="0.75">${esc(lbl)}</text>` : ""}
+      `;
+    }).join("");
+
+    // Nearest strike marker for Spot
+    let spotX = null;
+    if (Number(spot) > 0) {
+      let bestI = 0, bestD = Infinity;
+      rows.forEach((r, i) => {
+        const d = Math.abs(Number(r.strike) - Number(spot));
+        if (d < bestD) { bestD = d; bestI = i; }
+      });
+      spotX = padL + (bestI + 0.5) * slotW;
+    }
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="Call versus Put OI profile by strike">
+        <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="currentColor" stroke-opacity="0.25"/>
+        <text x="4" y="${padT + 8}" fill="currentColor" font-size="9.5" opacity="0.65">${fmtInt(maxOi)}</text>
+        <text x="4" y="${baseY}" fill="currentColor" font-size="9.5" opacity="0.65">0</text>
+        ${bars}
+        ${spotX != null ? `<line x1="${spotX.toFixed(1)}" y1="${padT}" x2="${spotX.toFixed(1)}" y2="${baseY}" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="4 2"/><text x="${spotX.toFixed(1)}" y="${padT - 4}" text-anchor="middle" fill="#2563eb" font-size="9.5" font-weight="700">Spot</text>` : ""}
+      </svg>`;
+  }
+
   function renderOiHistorySvg(oiHist) {
     const rows = Array.isArray(oiHist) ? oiHist : [];
     if (rows.length < 2) {
@@ -76,10 +136,14 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const doc = await resp.json();
       const m = doc.metrics || {};
-      const oc = doc.option_chain || {};
+      const expiries = Array.isArray(doc.expiries) && doc.expiries.length ? doc.expiries : (doc.option_chain?.expiry ? [{ expiry: doc.option_chain.expiry, dte: m.dte ?? 0, kind: "monthly" }] : []);
+      const chainsByExp = doc.option_chains_by_expiry || (doc.option_chain?.expiry ? { [doc.option_chain.expiry]: doc.option_chain } : {});
+      const selectedExp = (uiState.selectedExpiry && chainsByExp[uiState.selectedExpiry]) ? uiState.selectedExpiry : (expiries[0]?.expiry || doc.option_chain?.expiry);
+      const oc = (selectedExp && chainsByExp[selectedExp]) || doc.option_chain || {};
       const optSum = m.options || {};
       const strikes = Array.isArray(oc.strikes) ? oc.strikes : [];
       const hist = Array.isArray(doc.oi_history) ? doc.oi_history : [];
+      const wallsHist = Array.isArray(doc.oi_walls_history) ? doc.oi_walls_history : [];
 
       drawer.innerHTML = `
         <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
@@ -89,6 +153,9 @@
               <span class="hint">As of ${esc(doc.asof_date || summaryDoc.asof_date || "-")} · ${esc(doc.state || "FINAL")} · Expiry ${esc(oc.expiry || "-")}</span>
             </div>
             <div class="card-actions">
+              ${expiries.length ? `<select id="oiExpirySel" aria-label="Option expiry" style="padding:5px 8px;border:1.5px solid var(--edge);border-radius:8px;">
+                ${expiries.map((ex) => `<option value="${esc(ex.expiry)}" ${ex.expiry === selectedExp ? "selected" : ""}>${esc(ex.expiry)} (${ex.dte}d DTE · ${esc(ex.kind)})</option>`).join("")}
+              </select>` : ""}
               <button type="button" class="press btn-sm" id="oiOpenChartBtn">Open Price Chart &rarr;</button>
               <button type="button" class="press btn-sm" id="oiCloseDrawerBtn">Close</button>
             </div>
@@ -96,22 +163,29 @@
 
           <div class="sd-kpi-grid" style="margin-bottom:12px;">
             <div class="bento-cell"><span class="bento-label">Buildup</span><div style="margin-top:4px;">${buildupBadgeHtml(m.buildup_code)}</div><div class="bento-sub">${fmtSignedPct(m.price_chg_pct)} Price · ${fmtSignedPct(m.fut_oi_chg_pct)} OI</div></div>
-            <div class="bento-cell"><span class="bento-label">PCR (OI / Vol)</span><div class="bento-val">${optSum.pcr_oi != null ? optSum.pcr_oi.toFixed(2) : "-"}</div><div class="bento-sub">Vol PCR: ${optSum.pcr_vol != null ? optSum.pcr_vol.toFixed(2) : "-"}</div></div>
+            <div class="bento-cell"><span class="bento-label">PCR (OI / Vol)</span><div class="bento-val">${(oc.pcr_oi ?? optSum.pcr_oi) != null ? Number(oc.pcr_oi ?? optSum.pcr_oi).toFixed(2) : "-"}</div><div class="bento-sub">Vol PCR: ${optSum.pcr_vol != null ? optSum.pcr_vol.toFixed(2) : "-"}</div></div>
             <div class="bento-cell"><span class="bento-label">Highest Call / Put OI</span><div class="bento-val" style="font-size:15px;">CE ${optSum.max_call_strike ?? "-"} · PE ${optSum.max_put_strike ?? "-"}</div><div class="bento-sub">Call ${fmtInt(optSum.max_call_oi)} · Put ${fmtInt(optSum.max_put_oi)}</div></div>
-            <div class="bento-cell"><span class="bento-label">Max Pain</span><div class="bento-val">${optSum.max_pain ?? "-"}</div><div class="bento-sub">Spot &#8377;${fmtNum(m.underlying_price)} · Lot ${fmtInt(m.lot_size)}</div></div>
+            <div class="bento-cell"><span class="bento-label">Max Pain</span><div class="bento-val">${(oc.max_pain ?? optSum.max_pain) ?? "-"}</div><div class="bento-sub">Spot &#8377;${fmtNum(m.underlying_price)} · Lot ${fmtInt(m.lot_size)}</div></div>
           </div>
 
-          <div style="margin-bottom:12px;">
-            <strong style="font-size:12px;">Futures OI vs Spot History (${hist.length} sessions)</strong>
-            <div style="margin-top:6px;">${renderOiHistorySvg(hist)}</div>
+          <div class="sd-j-2col" style="margin-bottom:12px;">
+            <div>
+              <strong style="font-size:12px;">Call vs Put OI Profile by Strike (Red: CE · Green: PE · Blue: Spot · Gold: Max Pain)</strong>
+              <div style="margin-top:6px;">${renderStrikeOiProfileSvg(strikes, m.underlying_price, oc.max_pain ?? optSum.max_pain)}</div>
+            </div>
+            <div>
+              <strong style="font-size:12px;">Futures OI vs Spot History (${hist.length} sessions)</strong>
+              <div style="margin-top:6px;">${renderOiHistorySvg(hist)}</div>
+            </div>
           </div>
 
-          <div class="table-scroll">
+          <div class="table-scroll" style="margin-bottom:12px;">
             <table class="data-table">
-              <thead><tr><th class="r">CE OI</th><th class="r">CE Chg</th><th class="r">CE Close</th><th class="r">Strike</th><th class="r">PE Close</th><th class="r">PE Chg</th><th class="r">PE OI</th></tr></thead>
+              <thead><tr><th>CE Activity</th><th class="r">CE OI</th><th class="r">CE Chg</th><th class="r">CE Close</th><th class="r">Strike</th><th class="r">PE Close</th><th class="r">PE Chg</th><th class="r">PE OI</th><th>PE Activity</th></tr></thead>
               <tbody>
                 ${strikes.length ? strikes.map((s) => `
                   <tr>
+                    <td>${strikeActBadgeHtml(s.ce_act)}</td>
                     <td class="r num">${fmtInt(s.ce_oi)}</td>
                     <td class="r num ${s.ce_chg_oi >= 0 ? "pos" : "neg"}">${s.ce_chg_oi >= 0 ? "+" : ""}${fmtInt(s.ce_chg_oi)}</td>
                     <td class="r num">${fmtNum(s.ce_close)}</td>
@@ -119,13 +193,36 @@
                     <td class="r num">${fmtNum(s.pe_close)}</td>
                     <td class="r num ${s.pe_chg_oi >= 0 ? "pos" : "neg"}">${s.pe_chg_oi >= 0 ? "+" : ""}${fmtInt(s.pe_chg_oi)}</td>
                     <td class="r num">${fmtInt(s.pe_oi)}</td>
-                  </tr>`).join("") : `<tr><td colspan="7" class="empty-row"><div class="empty-state-box">No strike-level option chain stored.</div></td></tr>`}
+                    <td>${strikeActBadgeHtml(s.pe_act)}</td>
+                  </tr>`).join("") : `<tr><td colspan="9" class="empty-row"><div class="empty-state-box">No strike-level option chain stored.</div></td></tr>`}
               </tbody>
             </table>
           </div>
+
+          ${wallsHist.length ? `
+            <details class="card-frame sd-panel-pad">
+              <summary style="cursor:pointer;font-weight:700;">OI Walls Over Time (Top 3 Call &amp; Put Strikes · ${wallsHist.length} sessions)</summary>
+              <div class="table-scroll" style="margin-top:8px;">
+                <table class="data-table">
+                  <thead><tr><th>Date</th><th>Top 3 Call OI Strikes</th><th>Top 3 Put OI Strikes</th></tr></thead>
+                  <tbody>
+                    ${wallsHist.slice().reverse().map((w) => `
+                      <tr>
+                        <td><strong>${esc(w.date)}</strong></td>
+                        <td class="num">${(w.top_calls || []).map((x) => `${x.strike} (${fmtInt(x.oi)})`).join(" · ") || "-"}</td>
+                        <td class="num">${(w.top_puts || []).map((x) => `${x.strike} (${fmtInt(x.oi)})`).join(" · ") || "-"}</td>
+                      </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </details>` : ""}
         </div>
       `;
-      drawer.querySelector("#oiCloseDrawerBtn")?.addEventListener("click", () => { uiState.selectedSym = null; drawer.innerHTML = ""; });
+      drawer.querySelector("#oiExpirySel")?.addEventListener("change", (e) => {
+        uiState.selectedExpiry = e.target.value;
+        openOiStockDrawer(sym, summaryDoc);
+      });
+      drawer.querySelector("#oiCloseDrawerBtn")?.addEventListener("click", () => { uiState.selectedSym = null; uiState.selectedExpiry = null; drawer.innerHTML = ""; });
       drawer.querySelector("#oiOpenChartBtn")?.addEventListener("click", () => app()?.selectSymbol?.(sym, "1d", true));
     } catch (err) {
       drawer.innerHTML = `<div class="card-frame sd-panel-pad"><div class="empty-state-box">Could not load ${esc(sym)} OI details (${esc(err.message)}).</div></div>`;
@@ -233,6 +330,7 @@
             <p><strong>Rollover:</strong> ${esc(defs.rollover || "")}</p>
             <p><strong>Futures Basis:</strong> ${esc(defs.basis || "")}</p>
             <p><strong>PCR &amp; Max Pain:</strong> ${esc(defs.pcr || "")} ${esc(defs.max_pain || "")}</p>
+            <p><strong>Strike Activity:</strong> ${esc(defs.strike_activity || "")}</p>
           </div>
         </details>
 

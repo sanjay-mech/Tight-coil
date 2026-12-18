@@ -277,20 +277,16 @@ def _load_sector_lookup(base_dir: Path) -> Dict[str, str]:
         return {}
 
 
-def _compact_option_chain(
-    cur_rec: Dict[str, Any],
+def _build_expiry_chain(
+    strikes_map: Dict[str, Dict[str, Any]],
+    exp: str,
+    und: float,
     trade_date_iso: str,
+    all_exps: Sequence[str],
     max_strikes: int = 16,
 ) -> Dict[str, Any]:
-    """Return nearest-expiry compact option-chain strikes centered around underlying spot."""
-    opts = cur_rec.get("options") or {}
-    if not opts:
-        return {"expiry": None, "strikes": []}
-    exps = sorted(opts.keys())
-    active = [e for e in exps if e >= trade_date_iso]
-    exp = active[0] if active else exps[0]
-    strikes_map = opts.get(exp) or {}
-    und = float(cur_rec.get("underlying_price") or 0.0)
+    import oi_metrics as om
+
     rows = sorted(
         strikes_map.values(),
         key=lambda st: (abs(float(st.get("strike") or 0.0) - und) if und > 0 else float(st.get("strike") or 0.0)),
@@ -300,18 +296,78 @@ def _compact_option_chain(
     for st in rows:
         ce = st.get("CE") or {}
         pe = st.get("PE") or {}
+        ce_oi = int(ce.get("oi") or 0)
+        ce_chg = int(ce.get("chg_oi") or 0)
+        ce_close = float(ce.get("close") or 0.0)
+        ce_prev = float(ce.get("prev_close") or 0.0)
+        ce_code, ce_lbl, ce_px_pct, _ = om.classify_option_strike_activity(
+            ce_close, ce_prev, ce_oi, ce_chg, settlement_px=float(ce.get("settlement") or 0.0)
+        )
+        pe_oi = int(pe.get("oi") or 0)
+        pe_chg = int(pe.get("chg_oi") or 0)
+        pe_close = float(pe.get("close") or 0.0)
+        pe_prev = float(pe.get("prev_close") or 0.0)
+        pe_code, pe_lbl, pe_px_pct, _ = om.classify_option_strike_activity(
+            pe_close, pe_prev, pe_oi, pe_chg, settlement_px=float(pe.get("settlement") or 0.0)
+        )
         compact.append({
             "strike": float(st.get("strike") or 0.0),
-            "ce_oi": int(ce.get("oi") or 0),
-            "ce_chg_oi": int(ce.get("chg_oi") or 0),
+            "ce_oi": ce_oi,
+            "ce_chg_oi": ce_chg,
             "ce_vol": int(ce.get("volume") or 0),
-            "ce_close": float(ce.get("close") or 0.0),
-            "pe_oi": int(pe.get("oi") or 0),
-            "pe_chg_oi": int(pe.get("chg_oi") or 0),
+            "ce_close": ce_close,
+            "ce_pct": ce_px_pct,
+            "ce_act": ce_code,
+            "ce_act_lbl": ce_lbl,
+            "pe_oi": pe_oi,
+            "pe_chg_oi": pe_chg,
             "pe_vol": int(pe.get("volume") or 0),
-            "pe_close": float(pe.get("close") or 0.0),
+            "pe_close": pe_close,
+            "pe_pct": pe_px_pct,
+            "pe_act": pe_code,
+            "pe_act_lbl": pe_lbl,
         })
-    return {"expiry": exp, "strikes": compact}
+
+    try:
+        dte = max(0, (dt.date.fromisoformat(exp) - dt.date.fromisoformat(trade_date_iso)).days)
+    except ValueError:
+        dte = 0
+    ym = exp[:7]
+    same_month = [e for e in all_exps if e.startswith(ym)]
+    kind = "monthly" if (not same_month or exp == max(same_month)) else "weekly"
+    opt_sum = om.compute_options_summary({exp: strikes_map}, trade_date_iso)
+    return {
+        "expiry": exp,
+        "dte": dte,
+        "kind": kind,
+        "pcr_oi": opt_sum.get("pcr_oi"),
+        "max_pain": opt_sum.get("max_pain"),
+        "strikes": compact,
+    }
+
+
+def _compact_option_chain(
+    cur_rec: Dict[str, Any],
+    trade_date_iso: str,
+    max_strikes: int = 16,
+    max_expiries: int = 3,
+) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
+    """Return (nearest_chain, chains_by_expiry, expiries_meta) driven by contract expiries."""
+    opts = cur_rec.get("options") or {}
+    if not opts:
+        return {"expiry": None, "strikes": []}, {}, []
+    exps = sorted(opts.keys())
+    active = [e for e in exps if e >= trade_date_iso]
+    chosen_exps = (active if active else exps)[:max_expiries]
+    und = float(cur_rec.get("underlying_price") or 0.0)
+    by_exp: Dict[str, Dict[str, Any]] = {}
+    exp_meta: List[Dict[str, Any]] = []
+    for exp in chosen_exps:
+        chain = _build_expiry_chain(opts.get(exp) or {}, exp, und, trade_date_iso, exps, max_strikes=max_strikes)
+        by_exp[exp] = chain
+        exp_meta.append({"expiry": exp, "dte": chain["dte"], "kind": chain["kind"]})
+    first = by_exp[chosen_exps[0]]
+    return first, by_exp, exp_meta
 
 
 def publish_oi_json_files(
@@ -416,15 +472,17 @@ def publish_oi_json_files(
         "rollover_leaders": rollover_leaders,
     }
 
-    # Build per-symbol compact option-chain + OI history
+    # Build per-symbol compact option-chain + OI history + OI walls history
     hist_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+    walls_by_sym: Dict[str, List[Dict[str, Any]]] = {}
     for d_doc in docs:
         d_str = str(d_doc.get("date") or "")
         for sym, rec in (d_doc.get("symbols") or {}).items():
             futs = rec.get("futures") or []
             tot_oi = sum(int(f.get("oi") or 0) for f in futs[:2])
             tot_chg = sum(int(f.get("chg_oi") or 0) for f in futs[:2])
-            opt_s = om.compute_options_summary(rec.get("options") or {}, d_str)
+            opts_map = rec.get("options") or {}
+            opt_s = om.compute_options_summary(opts_map, d_str)
             hist_by_sym.setdefault(sym, []).append({
                 "date": d_str,
                 "underlying": rec.get("underlying_price"),
@@ -432,6 +490,9 @@ def publish_oi_json_files(
                 "fut_chg_oi": tot_chg,
                 "pcr_oi": opt_s.get("pcr_oi"),
             })
+            if opt_s.get("expiry") and opts_map.get(opt_s["expiry"]):
+                w = om.top_oi_walls(opts_map[opt_s["expiry"]], top_n=3)
+                walls_by_sym.setdefault(sym, []).append({"date": d_str, **w})
 
     def _write_full_tree(target_dir: Path) -> None:
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -442,15 +503,19 @@ def publish_oi_json_files(
         for r in rows:
             sym = r["symbol"]
             cur_rec = (latest_doc.get("symbols") or {}).get(sym) or {}
+            nearest_oc, chains_by_exp, exp_meta = _compact_option_chain(cur_rec, str(asof_date))
             sym_payload = {
-                "schema_v": 1,
+                "schema_v": 2,
                 "symbol": sym,
                 "asof_date": asof_date,
                 "source": OI_SOURCE_LABEL,
                 "state": state,
                 "metrics": r,
-                "option_chain": _compact_option_chain(cur_rec, str(asof_date)),
+                "expiries": exp_meta,
+                "option_chain": nearest_oc,
+                "option_chains_by_expiry": chains_by_exp,
                 "oi_history": hist_by_sym.get(sym, []),
+                "oi_walls_history": walls_by_sym.get(sym, [])[-10:],
             }
             (sym_dir / f"{sym}.json").write_text(json.dumps(sym_payload, separators=(",", ":")), encoding="utf-8")
 
