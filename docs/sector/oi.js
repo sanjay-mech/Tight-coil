@@ -331,6 +331,7 @@
             <p><strong>Futures Basis:</strong> ${esc(defs.basis || "")}</p>
             <p><strong>PCR &amp; Max Pain:</strong> ${esc(defs.pcr || "")} ${esc(defs.max_pain || "")}</p>
             <p><strong>Strike Activity:</strong> ${esc(defs.strike_activity || "")}</p>
+            <p><strong>Unusual Activity &amp; Streaks:</strong> ${esc(defs.unusual_activity || "")}</p>
           </div>
         </details>
 
@@ -451,6 +452,30 @@
             </div>
           </details>
         </div>
+
+        <details open class="card-frame sd-panel-pad" style="margin-bottom:14px;">
+          <summary style="cursor:pointer;font-weight:800;">Unusual OI Activity, Streaks &amp; Divergences</summary>
+          <p class="hint" style="margin-top:6px;">20D OI Spike requires &ge;5 sessions; 60D Percentile requires &ge;20 sessions; otherwise shows <code>n/a</code> with sample size.</p>
+          <div class="table-scroll" style="margin-top:8px;">
+            <table class="data-table">
+              <thead><tr><th>Symbol</th><th>Buildup</th><th class="r">20D OI Spike</th><th class="r">60D Pct</th><th>Streak</th><th>Divergence</th><th class="r">Sample</th></tr></thead>
+              <tbody>
+                ${allRows.filter((r) => !uiState.liquidOnly || r.liquid).slice(0, 40).map((r) => {
+                  const ua = r.unusual || {};
+                  return `<tr class="row-clickable" data-oi-sym="${esc(r.symbol)}">
+                    <td><strong>${esc(r.symbol)}</strong></td>
+                    <td>${buildupBadgeHtml(r.buildup_code)}</td>
+                    <td class="r num">${ua.oi_20d_ratio != null ? `${Number(ua.oi_20d_ratio).toFixed(2)}x` : "n/a"}</td>
+                    <td class="r num">${ua.oi_60d_pct != null ? `${Number(ua.oi_60d_pct).toFixed(0)}%` : "n/a"}</td>
+                    <td>${ua.streak_days >= 2 ? `<span class="idx-chip">${ua.streak_days}d ${esc(ua.streak_label || "")}</span>` : "-"}</td>
+                    <td>${ua.divergence ? `<span class="idx-chip bg-yellow">${esc(ua.divergence)}</span>` : "-"}</td>
+                    <td class="r num">${ua.sample_size != null ? `${ua.sample_size}d` : "-"}</td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
     `;
 

@@ -313,4 +313,36 @@ def test_slice8_strike_activity_walls_and_multi_expiry() -> None:
     assert [x["strike"] for x in walls["top_puts"]] == [3700.0, 3800.0, 3900.0]
 
 
+def test_slice9_unusual_activity_streaks_and_divergence() -> None:
+    import oi_metrics as om
+
+    # Short history (<5d) -> 20D ratio & 60D pct are None
+    short_h = [
+        {"fut_oi": 100000, "buildup_code": "long_buildup", "buildup_label": "Long Buildup", "price_chg_pct": 1.0, "oi_chg_pct": 3.0},
+        {"fut_oi": 110000, "buildup_code": "long_buildup", "buildup_label": "Long Buildup", "price_chg_pct": 1.2, "oi_chg_pct": 4.0},
+    ]
+    res_short = om.compute_unusual_activity(short_h)
+    assert res_short["sample_size"] == 2
+    assert res_short["oi_20d_ratio"] is None and res_short["oi_60d_pct"] is None
+    assert res_short["streak_days"] == 2 and res_short["streak_label"] == "Long Buildup"
+    assert res_short["divergence"] is None
+
+    # 22-day history with 3d Price Up / OI Down divergence + OI spike
+    long_h = [
+        {"fut_oi": 100000, "buildup_code": "no_signal", "buildup_label": "No clear signal", "price_chg_pct": 0.1, "oi_chg_pct": 0.2}
+        for _ in range(19)
+    ] + [
+        {"fut_oi": 150000, "buildup_code": "short_covering", "buildup_label": "Short Covering", "price_chg_pct": 1.1, "oi_chg_pct": -2.0},
+        {"fut_oi": 155000, "buildup_code": "short_covering", "buildup_label": "Short Covering", "price_chg_pct": 0.9, "oi_chg_pct": -1.5},
+        {"fut_oi": 160000, "buildup_code": "short_covering", "buildup_label": "Short Covering", "price_chg_pct": 1.4, "oi_chg_pct": -3.0},
+    ]
+    res_long = om.compute_unusual_activity(long_h)
+    assert res_long["sample_size"] == 22
+    assert res_long["oi_20d_ratio"] > 1.4
+    assert res_long["oi_60d_pct"] == 100.0
+    assert res_long["streak_days"] == 3
+    assert res_long["divergence"] == "Price Up / OI Down (3d)"
+
+
+
 

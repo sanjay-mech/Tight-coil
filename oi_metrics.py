@@ -29,6 +29,12 @@ METRIC_DEFINITIONS: Dict[str, str] = {
         "OI up + Price up = Fresh Buying; OI up + Price down = Fresh Writing; "
         "OI down + Price up = Short Covering; OI down + Price down = Long Unwinding."
     ),
+    "unusual_activity": (
+        "20D OI Spike = Today's Fut OI / 20D Mean Fut OI (min 5 sessions, else n/a). "
+        "60D OI Percentile = % of last <=60 sessions with Fut OI <= today (min 20 sessions, else n/a). "
+        "Buildup Streak = consecutive days in same buildup class. "
+        "Divergence = >=2 consecutive days where Price% >= +0.25% with OI% <= -1.0% (or vice versa)."
+    ),
 }
 
 
@@ -101,6 +107,85 @@ def top_oi_walls(
     calls.sort(key=lambda x: x["oi"], reverse=True)
     puts.sort(key=lambda x: x["oi"], reverse=True)
     return {"top_calls": calls[:top_n], "top_puts": puts[:top_n]}
+
+
+def compute_unusual_activity(
+    history_series: Sequence[Dict[str, Any]],
+    min_avg_days: int = 5,
+    min_pct_days: int = 20,
+) -> Dict[str, Any]:
+    """Compute 20D OI spike ratio, 60D OI percentile, buildup streak, and price/OI divergence."""
+    n = len(history_series)
+    if n == 0:
+        return {
+            "sample_size": 0,
+            "oi_20d_ratio": None,
+            "oi_60d_pct": None,
+            "streak_days": 0,
+            "streak_label": None,
+            "divergence": None,
+        }
+
+    ois = [int(h.get("fut_oi") or 0) for h in history_series if int(h.get("fut_oi") or 0) > 0]
+    cur_oi = int(history_series[-1].get("fut_oi") or 0)
+
+    oi_20d_ratio: Optional[float] = None
+    win20 = ois[-20:]
+    if len(win20) >= min_avg_days and cur_oi > 0:
+        avg20 = sum(win20) / len(win20)
+        if avg20 > 0:
+            oi_20d_ratio = round(cur_oi / avg20, 2)
+
+    oi_60d_pct: Optional[float] = None
+    win60 = ois[-60:]
+    if len(win60) >= min_pct_days and cur_oi > 0:
+        le_cnt = sum(1 for v in win60 if v <= cur_oi)
+        oi_60d_pct = round((le_cnt / len(win60)) * 100.0, 1)
+
+    # Buildup streak on non-empty buildup_code
+    last_code = str(history_series[-1].get("buildup_code") or "")
+    last_lbl = str(history_series[-1].get("buildup_label") or "")
+    streak_days = 0
+    if last_code and last_code != "no_signal":
+        for h in reversed(history_series):
+            if str(h.get("buildup_code") or "") == last_code:
+                streak_days += 1
+            else:
+                break
+
+    # Price / OI divergence: >= 2 consecutive sessions of opposite direction
+    div_up = 0
+    div_dn = 0
+    for h in reversed(history_series):
+        p = h.get("price_chg_pct")
+        o = h.get("oi_chg_pct")
+        if p is not None and o is not None and p >= PRICE_CHG_MIN_PCT and o <= -OI_CHG_MIN_PCT:
+            if div_dn == 0:
+                div_up += 1
+            else:
+                break
+        elif p is not None and o is not None and p <= -PRICE_CHG_MIN_PCT and o >= OI_CHG_MIN_PCT:
+            if div_up == 0:
+                div_dn += 1
+            else:
+                break
+        else:
+            break
+
+    divergence: Optional[str] = None
+    if div_up >= 2:
+        divergence = f"Price Up / OI Down ({div_up}d)"
+    elif div_dn >= 2:
+        divergence = f"Price Down / OI Up ({div_dn}d)"
+
+    return {
+        "sample_size": n,
+        "oi_20d_ratio": oi_20d_ratio,
+        "oi_60d_pct": oi_60d_pct,
+        "streak_days": streak_days,
+        "streak_label": last_lbl if streak_days > 0 else None,
+        "divergence": divergence,
+    }
 
 
 def compute_max_pain(strikes_map: Dict[str, Dict[str, Any]]) -> Optional[float]:

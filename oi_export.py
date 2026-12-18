@@ -472,27 +472,39 @@ def publish_oi_json_files(
         "rollover_leaders": rollover_leaders,
     }
 
-    # Build per-symbol compact option-chain + OI history + OI walls history
+    # Build per-symbol compact option-chain + OI history + OI walls + Slice 9 unusual activity
     hist_by_sym: Dict[str, List[Dict[str, Any]]] = {}
     walls_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+    prev_day_syms: Dict[str, Dict[str, Any]] = {}
     for d_doc in docs:
         d_str = str(d_doc.get("date") or "")
-        for sym, rec in (d_doc.get("symbols") or {}).items():
+        cur_day_syms = d_doc.get("symbols") or {}
+        for sym, rec in cur_day_syms.items():
             futs = rec.get("futures") or []
             tot_oi = sum(int(f.get("oi") or 0) for f in futs[:2])
             tot_chg = sum(int(f.get("chg_oi") or 0) for f in futs[:2])
             opts_map = rec.get("options") or {}
             opt_s = om.compute_options_summary(opts_map, d_str)
+            m_day = om.compute_symbol_oi_metrics(sym, rec, prev_day_syms.get(sym), d_str)
             hist_by_sym.setdefault(sym, []).append({
                 "date": d_str,
                 "underlying": rec.get("underlying_price"),
                 "fut_oi": tot_oi,
                 "fut_chg_oi": tot_chg,
                 "pcr_oi": opt_s.get("pcr_oi"),
+                "price_chg_pct": m_day.get("price_chg_pct"),
+                "oi_chg_pct": m_day.get("fut_oi_chg_pct"),
+                "buildup_code": m_day.get("buildup_code"),
+                "buildup_label": m_day.get("buildup_label"),
             })
             if opt_s.get("expiry") and opts_map.get(opt_s["expiry"]):
                 w = om.top_oi_walls(opts_map[opt_s["expiry"]], top_n=3)
                 walls_by_sym.setdefault(sym, []).append({"date": d_str, **w})
+        prev_day_syms = cur_day_syms
+
+    for r in rows:
+        ua = om.compute_unusual_activity(hist_by_sym.get(r["symbol"], []))
+        r["unusual"] = ua
 
     def _write_full_tree(target_dir: Path) -> None:
         target_dir.mkdir(parents=True, exist_ok=True)
