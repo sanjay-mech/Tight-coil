@@ -855,6 +855,7 @@
         const d = Number(r.dist_to_breakout_pct);
         if (!Number.isFinite(d) || d > 2.0) return false;
       }
+      if (state.fromCoilOnly && !r.from_coil) return false;
       if (state.rsHighOnly) {
         const symKey = String(r.symbol || "").toUpperCase();
         const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
@@ -3973,6 +3974,11 @@
       syncChipBtn("closestOnlyToggle", state.closestOnly);
       renderTables();
     });
+    document.getElementById("fromCoilOnlyToggle")?.addEventListener("click", () => {
+      state.fromCoilOnly = !state.fromCoilOnly;
+      syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
+      renderTables();
+    });
     function syncAllFilterChips() {
       syncChipBtn("tightOnlyToggle", state.tightOnly);
       syncChipBtn("dryVolOnlyToggle", state.dryVolOnly);
@@ -3983,6 +3989,7 @@
       syncChipBtn("readyOnlyToggle", state.readyOnly);
       syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
       syncChipBtn("closestOnlyToggle", state.closestOnly);
+      syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
       const bestBtn = document.getElementById("bestSetupsBtn");
       if (bestBtn) {
         bestBtn.classList.toggle("active", state.bestSetups);
@@ -3998,6 +4005,7 @@
       state.readyOnly = false;
       state.multiTfOnly = false;
       state.closestOnly = false;
+      state.fromCoilOnly = false;
       state.bestSetups = true;
       if (!state.sectorMeta.rsMap) {
         try {
@@ -4019,6 +4027,7 @@
       state.readyOnly = true;
       state.multiTfOnly = false;
       state.closestOnly = false;
+      state.fromCoilOnly = false;
       state.bestSetups = true;
       syncAllFilterChips();
       renderTables();
@@ -4034,6 +4043,7 @@
       state.readyOnly = false;
       state.multiTfOnly = false;
       state.closestOnly = false;
+      state.fromCoilOnly = false;
       state.bestSetups = false;
       syncAllFilterChips();
       setSearchQuery("");
