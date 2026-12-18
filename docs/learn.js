@@ -355,6 +355,131 @@
             </svg>`, "Trade management lifecycle: stop only moves up, locking in gains as trend extends.", true),
         ].join("");
 
+      case "ch12-oi":
+        return [
+          figWrap(`
+            <svg viewBox="0 0 640 210" role="img" aria-label="How Open Interest changes: new buyer and new seller increases OI by 1, transfer keeps OI unchanged, and both closing decreases OI by 1">
+              <rect class="lr-box hi" x="18" y="28" width="176" height="118" rx="10"/>
+              <rect class="lr-box" x="232" y="28" width="176" height="118" rx="10"/>
+              <rect class="lr-box" x="446" y="28" width="176" height="118" rx="10"/>
+              <polyline class="lr-bo" pathLength="1" points="196,87 228,87"/>
+              <polyline class="lr-ma" pathLength="1" points="410,87 442,87"/>
+              <circle class="lr-dot lr-pulse" cx="170" cy="48" r="6"/>
+              <circle class="lr-sell" cx="384" cy="48" r="6"/>
+              <circle class="lr-x" cx="598" cy="48" r="6"/>
+              <g class="lr-cap sm">
+                <text x="32" y="54" class="b up">1. Creation</text>
+                <text x="32" y="78">New Buyer +</text>
+                <text x="32" y="96">New Seller</text>
+                <text x="32" y="126" class="b up">Vol +1 · OI +1</text>
+
+                <text x="246" y="54" class="b">2. Transfer</text>
+                <text x="246" y="78">Existing Long -></text>
+                <text x="246" y="96">New Buyer</text>
+                <text x="246" y="126" class="b">Vol +1 · OI 0</text>
+
+                <text x="460" y="54" class="b dn">3. Closing</text>
+                <text x="460" y="78">Existing Long +</text>
+                <text x="460" y="96">Existing Short</text>
+                <text x="460" y="126" class="b dn">Vol +1 · OI -1</text>
+
+                <text x="18" y="182" class="b">Key rule:</text>
+                <text x="92" y="182">Volume counts every trade; Open Interest counts active unsettled contracts.</text>
+              </g>
+            </svg>`, "Contract lifecycle: only a new buyer paired with a new seller expands Open Interest.", true),
+
+          figWrap(`
+            <svg viewBox="0 0 640 280" role="img" aria-label="Four Futures Buildup Quadrants: Long Buildup, Short Buildup, Short Covering, and Long Unwinding">
+              <rect class="lr-box hi" x="18" y="18" width="292" height="114" rx="10"/>
+              <rect class="lr-box" x="330" y="18" width="292" height="114" rx="10"/>
+              <rect class="lr-box" x="18" y="148" width="292" height="114" rx="10"/>
+              <rect class="lr-box" x="330" y="148" width="292" height="114" rx="10"/>
+              <!-- Q1 Long Buildup: Price up + OI up -->
+              <polyline class="lr-bo" pathLength="1" points="168,112 205,98 242,76 286,52"/>
+              <polyline class="lr-ma" pathLength="1" points="168,118 205,108 242,92 286,74"/>
+              <!-- Q2 Short Buildup: Price down + OI up -->
+              <polyline class="lr-bad" pathLength="1" points="480,52 518,74 556,94 598,114"/>
+              <polyline class="lr-ma" pathLength="1" points="480,114 518,98 556,82 598,62"/>
+              <!-- Q3 Short Covering: Price up + OI down -->
+              <polyline class="lr-bo" pathLength="1" points="168,242 205,228 242,208 286,184"/>
+              <polyline class="lr-ma2" pathLength="1" points="168,184 205,204 242,224 286,244"/>
+              <!-- Q4 Long Unwinding: Price down + OI down -->
+              <polyline class="lr-bad" pathLength="1" points="480,184 518,204 556,226 598,244"/>
+              <polyline class="lr-ma2" pathLength="1" points="480,192 518,210 556,230 598,246"/>
+              <g class="lr-cap sm">
+                <text x="32" y="42" class="b up">Long Buildup</text>
+                <text x="32" y="64">Price ↑ · OI ↑</text>
+                <text x="32" y="88">Fresh longs</text>
+                <text x="32" y="106">entering</text>
+
+                <text x="344" y="42" class="b dn">Short Buildup</text>
+                <text x="344" y="64">Price ↓ · OI ↑</text>
+                <text x="344" y="88">Fresh shorts</text>
+                <text x="344" y="106">entering</text>
+
+                <text x="32" y="172" class="b">Short Covering</text>
+                <text x="32" y="194">Price ↑ · OI ↓</text>
+                <text x="32" y="218">Shorts exiting</text>
+                <text x="32" y="236">into rally</text>
+
+                <text x="344" y="172" class="b">Long Unwinding</text>
+                <text x="344" y="194">Price ↓ · OI ↓</text>
+                <text x="344" y="218">Longs exiting</text>
+                <text x="344" y="236">into dip</text>
+              </g>
+            </svg>`, "The 4 futures buildup quadrants: solid green/red = Price, cyan/dashed = Open Interest.", true),
+
+          figWrap(`
+            <svg viewBox="0 0 640 230" role="img" aria-label="Option Chain OI Walls: Put OI support bars on left, Call OI resistance bars on right, Spot and Max Pain markers near center">
+              <line class="lr-ax" x1="40" y1="176" x2="600" y2="176"/>
+              <!-- Put OI bars (green) -->
+              <rect class="lr-cu lr-bar-grow" x="72" y="132" width="22" height="44" rx="2"/>
+              <rect class="lr-cu lr-bar-grow" x="152" y="94" width="22" height="82" rx="2"/>
+              <rect class="lr-cu lr-bar-grow" x="232" y="52" width="22" height="124" rx="2"/>
+              <rect class="lr-cu lr-bar-grow" x="312" y="114" width="22" height="62" rx="2"/>
+              <rect class="lr-cu lr-bar-grow" x="392" y="144" width="22" height="32" rx="2"/>
+              <!-- Call OI bars (red) -->
+              <rect class="lr-cd lr-bar-grow" x="98" y="150" width="22" height="26" rx="2"/>
+              <rect class="lr-cd lr-bar-grow" x="178" y="136" width="22" height="40" rx="2"/>
+              <rect class="lr-cd lr-bar-grow" x="258" y="118" width="22" height="58" rx="2"/>
+              <rect class="lr-cd lr-bar-grow" x="338" y="88" width="22" height="88" rx="2"/>
+              <rect class="lr-cd lr-bar-grow" x="418" y="48" width="22" height="128" rx="2"/>
+              <rect class="lr-cd lr-bar-grow" x="498" y="96" width="22" height="80" rx="2"/>
+              <!-- Spot & Max Pain markers -->
+              <line class="lr-ma" x1="324" y1="30" x2="324" y2="176"/>
+              <line class="lr-pv" x1="350" y1="30" x2="350" y2="176"/>
+              <circle class="lr-dot lr-pulse" cx="324" cy="30" r="5"/>
+              <g class="lr-cap sm">
+                <text x="198" y="42" class="b up">Put Wall (Support)</text>
+                <text x="382" y="38" class="b dn">Call Wall (Resistance)</text>
+                <text x="308" y="22" class="b">Spot</text>
+                <text x="356" y="64">Max Pain</text>
+                <text x="72" y="198">23800</text>
+                <text x="152" y="198">23900</text>
+                <text x="232" y="198">24000</text>
+                <text x="312" y="198">24100</text>
+                <text x="392" y="198">24200</text>
+                <text x="478" y="198">24300</text>
+              </g>
+            </svg>`, "Option Chain OI profile: Green = Put OI (support zones), Red = Call OI (supply/resistance zones).", true),
+
+          figWrap(`
+            <svg viewBox="0 0 640 200" role="img" aria-label="Expiry Rollover shift from Near Month Futures OI to Next Month Futures OI as Days to Expiry approaches zero">
+              <line class="lr-ax" x1="44" y1="150" x2="596" y2="150"/>
+              <polyline class="lr-bad" pathLength="1" points="64,46 170,58 290,82 420,114 556,138"/>
+              <polyline class="lr-bo" pathLength="1" points="64,136 170,124 290,98 420,66 556,42"/>
+              <circle class="lr-dot lr-pulse" cx="556" cy="42" r="6"/>
+              <g class="lr-cap sm">
+                <text x="64" y="34" class="dn">Near-Month OI (decays toward expiry)</text>
+                <text x="316" y="34" class="up b">Next-Month OI (rollover rises)</text>
+                <text x="58" y="172">15 DTE</text>
+                <text x="275" y="172">5 DTE</text>
+                <text x="530" y="172">Expiry</text>
+                <text x="176" y="190" class="b">Rollover% = Next OI / (Near + Next OI) * 100</text>
+              </g>
+            </svg>`, "Expiry rollover: combining Near + Next month OI prevents expiry-week drops from looking like unwinding.", true),
+        ].join("");
+
       default:
         return "";
     }

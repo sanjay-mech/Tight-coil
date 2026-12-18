@@ -5499,7 +5499,7 @@
     if (!learnState.loaded) {
       host.innerHTML = '<div class="sec-block"><div class="empty-state-box">Loading Learning Library...</div></div>';
       try {
-        await loadScriptOnce("learn.js?v=20261215a");
+        await loadScriptOnce("learn.js?v=20261218a");
         const resp = await fetch("data/learn/chapters.json", { cache: "no-store" });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         learnState.data = await resp.json();

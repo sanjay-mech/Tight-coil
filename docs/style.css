@@ -7335,6 +7335,31 @@ a.sd-more-item {
     opacity: 1;
     transition: opacity 0.5s ease 0.8s;
   }
+  .lr-fig.anim .lr-bar-grow {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    transform: scaleY(0);
+    transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.25s;
+  }
+  .lr-fig.anim.in .lr-bar-grow {
+    transform: scaleY(1);
+  }
+  .lr-fig.anim .lr-ma {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  .lr-fig.anim.in .lr-ma {
+    animation: lr-draw 1.1s cubic-bezier(0.4, 0, 0.2, 1) 0.2s forwards;
+  }
+  @keyframes lr-pulse-ring {
+    0%, 100% { opacity: 0.95; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(1.22); }
+  }
+  .lr-fig.anim.in .lr-pulse {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: lr-pulse-ring 2.2s ease-in-out infinite 1.2s;
+  }
 }
 
 .sd-quote-card {
