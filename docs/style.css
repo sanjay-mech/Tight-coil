@@ -8750,6 +8750,10 @@ a.sd-more-item {
 .fno-radar-chip.is-tight {
   border-color: #d97706;
 }
+.fno-radar-chip.is-imminent {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
 .fno-radar-chip.is-selected {
   background: var(--yellow);
   color: #111;

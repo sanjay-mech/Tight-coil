@@ -79,6 +79,59 @@
     return n > 0 ? `${n}d Buy streak` : `${Math.abs(n)}d Sell streak`;
   }
 
+  function renderCashFlowBarSvg(cashHist) {
+    const rows = (cashHist || []).slice(0, 30).reverse();
+    if (rows.length < 2) {
+      return '<div class="empty-state-box">Need at least 2 cash sessions to plot FII vs DII flow bars.</div>';
+    }
+    const W = 980, H = 185, padL = 54, padR = 16, padT = 16, padB = 26;
+    const fiiVals = rows.map((r) => Number(r?.fii?.net ?? 0));
+    const diiVals = rows.map((r) => Number(r?.dii?.net ?? 0));
+    const cumVals = [];
+    let acc = 0;
+    rows.forEach((r) => {
+      acc += Number(r?.combined_net ?? (Number(r?.fii?.net ?? 0) + Number(r?.dii?.net ?? 0)));
+      cumVals.push(acc);
+    });
+    const maxAbs = Math.max(500, ...fiiVals.map(Math.abs), ...diiVals.map(Math.abs));
+    const midY = padT + (H - padT - padB) / 2;
+    const halfH = (H - padT - padB) / 2 - 4;
+    const slotW = (W - padL - padR) / rows.length;
+    const barW = Math.max(3, Math.min(12, slotW * 0.34));
+    const yBar = (v) => midY - (v / maxAbs) * halfH;
+
+    const cumMin = Math.min(...cumVals, 0), cumMax = Math.max(...cumVals, 1);
+    const cumSpan = Math.max(100, cumMax - cumMin);
+    const yCum = (v) => padT + ((cumMax - v) / cumSpan) * (H - padT - padB);
+    const cumPts = cumVals.map((v, i) => `${(padL + (i + 0.5) * slotW).toFixed(1)},${yCum(v).toFixed(1)}`).join(" ");
+
+    const bars = rows.map((r, i) => {
+      const cx = padL + (i + 0.5) * slotW;
+      const fn = fiiVals[i], dn = diiVals[i];
+      const fY = fn >= 0 ? yBar(fn) : midY;
+      const fH = Math.max(1.5, Math.abs(yBar(fn) - midY));
+      const dY = dn >= 0 ? yBar(dn) : midY;
+      const dH = Math.max(1.5, Math.abs(yBar(dn) - midY));
+      const tip = `${esc(r.date)}: FII ${fn >= 0 ? "+" : ""}${fn.toFixed(0)} Cr | DII ${dn >= 0 ? "+" : ""}${dn.toFixed(0)} Cr`;
+      return `
+        <rect x="${(cx - barW - 1).toFixed(1)}" y="${fY.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" rx="1.5" fill="${fn >= 0 ? "#16a34a" : "#dc2626"}" opacity="0.88"><title>${tip}</title></rect>
+        <rect x="${(cx + 1).toFixed(1)}" y="${dY.toFixed(1)}" width="${barW.toFixed(1)}" height="${dH.toFixed(1)}" rx="1.5" fill="${dn >= 0 ? "#2563eb" : "#f97316"}" opacity="0.85"><title>${tip}</title></rect>
+      `;
+    }).join("");
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="30-session FII vs DII daily net cash flow">
+        <line x1="${padL}" y1="${midY.toFixed(1)}" x2="${W - padR}" y2="${midY.toFixed(1)}" stroke="currentColor" stroke-opacity="0.28" stroke-dasharray="4 3"/>
+        <text x="4" y="${(padT + 10).toFixed(1)}" fill="currentColor" font-size="10" opacity="0.6">+${Math.round(maxAbs).toLocaleString("en-IN")}</text>
+        <text x="4" y="${(midY + 3).toFixed(1)}" fill="currentColor" font-size="10" opacity="0.6">0</text>
+        <text x="4" y="${(H - padB).toFixed(1)}" fill="currentColor" font-size="10" opacity="0.6">-${Math.round(maxAbs).toLocaleString("en-IN")}</text>
+        ${bars}
+        <polyline fill="none" stroke="#eab308" stroke-width="2" stroke-dasharray="3 2" points="${cumPts}"/>
+        <text x="${padL}" y="${H - 6}" fill="currentColor" font-size="10" opacity="0.65">${esc(rows[0].date)}</text>
+        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="currentColor" font-size="10" opacity="0.65">${esc(rows[rows.length - 1].date)} · 30d Cum: ${acc >= 0 ? "+" : ""}&#8377;${Math.round(acc).toLocaleString("en-IN")} Cr</text>
+      </svg>`;
+  }
+
   function renderFiiTrendSvg(oiHistory) {
     const rows = (oiHistory || []).filter((r) => r?.participants?.FII?.fut_idx_long_pct != null);
     if (rows.length < 2) {
@@ -311,6 +364,11 @@
               }).join("")}
             </div>
           </div>
+        </div>
+
+        <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
+          <div class="sd-sub-head"><strong>30-Session FII vs DII Net Cash Flow (&#8377; Cr)</strong><span class="hint">Left bar: FII (Green/Red) · Right bar: DII (Blue/Orange) · Dashed: 30d Cumulative Net</span></div>
+          <div style="margin-top:8px;">${renderCashFlowBarSvg(cashHist)}</div>
         </div>
 
         <div class="sd-j-2col">

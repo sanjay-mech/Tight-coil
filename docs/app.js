@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261217g";
+  const SECTOR_ASSET_VER = "20261218a";
 
   const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
@@ -1724,15 +1724,21 @@
       }
     }
     const allItems = Array.from(bySym.values()).sort(
-      (a, b) => (b.tightCount - a.tightCount) || (b.maxReady - a.maxReady) || (a.minDist - b.minDist) || a.symbol.localeCompare(b.symbol)
+      (a, b) => ((a.minDist <= 0.5 ? 0 : 1) - (b.minDist <= 0.5 ? 0 : 1)) || (b.tightCount - a.tightCount) || (b.maxReady - a.maxReady) || (a.minDist - b.minDist) || a.symbol.localeCompare(b.symbol)
     );
     if (!allItems.length) {
       host.hidden = true;
       host.innerHTML = "";
       return;
     }
-    const tightOnly = state.fnoRadarTightOnly !== false;
-    const filtered = tightOnly ? allItems.filter((x) => x.tightCount > 0) : allItems;
+    const mode = state.fnoRadarMode || "tight";
+    const immCount = allItems.filter((x) => Number.isFinite(x.minDist) && x.minDist <= 0.5).length;
+    const tightCount = allItems.filter((x) => x.tightCount > 0).length;
+    const filtered = mode === "imminent"
+      ? allItems.filter((x) => Number.isFinite(x.minDist) && x.minDist <= 0.5)
+      : mode === "tight"
+        ? allItems.filter((x) => x.tightCount > 0)
+        : allItems;
     const shown = (state.fnoRadarExpanded ? filtered : filtered.slice(0, 14));
     host.hidden = false;
     host.innerHTML = `
@@ -1740,30 +1746,37 @@
         <div class="fno-radar-title">
           <span class="fno-radar-dot" aria-hidden="true"></span>
           <strong>F&amp;O Coiling Radar (All TFs)</strong>
-          <span class="hint">${filtered.length} ${tightOnly ? "tight " : ""}F&amp;O stock${filtered.length === 1 ? "" : "s"} coiling across 1W / 1D / 1H / 15M</span>
+          <span class="hint">${filtered.length} ${mode === "imminent" ? "imminent (&le;0.5%) " : mode === "tight" ? "tight " : ""}F&amp;O stock${filtered.length === 1 ? "" : "s"} coiling across 1W / 1D / 1H / 15M</span>
         </div>
         <div class="fno-radar-actions">
-          <button type="button" class="press btn-sm ${tightOnly ? "is-active" : ""}" id="fnoRadarTightBtn">Tight Only (${allItems.filter((x) => x.tightCount > 0).length})</button>
-          <button type="button" class="press btn-sm ${!tightOnly ? "is-active" : ""}" id="fnoRadarAllBtn">All (${allItems.length})</button>
+          <button type="button" class="press btn-sm ${mode === "imminent" ? "is-active" : ""}" id="fnoRadarImminentBtn" title="Within 0.5% of breakout trigger">🔥 Imminent &le;0.5% (${immCount})</button>
+          <button type="button" class="press btn-sm ${mode === "tight" ? "is-active" : ""}" id="fnoRadarTightBtn">Tight Only (${tightCount})</button>
+          <button type="button" class="press btn-sm ${mode === "all" ? "is-active" : ""}" id="fnoRadarAllBtn">All (${allItems.length})</button>
           ${filtered.length > 14 ? `<button type="button" class="press btn-sm" id="fnoRadarMoreBtn">${state.fnoRadarExpanded ? "Show Top 14" : `Show All (${filtered.length})`}</button>` : ""}
         </div>
       </div>
       <div class="fno-radar-chips">
-        ${shown.length ? shown.map((x) => `
-          <button type="button" class="fno-radar-chip${x.tightCount > 0 ? " is-tight" : ""}${state.selectedSymbol === x.symbol ? " is-selected" : ""}" data-radar-sym="${esc(x.symbol)}" data-radar-tf="${esc(x.bestTf)}" title="Click to inspect ${esc(x.symbol)} (${esc(x.bestTf.toUpperCase())})">
-            <strong>${esc(x.symbol)}</strong>
+        ${shown.length ? shown.map((x) => {
+          const isImm = Number.isFinite(x.minDist) && x.minDist <= 0.5;
+          return `
+          <button type="button" class="fno-radar-chip${x.tightCount > 0 ? " is-tight" : ""}${isImm ? " is-imminent" : ""}${state.selectedSymbol === x.symbol ? " is-selected" : ""}" data-radar-sym="${esc(x.symbol)}" data-radar-tf="${esc(x.bestTf)}" title="Click to inspect ${esc(x.symbol)} (${esc(x.bestTf.toUpperCase())})${isImm ? " · Imminent <=0.5%" : ""}">
+            ${isImm ? '<span aria-hidden="true">🔥</span>' : ""}<strong>${esc(x.symbol)}</strong>
             <span class="radar-tfs">${esc(x.tfs.join("·"))}</span>
             <span class="radar-meta">${x.maxReady}/4 · ${Number.isFinite(x.minDist) && x.minDist < 900 ? `${x.minDist.toFixed(1)}%` : "—"}</span>
-          </button>
-        `).join("") : `<span class="hint">No tight F&amp;O coils right now — switch to All (${allItems.length}).</span>`}
+          </button>`;
+        }).join("") : `<span class="hint">No ${mode === "imminent" ? "imminent (&le;0.5%)" : "tight"} F&amp;O coils right now — switch to All (${allItems.length}).</span>`}
       </div>
     `;
+    host.querySelector("#fnoRadarImminentBtn")?.addEventListener("click", () => {
+      state.fnoRadarMode = "imminent";
+      renderFnoCoilingRadar();
+    });
     host.querySelector("#fnoRadarTightBtn")?.addEventListener("click", () => {
-      state.fnoRadarTightOnly = true;
+      state.fnoRadarMode = "tight";
       renderFnoCoilingRadar();
     });
     host.querySelector("#fnoRadarAllBtn")?.addEventListener("click", () => {
-      state.fnoRadarTightOnly = false;
+      state.fnoRadarMode = "all";
       renderFnoCoilingRadar();
     });
     host.querySelector("#fnoRadarMoreBtn")?.addEventListener("click", () => {
@@ -4226,6 +4239,8 @@
       }
     });
 
+    document.getElementById("breakoutsXSnapshotBtn")?.addEventListener("click", openBreakoutsXSnapshotModal);
+
     function setShortcutsModal(open) {
       const m = document.getElementById("shortcutsModal");
       if (!m) return;
@@ -4436,6 +4451,190 @@
       }
     } catch (e) {}
     state.urlReady = true;
+  }
+
+  function openBreakoutsXSnapshotModal() {
+    document.getElementById("breakoutsXModal")?.remove();
+    const tf = String(state.tf || "1d").toUpperCase();
+    const bks = (state.renderedRows?.breakouts || []).slice(0, 8);
+    const immMap = new Map();
+    for (const tfKey of ["1w", "1d", "1h", "15m"]) {
+      for (const r of (state.summary?.results?.[tfKey]?.watchlist || [])) {
+        if (!String(r.universe || "").includes("F&O")) continue;
+        const d = Number(r.dist_to_breakout_pct ?? 99);
+        if (!Number.isFinite(d) || d > 0.5) continue;
+        const sym = String(r.symbol || "").toUpperCase();
+        const prev = immMap.get(sym);
+        if (!prev || d < Number(prev.dist_to_breakout_pct ?? 99)) {
+          immMap.set(sym, { ...r, _tf: tfKey.toUpperCase() });
+        }
+      }
+    }
+    const wls = Array.from(immMap.values())
+      .sort((a, b) => Number(a.dist_to_breakout_pct ?? 99) - Number(b.dist_to_breakout_pct ?? 99))
+      .slice(0, 6);
+    const mm = state.marketMomentum?.latest || {};
+    const mmScore = Number(mm.mm_score ?? state.summary?.market_momentum_score);
+    const mmTxt = Number.isFinite(mmScore) ? `MM ${mmScore.toFixed(2)}` : "";
+    const genIst = String(state.summary?.generated_at_ist || "").trim() || "-";
+
+    const W = 1200, H = 675;
+    const canvas = document.createElement("canvas");
+    canvas.width = W * 2;
+    canvas.height = H * 2;
+    const c = canvas.getContext("2d");
+    c.scale(2, 2);
+
+    const INK = "#141414", PAPER = "#FAF6EE", CARD = "#FFFFFF", GREEN = "#0F8A5F", RED = "#D13B2B", AMBER = "#D97706", MUTED = "#5C5850";
+    const rr = (x, y, w, h, r, fill, sh) => {
+      if (sh) {
+        c.fillStyle = INK;
+        c.beginPath();
+        c.roundRect(x + sh, y + sh, w, h, r);
+        c.fill();
+      }
+      c.fillStyle = fill;
+      c.strokeStyle = INK;
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.roundRect(x, y, w, h, r);
+      c.fill();
+      c.stroke();
+    };
+
+    c.fillStyle = PAPER;
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = INK;
+    c.font = "800 13px ui-monospace, monospace";
+    c.fillText(`NSE TIGHT-COIL SCREENER  ·  ${genIst}`, 36, 42);
+    c.font = "900 32px system-ui, sans-serif";
+    c.fillText(`${tf} Breakouts & Setup Recap`, 36, 80);
+
+    rr(W - 260, 26, 224, 52, 12, "#FEF3C7", 4);
+    c.fillStyle = INK;
+    c.font = "800 11px ui-monospace, monospace";
+    c.fillText("ACTIVE SETUPS", W - 242, 46);
+    c.font = "900 18px system-ui, sans-serif";
+    c.fillText(`${(state.renderedRows?.breakouts || []).length} Breakouts${mmTxt ? ` · ${mmTxt}` : ""}`, W - 242, 68, 195);
+
+    rr(36, 102, 740, 496, 14, CARD, 5);
+    c.fillStyle = INK;
+    c.font = "900 18px system-ui, sans-serif";
+    c.fillText(`Top ${tf} Tight-Coil Breakouts`, 56, 136);
+    c.font = "700 11px ui-monospace, monospace";
+    c.fillStyle = MUTED;
+    c.fillText("SYMBOL", 56, 166);
+    c.fillText("CMP", 260, 166);
+    c.fillText("CHG%", 370, 166);
+    c.fillText("ENTRY", 465, 166);
+    c.fillText("STOP", 565, 166);
+    c.fillText("STATUS", 660, 166);
+
+    if (!bks.length) {
+      c.fillStyle = MUTED;
+      c.font = "600 15px system-ui, sans-serif";
+      c.fillText(`No ${tf} breakouts matched current filters.`, 56, 215);
+    } else {
+      bks.forEach((r, idx) => {
+        const y = 204 + idx * 46;
+        c.fillStyle = INK;
+        c.font = "800 15px ui-monospace, monospace";
+        c.fillText(String(r.symbol || ""), 56, y);
+        c.font = "600 14px ui-monospace, monospace";
+        c.fillText(`₹${Number(r.close || 0).toFixed(1)}`, 260, y);
+        const chg = Number(r.pct_change || 0);
+        c.fillStyle = chg >= 0 ? GREEN : RED;
+        c.fillText(`${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`, 370, y);
+        c.fillStyle = INK;
+        c.fillText(`₹${Number(r.breakout_level || 0).toFixed(1)}`, 465, y);
+        c.fillText(`₹${Number(r.stop || 0).toFixed(1)}`, 565, y);
+        c.fillStyle = r.from_coil ? GREEN : AMBER;
+        c.font = "700 12px ui-monospace, monospace";
+        c.fillText(r.from_coil ? "FROM COIL" : (r.is_tight_coil ? "TIGHT" : "WIDE"), 660, y);
+      });
+    }
+
+    rr(796, 102, 368, 496, 14, CARD, 5);
+    c.fillStyle = INK;
+    c.font = "900 18px system-ui, sans-serif";
+    c.fillText("Imminent F&O Coils (<=0.5%)", 816, 136);
+    if (!wls.length) {
+      c.fillStyle = MUTED;
+      c.font = "600 14px system-ui, sans-serif";
+      c.fillText("No F&O coils within 0.5% right now.", 816, 180);
+    } else {
+      wls.forEach((w, idx) => {
+        const y = 180 + idx * 64;
+        c.fillStyle = INK;
+        c.font = "800 15px ui-monospace, monospace";
+        c.fillText(`🔥 ${w.symbol} (${w._tf || tf})`, 816, y);
+        c.fillStyle = MUTED;
+        c.font = "600 12px ui-monospace, monospace";
+        c.fillText(`Dist ${Number(w.dist_to_breakout_pct || 0).toFixed(2)}% · Trig ₹${Number(w.breakout_level || 0).toFixed(1)} · ${w.readiness_score}/4`, 816, y + 20);
+      });
+    }
+
+    c.fillStyle = MUTED;
+    c.font = "800 13px ui-monospace, monospace";
+    c.fillText("TradeMatrix · Tight-Coil NSE Screener", 36, 642);
+    c.textAlign = "right";
+    c.fillText("https://trade-matrix.pages.dev/  ·  @tradematricx", W - 36, 642);
+    c.textAlign = "left";
+
+    const dataUrl = canvas.toDataURL("image/png");
+    const capLines = [
+      `🚀 Tight-Coil NSE ${tf} Breakouts (${genIst})${mmTxt ? ` · ${mmTxt}` : ""}`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      ...(bks.length
+        ? bks.slice(0, 6).map((r) => `• ${r.symbol}: ₹${Number(r.close || 0).toFixed(1)} (${Number(r.pct_change || 0) >= 0 ? "+" : ""}${Number(r.pct_change || 0).toFixed(2)}%) | SL ₹${Number(r.stop || 0).toFixed(1)}${r.from_coil ? " 🎯 From Coil" : ""}`)
+        : [`No ${tf} breakouts matched filters.`]),
+      ...(wls.length ? [`\n🔥 Imminent F&O Coils (<=0.5%): ${wls.map((w) => `${w.symbol} (${Number(w.dist_to_breakout_pct).toFixed(2)}%)`).join(", ")}`] : []),
+      ``,
+      `🔎 Live Screener: https://trade-matrix.pages.dev/`,
+      `📲 Telegram: https://t.me/tradematricx`,
+    ];
+    const caption = capLines.join("\n");
+
+    const copyImg = () => new Promise((resolve) => {
+      if (!navigator.clipboard || typeof ClipboardItem === "undefined" || !canvas.toBlob) return resolve(false);
+      canvas.toBlob((blob) => {
+        if (!blob) return resolve(false);
+        navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(() => resolve(true)).catch(() => resolve(false));
+      }, "image/png");
+    });
+
+    const modal = document.createElement("div");
+    modal.id = "breakoutsXModal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:16px;";
+    modal.innerHTML = `
+      <div class="card-frame sd-panel-pad" style="max-width:760px;width:100%;max-height:92vh;overflow:auto;background:var(--paper, #faf6ee);color:var(--ink, #141414);">
+        <div class="sd-sub-head" style="margin-bottom:10px;">
+          <strong>Breakouts X / Twitter Snapshot (1200×675)</strong>
+          <button type="button" class="press btn-sm" id="bkXCloseBtn">Close</button>
+        </div>
+        <img src="${dataUrl}" alt="Breakouts X Snapshot" style="width:100%;height:auto;border:1.5px solid var(--edge);border-radius:10px;display:block;margin-bottom:12px;" />
+        <label class="hint" style="display:block;margin-bottom:4px;">Ready-to-post X caption. Click <strong>Copy Image</strong> or <strong>Post on X</strong>, then press <strong>Ctrl+V</strong> in X to attach the PNG:</label>
+        <textarea id="bkXCaptionBox" rows="9" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1.5px solid var(--edge);border-radius:8px;background:var(--paper, #faf6ee);color:var(--ink);margin-bottom:10px;">${esc(caption)}</textarea>
+        <div class="card-actions" style="justify-content:flex-end;">
+          <button type="button" class="press btn-sm" id="bkXCopyImgBtn">Copy Image (PNG)</button>
+          <button type="button" class="press btn-sm" id="bkXCopyBtn">Copy Caption</button>
+          <a class="press btn-sm" id="bkXDownloadBtn" href="${dataUrl}" download="tradematrix-breakouts-${esc(tf.toLowerCase())}-x.png" style="text-decoration:none;">Download PNG</a>
+          <a class="press btn-sm" id="bkXPostBtn" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(caption)}" style="text-decoration:none;background:var(--ink);color:var(--paper);">Post on X &rarr;</a>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
+    modal.querySelector("#bkXCloseBtn")?.addEventListener("click", () => modal.remove());
+    modal.querySelector("#bkXCopyImgBtn")?.addEventListener("click", async () => {
+      const ok = await copyImg();
+      announce(ok ? "Copied PNG image — press Ctrl+V in X to attach" : "Clipboard image copy blocked; use Download PNG");
+    });
+    modal.querySelector("#bkXPostBtn")?.addEventListener("click", () => { copyImg(); });
+    modal.querySelector("#bkXCopyBtn")?.addEventListener("click", () => {
+      const txt = modal.querySelector("#bkXCaptionBox")?.value || caption;
+      navigator.clipboard?.writeText(txt).then(() => announce("Copied X/Twitter caption to clipboard")).catch(() => {});
+    });
   }
 
   async function exportShareCardPng() {

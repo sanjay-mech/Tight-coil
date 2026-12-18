@@ -1536,7 +1536,7 @@ def run_export(
         tf_order = ["1W", "1D", "1H", "15M"]
         sorted_wl = sorted(
             new_fno_watchlist_for_alert,
-            key=lambda e: (not e.is_tight_coil, -e.readiness_score, e.dist_to_breakout_pct, e.symbol),
+            key=lambda e: (not (e.dist_to_breakout_pct <= 0.5), not e.is_tight_coil, -e.readiness_score, e.dist_to_breakout_pct, e.symbol),
         )
         capped_wl = sorted_wl[:16]
         grouped_wl: Dict[str, List[Any]] = {}
@@ -1567,8 +1567,10 @@ def run_export(
                 conf_raw = (confluence_by_tf.get((wl.symbol, wl.timeframe)) if isinstance(confluence_by_tf, dict) else "") or ""
                 meta_bits = [b for b in [sec_txt if sec_txt and sec_txt != "Other" else "", f"{getattr(wl, 'readiness_score', 0)}/4", conf_raw if conf_raw and conf_raw != "-" else ""] if b]
                 meta_str = f" <i>({' · '.join(meta_bits)})</i>" if meta_bits else ""
+                is_imm = float(wl.dist_to_breakout_pct) <= 0.5
+                wl_icon = "🔥 <b>[IMMINENT]</b>" if is_imm else "🎯"
                 wl_lines.append(
-                    f"🎯 {sym_link}{meta_str}\n"
+                    f"{wl_icon} {sym_link}{meta_str}\n"
                     f"   <code>{coil_tag}</code> · Dist <b>{wl.dist_to_breakout_pct:.2f}%</b> · Vol {rvol_val:.2f}x\n"
                     f"   CMP <code>₹{wl.close:,.2f}</code> | Trigger <code>₹{wl.breakout_level:,.2f}</code> | SL <code>₹{wl.coil_low:,.2f}</code>"
                 )
