@@ -456,6 +456,65 @@ def test_slice6_iv_greeks_put_call_parity_and_guards():
     assert ok_iv["iv_sample_size"] == 10
 
 
+def test_slice12_research_report():
+    """Slice 12: Exploratory research report computes 1d/3d/5d abs & rel returns, CIs, and splits."""
+    import datetime as dt
+    import oi_research as oir
+
+    docs = []
+    start = dt.date(2026, 11, 2)
+    for idx in range(14):
+        d_str = (start + dt.timedelta(days=idx)).isoformat()
+        px_a = 100.0 + idx * 1.0
+        px_b = 200.0 - idx * 0.5
+        oi_a = 100000 + idx * 5000 + (80000 if idx == 7 else 0)
+        oi_b = 100000 + idx * 3000
+        docs.append({
+            "date": d_str,
+            "symbols": {
+                "SYM_A": {
+                    "underlying_price": px_a,
+                    "lot_size": 100,
+                    "futures": [
+                        {"expiry": "2026-11-16", "oi": int(oi_a * 0.25), "chg_oi": 5000, "volume": 1000, "settlement": px_a},
+                        {"expiry": "2026-12-31", "oi": int(oi_a * 0.75), "chg_oi": 1000, "volume": 500, "settlement": px_a + 1.0},
+                    ],
+                    "options": {},
+                },
+                "SYM_B": {
+                    "underlying_price": px_b,
+                    "lot_size": 100,
+                    "futures": [
+                        {"expiry": "2026-11-16", "oi": int(oi_b * 0.8), "chg_oi": 3000, "volume": 1000, "settlement": px_b},
+                        {"expiry": "2026-12-31", "oi": int(oi_b * 0.2), "chg_oi": 500, "volume": 500, "settlement": px_b + 1.0},
+                    ],
+                    "options": {},
+                },
+            },
+        })
+
+    rep = oir.build_oi_research_report(docs)
+    assert rep["days_loaded"] == 14
+    assert "overlap" in rep["warning"].lower()
+    lb = rep["by_buildup"]["long_buildup"]["horizons"]
+    assert lb["1d"]["n"] >= 6
+    assert lb["1d"]["mean_abs_pct"] > 0
+    assert lb["1d"]["mean_rel_pct"] > 0
+    assert lb["3d"]["ci95_abs_pct"] is not None
+    assert lb["5d"]["earlier"]["n"] >= 1 and lb["5d"]["later"]["n"] >= 1
+
+    spike = rep["by_oi_spike"]["spike_ge_1_5x"]["horizons"]["1d"]
+    assert spike["n"] == 1
+
+    roll = rep["by_rollover"]["rollover_ge_70pct_near_exp"]["horizons"]["1d"]
+    assert roll["n"] >= 1
+
+    md = oir.format_research_markdown(rep)
+    assert "Futures Buildup Classes" in md
+    assert "WARNING" in md
+
+
+
 
 
 
