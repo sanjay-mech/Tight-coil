@@ -13,12 +13,12 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261218c";
+  const SECTOR_ASSET_VER = "20261218d";
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
-  const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "journal", "tools", "faq", "learn"]);
+  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "oi", "journal", "tools", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -3532,6 +3532,7 @@
       journal: "journalView",
       tools: "toolsView",
       fii_dii: "fiiDiiView",
+      oi: "oiView",
       faq: "faqView",
       learn: "learnView",
     };
@@ -3564,6 +3565,7 @@
         explorer: "Sectors",
         rotation: "Sectors",
         fii_dii: "Sectors",
+        oi: "Sectors",
         swing: "Trading",
         journal: "Trading",
         tools: "Trading",
@@ -3582,6 +3584,7 @@
         explorer: "Breadth explorer",
         rotation: "Rotation",
         fii_dii: "FII / DII Flow",
+        oi: "F&O OI Analysis",
         swing: "Swing setups",
         journal: "Journal",
         tools: "Tools",

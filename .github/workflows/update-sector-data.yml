@@ -96,7 +96,7 @@ jobs:
           python sector_export.py
           python fii_dii_export.py || true
           if [ "${{ inputs.run_oi || 'true' }}" = "true" ]; then
-            python oi_export.py || true
+            python oi_export.py --public-oi || true
           fi
 
       - name: Save sector 1D close cache

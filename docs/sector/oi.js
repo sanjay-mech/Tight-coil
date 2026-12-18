@@ -1,0 +1,396 @@
+(function () {
+  "use strict";
+  const ctx = () => (window.TightCoilSector && window.TightCoilSector._ctx) || {};
+  const app = () => (ctx().app ? ctx().app() : window.TightCoilApp);
+  const esc = (v) => (ctx().esc ? ctx().esc(v) : String(v ?? ""));
+  const fmtNum = (v, d = 2) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d }) : "-";
+  };
+  const fmtInt = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(n).toLocaleString("en-IN") : "-";
+  };
+  const fmtSignedPct = (v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "-";
+    return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+  };
+  const renderErrorCard = (...a) => ctx().renderErrorCard(...a);
+
+  const BUILDUP_INFO = {
+    long_buildup: { label: "Long Buildup", badge: "bg-mint", desc: "Price rose while futures OI increased — fresh long positions added (bullish participation, educational only)." },
+    short_buildup: { label: "Short Buildup", badge: "bg-coral", desc: "Price fell while futures OI increased — fresh short positions added (bearish pressure, educational only)." },
+    short_covering: { label: "Short Covering", badge: "bg-cyan", desc: "Price rose while futures OI fell — existing short positions closed out." },
+    long_unwinding: { label: "Long Unwinding", badge: "bg-yellow", desc: "Price fell while futures OI fell — existing long positions closed out." },
+    no_signal: { label: "No clear signal", badge: "", desc: "Price or OI change below minimum threshold (|Price%| < 0.25% or |OI%| < 1.0%)." },
+  };
+
+  const uiState = {
+    buildupFilter: "ALL",
+    sectorFilter: "ALL",
+    search: "",
+    liquidOnly: true,
+    sortKey: "fut_oi_chg_pct",
+    sortAsc: false,
+    selectedSym: null,
+  };
+
+  function buildupBadgeHtml(code) {
+    const info = BUILDUP_INFO[code] || BUILDUP_INFO.no_signal;
+    return `<span class="idx-chip ${info.badge}" title="${esc(info.desc)}">${esc(info.label)}</span>`;
+  }
+
+  function renderOiHistorySvg(oiHist) {
+    const rows = Array.isArray(oiHist) ? oiHist : [];
+    if (rows.length < 2) {
+      return '<div class="empty-state-box">Need at least 2 sessions of OI history to plot trend.</div>';
+    }
+    const W = 680, H = 160, padL = 56, padR = 54, padT = 14, padB = 24;
+    const ois = rows.map((r) => Number(r.fut_oi || 0));
+    const pxs = rows.map((r) => Number(r.underlying || 0));
+    const minOi = Math.min(...ois), maxOi = Math.max(...ois, minOi + 1);
+    const minPx = Math.min(...pxs), maxPx = Math.max(...pxs, minPx + 1);
+    const xOf = (i) => padL + (i / Math.max(1, rows.length - 1)) * (W - padL - padR);
+    const yOi = (v) => padT + ((maxOi - v) / Math.max(1, maxOi - minOi)) * (H - padT - padB);
+    const yPx = (v) => padT + ((maxPx - v) / Math.max(0.01, maxPx - minPx)) * (H - padT - padB);
+    const oiPts = ois.map((v, i) => `${xOf(i).toFixed(1)},${yOi(v).toFixed(1)}`).join(" ");
+    const pxPts = pxs.map((v, i) => `${xOf(i).toFixed(1)},${yPx(v).toFixed(1)}`).join(" ");
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="Futures OI and underlying price history">
+        <polyline fill="none" stroke="#2563eb" stroke-width="2.2" points="${oiPts}"/>
+        <polyline fill="none" stroke="#16a34a" stroke-width="1.8" stroke-dasharray="4 3" points="${pxPts}"/>
+        <text x="${padL}" y="${H - 6}" fill="currentColor" font-size="10" opacity="0.7">${esc(rows[0].date)}</text>
+        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="currentColor" font-size="10" opacity="0.7">${esc(rows[rows.length - 1].date)} · Blue: Fut OI | Green dashed: Spot</text>
+      </svg>`;
+  }
+
+  async function openOiStockDrawer(sym, summaryDoc) {
+    const drawer = document.getElementById("oiStockDrawer");
+    if (!drawer) return;
+    uiState.selectedSym = sym;
+    drawer.innerHTML = `<div class="card-frame sd-panel-pad"><div class="empty-state-box">Loading ${esc(sym)} OI details...</div></div>`;
+    drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    try {
+      const resp = await fetch(`data/oi/symbols/${encodeURIComponent(sym)}.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const doc = await resp.json();
+      const m = doc.metrics || {};
+      const oc = doc.option_chain || {};
+      const optSum = m.options || {};
+      const strikes = Array.isArray(oc.strikes) ? oc.strikes : [];
+      const hist = Array.isArray(doc.oi_history) ? doc.oi_history : [];
+
+      drawer.innerHTML = `
+        <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
+          <div class="sd-sub-head" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <div>
+              <strong>${esc(sym)} · EOD OI Detail</strong>
+              <span class="hint">As of ${esc(doc.asof_date || summaryDoc.asof_date || "-")} · ${esc(doc.state || "FINAL")} · Expiry ${esc(oc.expiry || "-")}</span>
+            </div>
+            <div class="card-actions">
+              <button type="button" class="press btn-sm" id="oiOpenChartBtn">Open Price Chart &rarr;</button>
+              <button type="button" class="press btn-sm" id="oiCloseDrawerBtn">Close</button>
+            </div>
+          </div>
+
+          <div class="sd-kpi-grid" style="margin-bottom:12px;">
+            <div class="bento-cell"><span class="bento-label">Buildup</span><div style="margin-top:4px;">${buildupBadgeHtml(m.buildup_code)}</div><div class="bento-sub">${fmtSignedPct(m.price_chg_pct)} Price · ${fmtSignedPct(m.fut_oi_chg_pct)} OI</div></div>
+            <div class="bento-cell"><span class="bento-label">PCR (OI / Vol)</span><div class="bento-val">${optSum.pcr_oi != null ? optSum.pcr_oi.toFixed(2) : "-"}</div><div class="bento-sub">Vol PCR: ${optSum.pcr_vol != null ? optSum.pcr_vol.toFixed(2) : "-"}</div></div>
+            <div class="bento-cell"><span class="bento-label">Highest Call / Put OI</span><div class="bento-val" style="font-size:15px;">CE ${optSum.max_call_strike ?? "-"} · PE ${optSum.max_put_strike ?? "-"}</div><div class="bento-sub">Call ${fmtInt(optSum.max_call_oi)} · Put ${fmtInt(optSum.max_put_oi)}</div></div>
+            <div class="bento-cell"><span class="bento-label">Max Pain</span><div class="bento-val">${optSum.max_pain ?? "-"}</div><div class="bento-sub">Spot &#8377;${fmtNum(m.underlying_price)} · Lot ${fmtInt(m.lot_size)}</div></div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <strong style="font-size:12px;">Futures OI vs Spot History (${hist.length} sessions)</strong>
+            <div style="margin-top:6px;">${renderOiHistorySvg(hist)}</div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th class="r">CE OI</th><th class="r">CE Chg</th><th class="r">CE Close</th><th class="r">Strike</th><th class="r">PE Close</th><th class="r">PE Chg</th><th class="r">PE OI</th></tr></thead>
+              <tbody>
+                ${strikes.length ? strikes.map((s) => `
+                  <tr>
+                    <td class="r num">${fmtInt(s.ce_oi)}</td>
+                    <td class="r num ${s.ce_chg_oi >= 0 ? "pos" : "neg"}">${s.ce_chg_oi >= 0 ? "+" : ""}${fmtInt(s.ce_chg_oi)}</td>
+                    <td class="r num">${fmtNum(s.ce_close)}</td>
+                    <td class="r num"><strong>${s.strike}</strong></td>
+                    <td class="r num">${fmtNum(s.pe_close)}</td>
+                    <td class="r num ${s.pe_chg_oi >= 0 ? "pos" : "neg"}">${s.pe_chg_oi >= 0 ? "+" : ""}${fmtInt(s.pe_chg_oi)}</td>
+                    <td class="r num">${fmtInt(s.pe_oi)}</td>
+                  </tr>`).join("") : `<tr><td colspan="7" class="empty-row"><div class="empty-state-box">No strike-level option chain stored.</div></td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      drawer.querySelector("#oiCloseDrawerBtn")?.addEventListener("click", () => { uiState.selectedSym = null; drawer.innerHTML = ""; });
+      drawer.querySelector("#oiOpenChartBtn")?.addEventListener("click", () => app()?.selectSymbol?.(sym, "1d", true));
+    } catch (err) {
+      drawer.innerHTML = `<div class="card-frame sd-panel-pad"><div class="empty-state-box">Could not load ${esc(sym)} OI details (${esc(err.message)}).</div></div>`;
+    }
+  }
+
+  async function renderOiView(host) {
+    if (!host) return;
+    const publicEnabled = Boolean(window.TIGHTCOIL_CONFIG && window.TIGHTCOIL_CONFIG.PUBLIC_OI_ENABLED === true);
+    if (!publicEnabled) {
+      host.innerHTML = `
+        <section class="sec-block">
+          <div class="card-frame sd-panel-pad">
+            <h2>F&amp;O Open Interest Analysis</h2>
+            <p class="hint">NSE-derived Open Interest data is currently disabled for public display (<code>PUBLIC_OI_ENABLED: false</code>) pending redistribution permission.</p>
+          </div>
+        </section>`;
+      return;
+    }
+
+    if (!host.getAttribute("data-sd-mounted")) {
+      host.setAttribute("data-sd-mounted", "1");
+      host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading NSE EOD F&amp;O Open Interest Analysis...</div></div>`;
+    }
+
+    let summaryDoc = null;
+    let leadersDoc = null;
+    let healthDoc = null;
+    try {
+      const [rSum, rLed, rHlth] = await Promise.all([
+        fetch(`data/oi/summary.json?t=${Date.now()}`, { cache: "no-store" }),
+        fetch(`data/oi/leaders.json?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
+        fetch(`data/oi/health.json?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
+      ]);
+      if (!rSum.ok) throw new Error(`HTTP ${rSum.status}`);
+      summaryDoc = await rSum.json();
+      leadersDoc = rLed && rLed.ok ? await rLed.json() : null;
+      healthDoc = rHlth && rHlth.ok ? await rHlth.json() : null;
+    } catch (err) {
+      renderErrorCard(host, "Couldn't load EOD F&O Open Interest data", err.message, () => renderOiView(host));
+      return;
+    }
+
+    if (summaryDoc.public_oi_enabled === false || !Array.isArray(summaryDoc.rows)) {
+      host.innerHTML = `
+        <section class="sec-block">
+          <div class="card-frame sd-panel-pad">
+            <h2>F&amp;O Open Interest Analysis</h2>
+            <p class="hint">${esc(summaryDoc.message || "OI data is not available publicly.")}</p>
+          </div>
+        </section>`;
+      return;
+    }
+
+    const allRows = summaryDoc.rows || [];
+    const sectors = ["ALL", ...Array.from(new Set(allRows.map((r) => r.sector || "Other"))).sort()];
+    const q = uiState.search.trim().toUpperCase();
+    const filtered = allRows.filter((r) => {
+      if (uiState.liquidOnly && !r.liquid) return false;
+      if (uiState.buildupFilter !== "ALL" && r.buildup_code !== uiState.buildupFilter) return false;
+      if (uiState.sectorFilter !== "ALL" && (r.sector || "Other") !== uiState.sectorFilter) return false;
+      if (q && !String(r.symbol || "").toUpperCase().includes(q)) return false;
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      const av = a[uiState.sortKey];
+      const bv = b[uiState.sortKey];
+      if (typeof av === "string" || typeof bv === "string") {
+        return uiState.sortAsc ? String(av || "").localeCompare(String(bv || "")) : String(bv || "").localeCompare(String(av || ""));
+      }
+      const na = Number(av ?? -1e15);
+      const nb = Number(bv ?? -1e15);
+      return uiState.sortAsc ? na - nb : nb - na;
+    });
+
+    const cnts = summaryDoc.counts_by_buildup || {};
+    const idxs = summaryDoc.indices || {};
+    const partDod = summaryDoc.participant_dod || {};
+    const banSyms = summaryDoc.ban_symbols || [];
+    const nearBanSyms = summaryDoc.near_ban_symbols || [];
+    const oiGainers = (leadersDoc && leadersDoc.oi_gainers) || [];
+    const oiLosers = (leadersDoc && leadersDoc.oi_losers) || [];
+    const rolloverRows = (leadersDoc && leadersDoc.rollover_leaders) || [];
+    const isStale = String(summaryDoc.state || "").toUpperCase() === "STALE";
+    const defs = summaryDoc.definitions || {};
+
+    host.innerHTML = `
+      <section class="sec-block">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">${esc(summaryDoc.source || "NSE Archives (UDiFF EOD)")} &middot; AS OF ${esc(summaryDoc.asof_date || "-")} &middot; <span class="idx-chip ${isStale ? "bg-coral" : "bg-mint"}">${esc(summaryDoc.state || "FINAL")}</span></div>
+            <h2 class="sec-title">F&amp;O Open Interest (OI) Analysis</h2>
+            <p class="hint">End-of-day futures buildup, rollover, basis, options PCR &amp; Max Pain (${allRows.length} underlyings · ${healthDoc ? `${healthDoc.history_days}d history` : ""}). Educational only; not investment advice or SEBI-registered.</p>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="press btn-sm" id="oiCopyTvBtn">Copy for TradingView (${filtered.length})</button>
+          </div>
+        </div>
+
+        <details class="card-frame sd-panel-pad" style="margin-bottom:14px;">
+          <summary style="cursor:pointer;font-weight:700;">How this is calculated (Formulas &amp; Educational Glossary)</summary>
+          <div style="margin-top:8px;font-size:13px;line-height:1.5;">
+            <p><strong>Buildup:</strong> ${esc(defs.buildup || "")}</p>
+            <p><strong>Rollover:</strong> ${esc(defs.rollover || "")}</p>
+            <p><strong>Futures Basis:</strong> ${esc(defs.basis || "")}</p>
+            <p><strong>PCR &amp; Max Pain:</strong> ${esc(defs.pcr || "")} ${esc(defs.max_pain || "")}</p>
+          </div>
+        </details>
+
+        <div id="oiStockDrawer"></div>
+
+        <details open class="card-frame sd-panel-pad" style="margin-bottom:14px;">
+          <summary style="cursor:pointer;font-weight:800;">Index Context &amp; Participant F&amp;O Positioning (${esc(summaryDoc.asof_date || "-")})</summary>
+          <div class="sd-kpi-grid" style="margin-top:10px;">
+            ${["Nifty 50", "Nifty Bank", "India VIX"].map((k) => {
+              const idx = idxs[k];
+              if (!idx) return "";
+              const pc = Number(idx.pct_chg || 0);
+              return `<div class="bento-cell"><span class="bento-label">${esc(k)}</span><div class="bento-val">${fmtNum(idx.close)}</div><div class="bento-sub ${pc >= 0 ? "pos" : "neg"}">${fmtSignedPct(pc)}</div></div>`;
+            }).join("")}
+            <div class="bento-cell"><span class="bento-label">Buildup Breadth</span><div class="bento-sub">Long ${cnts.long_buildup || 0} · Short ${cnts.short_buildup || 0} · Cover ${cnts.short_covering || 0} · Unwind ${cnts.long_unwinding || 0}</div></div>
+          </div>
+          ${Object.keys(partDod).length ? `
+            <div class="table-scroll" style="margin-top:10px;">
+              <table class="data-table">
+                <thead><tr><th>Participant</th><th class="r">Idx Fut Net</th><th class="r">DoD Chg</th><th class="r">Idx Long%</th><th class="r">Stk Fut Net</th><th class="r">Call Net</th><th class="r">Put Net</th></tr></thead>
+                <tbody>
+                  ${["FII", "DII", "CLIENT", "PRO"].map((ct) => {
+                    const p = partDod[ct];
+                    if (!p) return "";
+                    return `<tr><td><strong>${ct}</strong></td><td class="r num">${fmtInt(p.fut_idx_net)}</td><td class="r num ${(p.fut_idx_net_chg || 0) >= 0 ? "pos" : "neg"}">${p.fut_idx_net_chg != null ? fmtInt(p.fut_idx_net_chg) : "-"}</td><td class="r num">${Number(p.fut_idx_long_pct || 0).toFixed(1)}%</td><td class="r num">${fmtInt(p.fut_stk_net)}</td><td class="r num">${fmtInt(p.opt_call_net)}</td><td class="r num">${fmtInt(p.opt_put_net)}</td></tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>` : ""}
+        </details>
+
+        <details open class="card-frame sd-panel-pad" style="margin-bottom:14px;">
+          <summary style="cursor:pointer;font-weight:800;">Futures OI Buildup Screener (${filtered.length})</summary>
+          <div class="tc-controls-row" style="margin-top:10px;gap:8px;flex-wrap:wrap;">
+            <input type="search" id="oiSearchInp" value="${esc(uiState.search)}" placeholder="Search symbol..." style="padding:6px 10px;border:1.5px solid var(--edge);border-radius:8px;" />
+            <div class="seg-group">
+              ${[["ALL", "All"], ["long_buildup", "Long Buildup"], ["short_buildup", "Short Buildup"], ["short_covering", "Short Covering"], ["long_unwinding", "Long Unwinding"]].map(([k, l]) => `<button type="button" class="press seg-btn ${uiState.buildupFilter === k ? "active" : ""}" data-oi-b="${k}">${l}</button>`).join("")}
+            </div>
+            <select id="oiSectorSel" style="padding:6px 8px;border:1.5px solid var(--edge);border-radius:8px;">
+              ${sectors.map((s) => `<option value="${esc(s)}" ${uiState.sectorFilter === s ? "selected" : ""}>Sector: ${esc(s)}</option>`).join("")}
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;"><input type="checkbox" id="oiLiquidChk" ${uiState.liquidOnly ? "checked" : ""}/> Liquid only</label>
+          </div>
+
+          <div class="table-scroll" style="margin-top:10px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="sortable" data-oi-sort="symbol">Symbol</th>
+                  <th>Buildup</th>
+                  <th class="r sortable" data-oi-sort="price_chg_pct">Price%</th>
+                  <th class="r sortable" data-oi-sort="fut_oi_chg_pct">OI%</th>
+                  <th class="r sortable" data-oi-sort="fut_oi">Fut OI</th>
+                  <th class="r">Lot</th>
+                  <th class="r sortable" data-oi-sort="basis_pct">Basis%</th>
+                  <th class="r">PCR</th>
+                  <th class="r">Max Pain</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.length ? filtered.slice(0, 120).map((r) => `
+                  <tr class="row-clickable" data-oi-sym="${esc(r.symbol)}" tabindex="0">
+                    <td><strong>${esc(r.symbol)}</strong><div class="hint" style="font-size:10px;">${esc(r.sector || "")}</div></td>
+                    <td>${buildupBadgeHtml(r.buildup_code)}</td>
+                    <td class="r num ${(r.price_chg_pct || 0) >= 0 ? "pos" : "neg"}">${fmtSignedPct(r.price_chg_pct)}</td>
+                    <td class="r num ${(r.fut_oi_chg_pct || 0) >= 0 ? "pos" : "neg"}">${fmtSignedPct(r.fut_oi_chg_pct)}</td>
+                    <td class="r num">${fmtInt(r.fut_oi)}</td>
+                    <td class="r num">${fmtInt(r.lot_size)}</td>
+                    <td class="r num">${fmtSignedPct(r.basis_pct)}</td>
+                    <td class="r num">${r.options?.pcr_oi != null ? Number(r.options.pcr_oi).toFixed(2) : "-"}</td>
+                    <td class="r num">${r.options?.max_pain ?? "-"}</td>
+                  </tr>`).join("") : `<tr><td colspan="9" class="empty-row"><div class="empty-state-box">No F&amp;O stocks match your filter.</div></td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </details>
+
+        <div class="sd-j-2col" style="margin-bottom:14px;">
+          <details open class="card-frame sd-panel-pad">
+            <summary style="cursor:pointer;font-weight:800;">OI Change Leaders (Top Gainers &amp; Losers)</summary>
+            <div class="table-scroll" style="margin-top:8px;">
+              <table class="data-table">
+                <thead><tr><th>Gainer</th><th class="r">OI%</th><th>Loser</th><th class="r">OI%</th></tr></thead>
+                <tbody>
+                  ${Array.from({ length: Math.min(10, Math.max(oiGainers.length, oiLosers.length)) }).map((_, i) => {
+                    const g = oiGainers[i], l = oiLosers[i];
+                    return `<tr>
+                      <td>${g ? `<button type="button" class="sd-ind-inline-btn" data-oi-sym="${esc(g.symbol)}">${esc(g.symbol)}</button>` : "-"}</td>
+                      <td class="r num pos">${g ? fmtSignedPct(g.fut_oi_chg_pct) : "-"}</td>
+                      <td>${l ? `<button type="button" class="sd-ind-inline-btn" data-oi-sym="${esc(l.symbol)}">${esc(l.symbol)}</button>` : "-"}</td>
+                      <td class="r num neg">${l ? fmtSignedPct(l.fut_oi_chg_pct) : "-"}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          <details open class="card-frame sd-panel-pad">
+            <summary style="cursor:pointer;font-weight:800;">Rollover &amp; Ban / MWPL Watch</summary>
+            <p class="hint" style="margin-top:6px;">
+              <strong>In Ban (${banSyms.length}):</strong> ${banSyms.length ? banSyms.map((s) => `<span class="idx-chip bg-coral">${esc(s)}</span>`).join(" ") : "None"} &middot;
+              <strong>Near Ban &ge;80% (${nearBanSyms.length}):</strong> ${nearBanSyms.length ? nearBanSyms.map((s) => `<span class="idx-chip bg-yellow">${esc(s)}</span>`).join(" ") : "None"}
+            </p>
+            <div class="table-scroll" style="margin-top:8px;">
+              <table class="data-table">
+                <thead><tr><th>Symbol</th><th class="r">Rollover%</th><th class="r">Basis%</th><th class="r">Ann. Carry%</th></tr></thead>
+                <tbody>
+                  ${rolloverRows.slice(0, 10).map((r) => `
+                    <tr class="row-clickable" data-oi-sym="${esc(r.symbol)}">
+                      <td><strong>${esc(r.symbol)}</strong></td>
+                      <td class="r num">${r.rollover_pct != null ? `${r.rollover_pct.toFixed(1)}%` : "-"}</td>
+                      <td class="r num">${fmtSignedPct(r.basis_pct)}</td>
+                      <td class="r num">${fmtSignedPct(r.annualized_carry_pct)}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>
+    `;
+
+    host.querySelector("#oiSearchInp")?.addEventListener("input", (e) => {
+      uiState.search = e.target.value || "";
+      renderOiView(host);
+    });
+    host.querySelectorAll("[data-oi-b]").forEach((b) => b.addEventListener("click", () => {
+      uiState.buildupFilter = b.getAttribute("data-oi-b") || "ALL";
+      renderOiView(host);
+    }));
+    host.querySelector("#oiSectorSel")?.addEventListener("change", (e) => {
+      uiState.sectorFilter = e.target.value || "ALL";
+      renderOiView(host);
+    });
+    host.querySelector("#oiLiquidChk")?.addEventListener("change", (e) => {
+      uiState.liquidOnly = Boolean(e.target.checked);
+      renderOiView(host);
+    });
+    host.querySelectorAll("[data-oi-sort]").forEach((th) => th.addEventListener("click", () => {
+      const k = th.getAttribute("data-oi-sort");
+      if (uiState.sortKey === k) uiState.sortAsc = !uiState.sortAsc;
+      else { uiState.sortKey = k; uiState.sortAsc = k === "symbol"; }
+      renderOiView(host);
+    }));
+    host.querySelectorAll("[data-oi-sym]").forEach((el) => el.addEventListener("click", () => {
+      const sym = el.getAttribute("data-oi-sym");
+      if (sym) openOiStockDrawer(sym, summaryDoc);
+    }));
+    host.querySelector("#oiCopyTvBtn")?.addEventListener("click", () => {
+      const txt = filtered.map((r) => `NSE:${r.symbol}`).join(",");
+      navigator.clipboard?.writeText(txt).then(() => app()?.announce?.(`Copied ${filtered.length} OI symbols for TradingView`)).catch(() => {});
+    });
+    if (uiState.selectedSym) openOiStockDrawer(uiState.selectedSym, summaryDoc);
+  }
+
+  if (typeof window !== "undefined") {
+    window.TightCoilSector = window.TightCoilSector || {};
+    window.TightCoilSector._renderOiView = renderOiView;
+  }
+})();

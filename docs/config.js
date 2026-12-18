@@ -4,6 +4,6 @@ window.TIGHTCOIL_CONFIG = {
   gaId: "",
   // Cloudflare Worker URL for D1 analytics & instant promo updates
   apiBase: "https://tightcoil-admin-api.sanjayjd44.workers.dev",
-  // Public display of NSE-derived F&O Open Interest is disabled by default until redistribution permission is confirmed
-  PUBLIC_OI_ENABLED: false,
+  // Public display of NSE-derived EOD F&O Open Interest (enabled by owner for EOD view)
+  PUBLIC_OI_ENABLED: true,
 };
