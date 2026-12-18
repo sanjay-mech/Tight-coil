@@ -236,3 +236,56 @@ def test_slice2_oi_metrics_formulas_and_edge_cases() -> None:
     assert dod["FII"]["fut_idx_net_chg"] == 10000
     assert dod["FII"]["opt_call_net_chg"] == -10000
 
+
+def test_slice3_publish_oi_json_gating_and_compact_schema(tmp_path: Path) -> None:
+    import oi_export as oe
+
+    (tmp_path / "nse_holidays.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "docs" / "data" / "sector").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "data" / "sector" / "sector_map.json").write_text(
+        json.dumps({"symbols": {"SIEMENS": {"sector": "Industrials"}}}),
+        encoding="utf-8",
+    )
+
+    norm_dir = tmp_path / "cache" / "oi" / "normalized"
+    oe.write_normalized_day(norm_dir, {
+        "schema_v": 1,
+        "date": "2026-12-17",
+        "source": oe.OI_SOURCE_LABEL,
+        "files_loaded": ["udiff_fo"],
+        "indices": {"India VIX": {"close": 14.16, "pct_chg": -2.85}},
+        "symbols": {
+            "SIEMENS": {
+                "underlying_price": 3800.0,
+                "lot_size": 275,
+                "futures": [{"expiry": "2026-12-29", "tag": "near", "open": 3805, "high": 3820, "low": 3790, "close": 3810, "prev_close": 3750, "settlement": 3812, "oi": 100000, "chg_oi": 10000, "volume": 2000, "turnover": 500.0}],
+                "options": {"2026-12-29": {"3800": {"strike": 3800.0, "CE": {"oi": 50000, "chg_oi": 2000, "volume": 500, "close": 95.0}, "PE": {"oi": 60000, "chg_oi": 3000, "volume": 600, "close": 80.0}}}},
+                "mwpl": {"mwpl_pct": 42.0},
+                "in_ban": False,
+            }
+        },
+    })
+    health = {"generated_at_ist": "2026-12-17 20:00 IST", "latest_date": "2026-12-17", "state": "FINAL"}
+    owner_dir = tmp_path / "owner_oi"
+
+    # 1. Public flag OFF -> public gets stub only, no symbols/*.json; owner_dir gets full derived tree
+    res_off = oe.publish_oi_json_files(tmp_path, health=health, public_enabled=False, owner_dir=owner_dir)
+    assert res_off["public_oi_enabled"] is False
+    pub_sum = json.loads((tmp_path / "docs" / "data" / "oi" / "summary.json").read_text(encoding="utf-8"))
+    assert pub_sum["public_oi_enabled"] is False
+    assert "rows" not in pub_sum
+    assert not (tmp_path / "docs" / "data" / "oi" / "symbols").exists()
+    assert (owner_dir / "symbols" / "SIEMENS.json").exists()
+
+    # 2. Public flag ON -> docs/data/oi gets full derived summary, leaders, and per-symbol JSON
+    res_on = oe.publish_oi_json_files(tmp_path, health=health, public_enabled=True)
+    assert res_on["public_oi_enabled"] is True and res_on["rows"] == 1
+    full_sum = json.loads((tmp_path / "docs" / "data" / "oi" / "summary.json").read_text(encoding="utf-8"))
+    assert full_sum["public_oi_enabled"] is True
+    assert full_sum["rows"][0]["sector"] == "Industrials"
+    assert full_sum["rows"][0]["buildup_code"] == "long_buildup"
+    sym_doc = json.loads((tmp_path / "docs" / "data" / "oi" / "symbols" / "SIEMENS.json").read_text(encoding="utf-8"))
+    assert len(sym_doc["oi_history"]) == 1
+    assert sym_doc["option_chain"]["strikes"][0]["strike"] == 3800.0
+
+

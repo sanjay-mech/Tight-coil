@@ -678,3 +678,8 @@ test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity deliver
   assert.ok(Math.abs(ch.sebi - 0.2) < 0.01);
   assert.ok(ch.totalCharges > 260 && ch.totalCharges < 275);
 });
+
+test("Slice 3: PUBLIC_OI_ENABLED defaults to false in docs/config.js", () => {
+  const cfgSrc = fs.readFileSync(path.join(rootDir, "docs", "config.js"), "utf8");
+  assert.match(cfgSrc, /PUBLIC_OI_ENABLED\s*:\s*false/);
+});

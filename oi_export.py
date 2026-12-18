@@ -262,21 +262,233 @@ def update_oi_store(
     return health
 
 
+def _load_sector_lookup(base_dir: Path) -> Dict[str, str]:
+    smap_path = base_dir / "docs" / "data" / "sector" / "sector_map.json"
+    if not smap_path.exists():
+        return {}
+    try:
+        raw = json.loads(smap_path.read_text(encoding="utf-8"))
+        syms = raw.get("symbols") or {}
+        return {
+            str(k).upper(): str(v.get("sector") if isinstance(v, dict) else v or "Other")
+            for k, v in syms.items()
+        }
+    except Exception:
+        return {}
+
+
+def _compact_option_chain(
+    cur_rec: Dict[str, Any],
+    trade_date_iso: str,
+    max_strikes: int = 16,
+) -> Dict[str, Any]:
+    """Return nearest-expiry compact option-chain strikes centered around underlying spot."""
+    opts = cur_rec.get("options") or {}
+    if not opts:
+        return {"expiry": None, "strikes": []}
+    exps = sorted(opts.keys())
+    active = [e for e in exps if e >= trade_date_iso]
+    exp = active[0] if active else exps[0]
+    strikes_map = opts.get(exp) or {}
+    und = float(cur_rec.get("underlying_price") or 0.0)
+    rows = sorted(
+        strikes_map.values(),
+        key=lambda st: (abs(float(st.get("strike") or 0.0) - und) if und > 0 else float(st.get("strike") or 0.0)),
+    )[:max_strikes]
+    rows.sort(key=lambda st: float(st.get("strike") or 0.0))
+    compact = []
+    for st in rows:
+        ce = st.get("CE") or {}
+        pe = st.get("PE") or {}
+        compact.append({
+            "strike": float(st.get("strike") or 0.0),
+            "ce_oi": int(ce.get("oi") or 0),
+            "ce_chg_oi": int(ce.get("chg_oi") or 0),
+            "ce_vol": int(ce.get("volume") or 0),
+            "ce_close": float(ce.get("close") or 0.0),
+            "pe_oi": int(pe.get("oi") or 0),
+            "pe_chg_oi": int(pe.get("chg_oi") or 0),
+            "pe_vol": int(pe.get("volume") or 0),
+            "pe_close": float(pe.get("close") or 0.0),
+        })
+    return {"expiry": exp, "strikes": compact}
+
+
+def publish_oi_json_files(
+    base_dir: Path,
+    health: Dict[str, Any],
+    public_enabled: bool = False,
+    owner_dir: Optional[Path] = None,
+    max_history_days: int = 20,
+) -> Dict[str, Any]:
+    """Publish derived OI summary, leaders, and per-symbol JSONs respecting public_enabled flag."""
+    import oi_metrics as om
+
+    base_dir = Path(base_dir)
+    out_public = base_dir / "docs" / "data" / "oi"
+    out_public.mkdir(parents=True, exist_ok=True)
+
+    norm_dir = base_dir / "cache" / "oi" / "normalized"
+    stored_files = sorted(norm_dir.glob("*.json.gz"))
+    recent_files = stored_files[-max(1, int(max_history_days)) :]
+    docs = [read_normalized_day(p) for p in recent_files]
+
+    latest_doc = docs[-1] if docs else None
+    prev_doc = docs[-2] if len(docs) >= 2 else None
+    asof_date = (latest_doc or {}).get("date") or health.get("latest_date")
+    state = health.get("state") or ("FINAL" if latest_doc else "STALE")
+
+    stub_doc = {
+        "schema_v": 1,
+        "generated_at_ist": health.get("generated_at_ist"),
+        "asof_date": asof_date,
+        "source": OI_SOURCE_LABEL,
+        "state": state,
+        "public_oi_enabled": False,
+        "message": "NSE-derived OI data is disabled for public display (owner-only until redistribution permission is confirmed).",
+    }
+
+    if not latest_doc:
+        (out_public / "summary.json").write_text(json.dumps(stub_doc, separators=(",", ":")), encoding="utf-8")
+        return {"published": False, "public_oi_enabled": public_enabled, "rows": 0}
+
+    sector_map = _load_sector_lookup(base_dir)
+    prev_syms = (prev_doc or {}).get("symbols") or {}
+    rows: List[Dict[str, Any]] = []
+    counts_by_buildup: Dict[str, int] = {
+        "long_buildup": 0,
+        "short_buildup": 0,
+        "short_covering": 0,
+        "long_unwinding": 0,
+        "no_signal": 0,
+    }
+
+    for sym, cur_rec in sorted((latest_doc.get("symbols") or {}).items()):
+        m = om.compute_symbol_oi_metrics(sym, cur_rec, prev_syms.get(sym), str(asof_date))
+        m["sector"] = sector_map.get(sym, "Other")
+        counts_by_buildup[m["buildup_code"]] = counts_by_buildup.get(m["buildup_code"], 0) + 1
+        rows.append(m)
+
+    # Participant DoD from docs/data/fii_dii.json if present
+    participant_dod: Dict[str, Any] = {}
+    fd_path = base_dir / "docs" / "data" / "fii_dii.json"
+    if fd_path.exists():
+        try:
+            fd_doc = json.loads(fd_path.read_text(encoding="utf-8"))
+            oi_h = fd_doc.get("oi_history") or []
+            if oi_h:
+                participant_dod = om.compute_participant_dod(oi_h[-1], oi_h[-2] if len(oi_h) >= 2 else None)
+        except Exception:
+            pass
+
+    summary_doc = {
+        "schema_v": 1,
+        "generated_at_ist": health.get("generated_at_ist"),
+        "asof_date": asof_date,
+        "source": OI_SOURCE_LABEL,
+        "state": state,
+        "public_oi_enabled": bool(public_enabled),
+        "definitions": om.METRIC_DEFINITIONS,
+        "counts_by_buildup": counts_by_buildup,
+        "indices": latest_doc.get("indices") or {},
+        "participant_dod": participant_dod,
+        "ban_symbols": [r["symbol"] for r in rows if r.get("in_ban")],
+        "near_ban_symbols": [r["symbol"] for r in rows if r.get("near_ban")],
+        "rows": rows,
+    }
+
+    liquid_rows = [r for r in rows if r.get("liquid") and r.get("fut_oi_chg_pct") is not None]
+    oi_gainers = sorted(liquid_rows, key=lambda r: float(r["fut_oi_chg_pct"]), reverse=True)[:25]
+    oi_losers = sorted(liquid_rows, key=lambda r: float(r["fut_oi_chg_pct"]))[:25]
+    rollover_leaders = sorted(
+        [r for r in liquid_rows if r.get("rollover_pct") is not None],
+        key=lambda r: float(r["rollover_pct"]),
+        reverse=True,
+    )[:25]
+    leaders_doc = {
+        "schema_v": 1,
+        "generated_at_ist": health.get("generated_at_ist"),
+        "asof_date": asof_date,
+        "source": OI_SOURCE_LABEL,
+        "state": state,
+        "oi_gainers": oi_gainers,
+        "oi_losers": oi_losers,
+        "rollover_leaders": rollover_leaders,
+    }
+
+    # Build per-symbol compact option-chain + OI history
+    hist_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+    for d_doc in docs:
+        d_str = str(d_doc.get("date") or "")
+        for sym, rec in (d_doc.get("symbols") or {}).items():
+            futs = rec.get("futures") or []
+            tot_oi = sum(int(f.get("oi") or 0) for f in futs[:2])
+            tot_chg = sum(int(f.get("chg_oi") or 0) for f in futs[:2])
+            opt_s = om.compute_options_summary(rec.get("options") or {}, d_str)
+            hist_by_sym.setdefault(sym, []).append({
+                "date": d_str,
+                "underlying": rec.get("underlying_price"),
+                "fut_oi": tot_oi,
+                "fut_chg_oi": tot_chg,
+                "pcr_oi": opt_s.get("pcr_oi"),
+            })
+
+    def _write_full_tree(target_dir: Path) -> None:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        sym_dir = target_dir / "symbols"
+        sym_dir.mkdir(parents=True, exist_ok=True)
+        (target_dir / "summary.json").write_text(json.dumps(summary_doc, separators=(",", ":")), encoding="utf-8")
+        (target_dir / "leaders.json").write_text(json.dumps(leaders_doc, separators=(",", ":")), encoding="utf-8")
+        for r in rows:
+            sym = r["symbol"]
+            cur_rec = (latest_doc.get("symbols") or {}).get(sym) or {}
+            sym_payload = {
+                "schema_v": 1,
+                "symbol": sym,
+                "asof_date": asof_date,
+                "source": OI_SOURCE_LABEL,
+                "state": state,
+                "metrics": r,
+                "option_chain": _compact_option_chain(cur_rec, str(asof_date)),
+                "oi_history": hist_by_sym.get(sym, []),
+            }
+            (sym_dir / f"{sym}.json").write_text(json.dumps(sym_payload, separators=(",", ":")), encoding="utf-8")
+
+    if owner_dir is not None:
+        _write_full_tree(Path(owner_dir))
+
+    if public_enabled:
+        _write_full_tree(out_public)
+    else:
+        (out_public / "summary.json").write_text(json.dumps(stub_doc, separators=(",", ":")), encoding="utf-8")
+        (out_public / "leaders.json").write_text(json.dumps(stub_doc, separators=(",", ":")), encoding="utf-8")
+
+    return {"published": True, "public_oi_enabled": bool(public_enabled), "rows": len(rows)}
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="TradeMatrix EOD F&O Open Interest ingestion (Slice 1)")
+    parser = argparse.ArgumentParser(description="TradeMatrix EOD F&O Open Interest ingestion & export")
     parser.add_argument("--base-dir", type=Path, default=Path("."), help="Workspace root directory")
     parser.add_argument("--backfill-days", type=int, default=0, help="Backfill N recent trading days")
     parser.add_argument("--rolling-days", type=int, default=DEFAULT_ROLLING_DAYS, help="Rolling history window")
+    parser.add_argument("--public-oi", action="store_true", help="Publish derived OI JSONs to docs/data/oi/ (default OFF)")
+    parser.add_argument("--owner-dir", type=Path, default=None, help="Optional owner-only output directory")
     args = parser.parse_args()
 
     hols = load_nse_holidays(args.base_dir / "nse_holidays.json")
     exp_dt = latest_expected_trading_date(holidays=hols)
     target_dates = recent_trading_dates(exp_dt, args.backfill_days, holidays=hols) if args.backfill_days > 0 else [exp_dt]
     health = update_oi_store(args.base_dir, dates=target_dates, rolling_days=args.rolling_days)
+    pub = publish_oi_json_files(
+        args.base_dir,
+        health=health,
+        public_enabled=bool(args.public_oi),
+        owner_dir=args.owner_dir,
+    )
     print(
         f"OI Health: state={health['state']}, latest={health['latest_date']}, "
         f"expected={health['expected_date']}, history_days={health['history_days']}, "
-        f"symbols={health['symbols_count']}, ingested={len(health['ingested_this_run'])}"
+        f"symbols={health['symbols_count']}, public_oi={pub['public_oi_enabled']}"
     )
     return 0
 
