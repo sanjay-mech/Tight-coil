@@ -2022,6 +2022,31 @@ def build_premarket_digest(output_dir: Path) -> str:
             "🎯 1D Tight Coils near Trigger: "
             + ", ".join(f"{r['symbol']} ({float(r['dist_to_breakout_pct']):.1f}%)" for r in near_coils)
         )
+
+    imm_fno: List[Dict[str, Any]] = []
+    seen_imm: Set[str] = set()
+    for tf_k in ("1d", "1h", "15m"):
+        for r in ((summary.get("results") or {}).get(tf_k) or {}).get("watchlist") or []:
+            if "F&O" not in str(r.get("universe") or ""):
+                continue
+            d_val = r.get("dist_to_breakout_pct")
+            if d_val is None or float(d_val) > 0.5:
+                continue
+            sym_k = str(r.get("symbol") or "").upper()
+            if sym_k and sym_k not in seen_imm:
+                seen_imm.add(sym_k)
+                imm_fno.append({
+                    "symbol": sym_k,
+                    "tf": tf_k.upper(),
+                    "dist": float(d_val),
+                    "trigger": float(r.get("breakout_level") or 0.0),
+                })
+    imm_fno.sort(key=lambda x: (x["dist"], x["symbol"]))
+    if imm_fno:
+        lines.append(
+            "🔥 Imminent F&O Coils (<=0.5%): "
+            + ", ".join(f"{x['symbol']} [{x['tf']}] ₹{x['trigger']:,.1f} ({x['dist']:.2f}%)" for x in imm_fno[:8])
+        )
     lines.append("Live Screener: https://trade-matrix.pages.dev/")
     return "\n".join(lines)
 

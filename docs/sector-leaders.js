@@ -253,7 +253,10 @@
             <h2>Sector Leaders</h2>
             <p class="hint">Each row averages daily, weekly, monthly, and 3-month returns equally across its tracked stocks; &ldquo;Up N of M&rdquo; shows how many finished positive today. (${esc(basisLabel)}, ${leadersData.tracked_count || 0} tracked, EOD IST)</p>
           </div>
-          <div id="tcLeadersExportSlot"></div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="press btn-sm" id="leadersXSnapshotBtn" style="background:var(--ink);color:var(--paper);">X / Twitter Snapshot</button>
+            <div id="tcLeadersExportSlot"></div>
+          </div>
         </div>
 
         <div class="tc-controls-row">
@@ -420,6 +423,7 @@
       const ind = e.currentTarget.getAttribute("data-ind");
       if (ind && A.jumpToScannerIndustry) A.jumpToScannerIndustry(ind);
     });
+    host.querySelector("#leadersXSnapshotBtn")?.addEventListener("click", () => openLeadersXSnapshotModal(leadersData, st));
     host.querySelectorAll("[data-sd-sym]").forEach((el) => {
       const openSym = () => {
         const sym = el.getAttribute("data-sd-sym");
@@ -429,6 +433,164 @@
       el.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSym(); }
       });
+    });
+  }
+
+  function openLeadersXSnapshotModal(doc, st) {
+    document.getElementById("leadersXModal")?.remove();
+    const raw = (doc.groups && doc.groups[st.group]) || (doc.groups && doc.groups.industries) || [];
+    const pool = raw.filter((r) => Number(r.count || 0) >= Number(st.minStocks || 3));
+    const leaders = pool.slice().sort((a, b) => (Number(b.rs_avg) || 0) - (Number(a.rs_avg) || 0)).slice(0, 6);
+    const laggards = pool.slice().sort((a, b) => (Number(a.rs_avg) || 0) - (Number(b.rs_avg) || 0)).slice(0, 6);
+    const green4 = pool.filter((r) => r.all_green).slice(0, 6).map((r) => r.name);
+    const asof = doc.asof || doc.latest_date || doc.generated_at_ist || "-";
+
+    const W = 1200, H = 675;
+    const canvas = document.createElement("canvas");
+    canvas.width = W * 2;
+    canvas.height = H * 2;
+    const c = canvas.getContext("2d");
+    c.scale(2, 2);
+
+    const INK = "#141414", PAPER = "#FAF6EE", CARD = "#FFFFFF", GREEN = "#0F8A5F", RED = "#D13B2B", MUTED = "#5C5850";
+    const rr = (x, y, w, h, r, fill, sh) => {
+      if (sh) {
+        c.fillStyle = INK;
+        c.beginPath();
+        c.roundRect(x + sh, y + sh, w, h, r);
+        c.fill();
+      }
+      c.fillStyle = fill;
+      c.strokeStyle = INK;
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.roundRect(x, y, w, h, r);
+      c.fill();
+      c.stroke();
+    };
+
+    c.fillStyle = PAPER;
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = INK;
+    c.font = "800 13px ui-monospace, monospace";
+    c.fillText(`NSE SECTOR ROTATION  ·  AS OF ${asof}`, 36, 42);
+    c.font = "900 32px system-ui, sans-serif";
+    c.fillText("Sector Leaders & Laggards", 36, 80);
+
+    rr(W - 280, 26, 244, 52, 12, "#D1FAE5", 4);
+    c.fillStyle = INK;
+    c.font = "800 11px ui-monospace, monospace";
+    c.fillText("ALL-4-GREEN SECTORS", W - 262, 46);
+    c.font = "900 18px system-ui, sans-serif";
+    c.fillText(`${pool.filter((r) => r.all_green).length} Strong Groups`, W - 262, 68);
+
+    const pY = 104, pH = 420, pW = (W - 72 - 18) / 2;
+    rr(36, pY, pW, pH, 14, CARD, 5);
+    rr(36 + pW + 18, pY, pW, pH, 14, CARD, 5);
+
+    const drawList = (title, items, x0, accent) => {
+      c.fillStyle = INK;
+      c.font = "900 18px system-ui, sans-serif";
+      c.fillText(title, x0 + 20, pY + 34);
+      c.fillStyle = MUTED;
+      c.font = "700 11px ui-monospace, monospace";
+      c.fillText("INDUSTRY / GROUP", x0 + 20, pY + 62);
+      c.textAlign = "right";
+      c.fillText("RS", x0 + pW - 150, pY + 62);
+      c.fillText("1W%", x0 + pW - 85, pY + 62);
+      c.fillText("1M%", x0 + pW - 20, pY + 62);
+      c.textAlign = "left";
+      items.forEach((r, idx) => {
+        const y = pY + 102 + idx * 50;
+        c.fillStyle = INK;
+        c.font = "700 14px system-ui, sans-serif";
+        c.fillText(String(r.name || "").slice(0, 28), x0 + 20, y);
+        c.fillStyle = accent;
+        c.font = "800 14px ui-monospace, monospace";
+        c.textAlign = "right";
+        c.fillText(`${Math.round(Number(r.rs_avg || 0))}`, x0 + pW - 150, y);
+        const w1 = Number(r.ret_1w_pct || 0);
+        const m1 = Number(r.ret_1m_pct || 0);
+        c.fillStyle = w1 >= 0 ? GREEN : RED;
+        c.fillText(`${w1 >= 0 ? "+" : ""}${w1.toFixed(1)}%`, x0 + pW - 85, y);
+        c.fillStyle = m1 >= 0 ? GREEN : RED;
+        c.fillText(`${m1 >= 0 ? "+" : ""}${m1.toFixed(1)}%`, x0 + pW - 20, y);
+        c.textAlign = "left";
+      });
+    };
+
+    drawList("Top Leading Sectors (Highest RS)", leaders, 36, GREEN);
+    drawList("Lagging Sectors (Weakest RS)", laggards, 36 + pW + 18, RED);
+
+    rr(36, 542, W - 72, 56, 12, "#FEF9C3", 4);
+    c.fillStyle = INK;
+    c.font = "700 14px system-ui, sans-serif";
+    c.fillText(
+      green4.length ? `All-4-Green Leaders: ${green4.join("  ·  ")}` : `Top RS Leader: ${leaders[0] ? leaders[0].name : "-"}`,
+      56, 576, W - 112
+    );
+
+    c.fillStyle = MUTED;
+    c.font = "800 13px ui-monospace, monospace";
+    c.fillText("TradeMatrix · Sector Rotation Desk", 36, 642);
+    c.textAlign = "right";
+    c.fillText("https://trade-matrix.pages.dev/?view=leaders  ·  @tradematricx", W - 36, 642);
+    c.textAlign = "left";
+
+    const dataUrl = canvas.toDataURL("image/png");
+    const caption = [
+      `📊 NSE Sector Leaders & Laggards (${asof})`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `🟢 Top Leaders (RS):`,
+      ...leaders.slice(0, 5).map((r) => `• ${r.name}: RS ${Math.round(Number(r.rs_avg || 0))} | 1W ${Number(r.ret_1w_pct || 0) >= 0 ? "+" : ""}${Number(r.ret_1w_pct || 0).toFixed(1)}%`),
+      ``,
+      `🔴 Laggards:`,
+      ...laggards.slice(0, 3).map((r) => `• ${r.name}: RS ${Math.round(Number(r.rs_avg || 0))} | 1W ${Number(r.ret_1w_pct || 0) >= 0 ? "+" : ""}${Number(r.ret_1w_pct || 0).toFixed(1)}%`),
+      ...(green4.length ? [``, `⚡ All-4-Green: ${green4.join(", ")}`] : []),
+      ``,
+      `🔎 Sector Desk: https://trade-matrix.pages.dev/?view=leaders`,
+      `📲 Telegram: https://t.me/tradematricx`,
+    ].join("\n");
+
+    const copyImg = () => new Promise((resolve) => {
+      if (!navigator.clipboard || typeof ClipboardItem === "undefined" || !canvas.toBlob) return resolve(false);
+      canvas.toBlob((blob) => {
+        if (!blob) return resolve(false);
+        navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(() => resolve(true)).catch(() => resolve(false));
+      }, "image/png");
+    });
+
+    const modal = document.createElement("div");
+    modal.id = "leadersXModal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:16px;";
+    modal.innerHTML = `
+      <div class="card-frame sd-panel-pad" style="max-width:760px;width:100%;max-height:92vh;overflow:auto;background:var(--paper, #faf6ee);color:var(--ink, #141414);">
+        <div class="sd-sub-head" style="margin-bottom:10px;">
+          <strong>Sector Leaders X / Twitter Snapshot (1200×675)</strong>
+          <button type="button" class="press btn-sm" id="ldXCloseBtn">Close</button>
+        </div>
+        <img src="${dataUrl}" alt="Sector Leaders X Snapshot" style="width:100%;height:auto;border:1.5px solid var(--edge);border-radius:10px;display:block;margin-bottom:12px;" />
+        <label class="hint" style="display:block;margin-bottom:4px;">Ready-to-post X caption. Click <strong>Copy Image</strong> or <strong>Post on X</strong>, then press <strong>Ctrl+V</strong> in X to attach the PNG:</label>
+        <textarea id="ldXCaptionBox" rows="9" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1.5px solid var(--edge);border-radius:8px;background:var(--paper, #faf6ee);color:var(--ink);margin-bottom:10px;">${esc(caption)}</textarea>
+        <div class="card-actions" style="justify-content:flex-end;">
+          <button type="button" class="press btn-sm" id="ldXCopyImgBtn">Copy Image (PNG)</button>
+          <button type="button" class="press btn-sm" id="ldXCopyBtn">Copy Caption</button>
+          <a class="press btn-sm" id="ldXDownloadBtn" href="${dataUrl}" download="tradematrix-leaders-x.png" style="text-decoration:none;">Download PNG</a>
+          <a class="press btn-sm" id="ldXPostBtn" target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(caption)}" style="text-decoration:none;background:var(--ink);color:var(--paper);">Post on X &rarr;</a>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
+    modal.querySelector("#ldXCloseBtn")?.addEventListener("click", () => modal.remove());
+    modal.querySelector("#ldXCopyImgBtn")?.addEventListener("click", async () => {
+      const ok = await copyImg();
+      A.announce?.(ok ? "Copied PNG image — press Ctrl+V in X to attach" : "Clipboard image copy blocked; use Download PNG");
+    });
+    modal.querySelector("#ldXPostBtn")?.addEventListener("click", () => { copyImg(); });
+    modal.querySelector("#ldXCopyBtn")?.addEventListener("click", () => {
+      const txt = modal.querySelector("#ldXCaptionBox")?.value || caption;
+      navigator.clipboard?.writeText(txt).then(() => A.announce?.("Copied X/Twitter caption to clipboard")).catch(() => {});
     });
   }
 
