@@ -344,11 +344,19 @@
         fetch(`data/sector/leaders.json?t=${Date.now()}`, { cache: "no-store" }).catch(() => null),
       ]);
       if (!rSum.ok) throw new Error(`HTTP ${rSum.status}`);
-      summaryDoc = await rSum.json();
-      leadersDoc = rLed && rLed.ok ? await rLed.json() : null;
-      healthDoc = rHlth && rHlth.ok ? await rHlth.json() : null;
-      rsDoc = rRs && rRs.ok ? await rRs.json() : null;
-      secLeadersDoc = rSecLd && rSecLd.ok ? await rSecLd.json() : null;
+      const ctype = String(rSum.headers.get("content-type") || "").toLowerCase();
+      if (ctype.includes("text/html")) {
+        throw new Error("EOD OI data is not published yet (awaiting first Update Sector Data run).");
+      }
+      const rawTxt = await rSum.text();
+      if (rawTxt.trimStart().startsWith("<")) {
+        throw new Error("EOD OI data is not published yet (awaiting first Update Sector Data run).");
+      }
+      summaryDoc = JSON.parse(rawTxt);
+      leadersDoc = rLed && rLed.ok ? await rLed.json().catch(() => null) : null;
+      healthDoc = rHlth && rHlth.ok ? await rHlth.json().catch(() => null) : null;
+      rsDoc = rRs && rRs.ok ? await rRs.json().catch(() => null) : null;
+      secLeadersDoc = rSecLd && rSecLd.ok ? await rSecLd.json().catch(() => null) : null;
     } catch (err) {
       renderErrorCard(host, "Couldn't load EOD F&O Open Interest data", err.message, () => renderOiView(host));
       return;

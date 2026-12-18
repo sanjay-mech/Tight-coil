@@ -726,7 +726,7 @@
   }
 
   async function renderOiView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/oi.js?v=20261218f");
+    await app()?.loadScriptOnce?.("sector/oi.js?v=20261218g");
     if (typeof window.TightCoilSector?._renderOiView === "function") {
       return window.TightCoilSector._renderOiView(host, opts);
     }
