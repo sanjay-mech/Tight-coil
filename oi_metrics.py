@@ -5,12 +5,28 @@ All formulas, thresholds, and edge-case guards match the approved Slice 2 spec.
 from __future__ import annotations
 
 import datetime as dt
+import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 PRICE_CHG_MIN_PCT = 0.25
 OI_CHG_MIN_PCT = 1.0
 OPT_PRICE_CHG_MIN_PCT = 1.0
 OPT_OI_CHG_MIN_PCT = 2.0
+DEFAULT_RISK_FREE_RATE = 0.06  # RBI 91-day T-bill yield proxy (~6.00% p.a.)
+DEFAULT_DIVIDEND_YIELD = 0.0   # EOD bhavcopy provides no forward dividend projection
+
+MODEL_ASSUMPTIONS: Dict[str, Any] = {
+    "model": "Black-Scholes-Merton (European)",
+    "price_basis": "EOD option settlement price (fallback to close if settlement <= 0) & underlying spot close",
+    "risk_free_rate_pct": 6.0,
+    "risk_free_rate_source": "RBI 91-day Government of India T-bill primary yield (~5.9%-6.1% in Q4 2026)",
+    "dividend_yield_pct": 0.0,
+    "day_count": "Actual/365 (T = DTE / 365)",
+    "iv_lookback_days": 60,
+    "iv_min_sessions": 10,
+    "na_guards": "Returns n/a on expiry day (DTE <= 0), zero OI+volume, |ln(S/K)| > 0.35 (deep ITM/OTM), or below-intrinsic quotes.",
+    "disclaimer": "Model estimates for educational analysis only, not investment advice.",
+}
 
 METRIC_DEFINITIONS: Dict[str, str] = {
     "buildup": (
@@ -34,6 +50,11 @@ METRIC_DEFINITIONS: Dict[str, str] = {
         "60D OI Percentile = % of last <=60 sessions with Fut OI <= today (min 20 sessions, else n/a). "
         "Buildup Streak = consecutive days in same buildup class. "
         "Divergence = >=2 consecutive days where Price% >= +0.25% with OI% <= -1.0% (or vice versa)."
+    ),
+    "iv_greeks": (
+        "Model estimates via European Black-Scholes-Merton using EOD option settlement price, "
+        "RBI 91-day T-bill proxy r=6.00% p.a., q=0%, Actual/365. "
+        "IV Rank = (ATM_IV - Min_60D) / (Max_60D - Min_60D) * 100 (min 10 sessions, else n/a)."
     ),
 }
 
@@ -405,3 +426,270 @@ def compute_participant_dod(
             "opt_put_net_chg": int(c.get("opt_put_net", 0)) - int(p.get("opt_put_net", 0)) if p else None,
         }
     return out
+
+
+# ---------------------------------------------------------------------------
+# Slice 6: Model estimates — Black-Scholes-Merton IV, Greeks, IV Rank & %tile
+# ---------------------------------------------------------------------------
+
+_INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
+_INV_SQRT_2 = 1.0 / math.sqrt(2.0)
+
+
+def norm_cdf(x: float) -> float:
+    """Standard normal cumulative distribution function."""
+    return 0.5 * (1.0 + math.erf(x * _INV_SQRT_2))
+
+
+def norm_pdf(x: float) -> float:
+    """Standard normal probability density function."""
+    return _INV_SQRT_2PI * math.exp(-0.5 * x * x)
+
+
+def bs_price_and_greeks(
+    spot: float,
+    strike: float,
+    t_years: float,
+    rate: float,
+    sigma: float,
+    opt_type: str,
+    div_yield: float = DEFAULT_DIVIDEND_YIELD,
+) -> Optional[Dict[str, float]]:
+    """Compute European Black-Scholes-Merton option price and Greeks (model estimate)."""
+    if spot <= 0.0 or strike <= 0.0 or t_years <= 0.0 or sigma <= 0.0:
+        return None
+    kind = str(opt_type).upper()
+    if kind not in ("CE", "PE", "C", "P"):
+        return None
+    is_call = kind in ("CE", "C")
+
+    sqrt_t = math.sqrt(t_years)
+    sig_sqrt_t = sigma * sqrt_t
+    if sig_sqrt_t <= 1e-12:
+        return None
+
+    d1 = (math.log(spot / strike) + (rate - div_yield + 0.5 * sigma * sigma) * t_years) / sig_sqrt_t
+    d2 = d1 - sig_sqrt_t
+
+    disc_q = math.exp(-div_yield * t_years)
+    disc_r = math.exp(-rate * t_years)
+    pdf_d1 = norm_pdf(d1)
+
+    if is_call:
+        nd1 = norm_cdf(d1)
+        nd2 = norm_cdf(d2)
+        price = spot * disc_q * nd1 - strike * disc_r * nd2
+        delta = disc_q * nd1
+        theta_annual = (
+            -(spot * disc_q * pdf_d1 * sigma) / (2.0 * sqrt_t)
+            - rate * strike * disc_r * nd2
+            + div_yield * spot * disc_q * nd1
+        )
+    else:
+        n_neg_d1 = norm_cdf(-d1)
+        n_neg_d2 = norm_cdf(-d2)
+        price = strike * disc_r * n_neg_d2 - spot * disc_q * n_neg_d1
+        delta = disc_q * (norm_cdf(d1) - 1.0)
+        theta_annual = (
+            -(spot * disc_q * pdf_d1 * sigma) / (2.0 * sqrt_t)
+            + rate * strike * disc_r * n_neg_d2
+            - div_yield * spot * disc_q * n_neg_d1
+        )
+
+    gamma = (disc_q * pdf_d1) / (spot * sig_sqrt_t)
+    vega_per_1pct = (spot * disc_q * pdf_d1 * sqrt_t) / 100.0
+    theta_per_day = theta_annual / 365.0
+
+    return {
+        "price": price,
+        "delta": delta,
+        "gamma": gamma,
+        "theta": theta_per_day,
+        "vega": vega_per_1pct,
+    }
+
+
+def implied_volatility(
+    market_px: float,
+    spot: float,
+    strike: float,
+    t_years: float,
+    rate: float,
+    opt_type: str,
+    div_yield: float = DEFAULT_DIVIDEND_YIELD,
+    tol: float = 1e-5,
+) -> Optional[float]:
+    """Invert Black-Scholes-Merton price for annualized IV (decimal, e.g. 0.22 = 22%).
+
+    Returns None when inputs are unreliable (expiry day, zero/negative price,
+    deep ITM/OTM |ln(S/K)| > 0.35, or below-intrinsic / out-of-bounds price).
+    """
+    if spot <= 0.0 or strike <= 0.0 or t_years <= 0.0 or market_px <= 0.0:
+        return None
+    if abs(math.log(spot / strike)) > 0.35:
+        return None
+
+    kind = str(opt_type).upper()
+    is_call = kind in ("CE", "C")
+    disc_q = math.exp(-div_yield * t_years)
+    disc_r = math.exp(-rate * t_years)
+    intrinsic = max(0.0, spot * disc_q - strike * disc_r) if is_call else max(0.0, strike * disc_r - spot * disc_q)
+    if market_px <= intrinsic + 1e-6:
+        return None
+
+    lo, hi = 0.005, 5.0
+    g_lo = bs_price_and_greeks(spot, strike, t_years, rate, lo, kind, div_yield)
+    g_hi = bs_price_and_greeks(spot, strike, t_years, rate, hi, kind, div_yield)
+    if not g_lo or not g_hi:
+        return None
+    if market_px < g_lo["price"] or market_px > g_hi["price"]:
+        return None
+
+    sigma = 0.25
+    for _ in range(40):
+        res = bs_price_and_greeks(spot, strike, t_years, rate, sigma, kind, div_yield)
+        if not res:
+            return None
+        diff = res["price"] - market_px
+        if abs(diff) <= tol:
+            return sigma
+        if diff > 0:
+            hi = min(hi, sigma)
+        else:
+            lo = max(lo, sigma)
+        vega_raw = res["vega"] * 100.0
+        if vega_raw > 1e-6:
+            cand = sigma - diff / vega_raw
+            if lo < cand < hi:
+                sigma = cand
+                continue
+        sigma = 0.5 * (lo + hi)
+    return sigma if abs(hi - lo) < 0.01 else None
+
+
+def compute_strike_iv_greeks(
+    spot: float,
+    strike: float,
+    dte: int,
+    ce_rec: Optional[Dict[str, Any]],
+    pe_rec: Optional[Dict[str, Any]],
+    rate: float = DEFAULT_RISK_FREE_RATE,
+    div_yield: float = DEFAULT_DIVIDEND_YIELD,
+) -> Dict[str, Optional[float]]:
+    """Compute EOD IV% and Greeks for one strike (returns None for unreliable / expiry day)."""
+    out: Dict[str, Optional[float]] = {
+        "ce_iv": None,
+        "ce_delta": None,
+        "ce_theta": None,
+        "pe_iv": None,
+        "pe_delta": None,
+        "pe_theta": None,
+        "gamma": None,
+        "vega": None,
+    }
+    if dte <= 0 or spot <= 0.0 or strike <= 0.0:
+        return out
+    t_years = dte / 365.0
+
+    def _solve_side(rec: Optional[Dict[str, Any]], kind: str) -> Optional[Dict[str, float]]:
+        if not rec:
+            return None
+        if int(rec.get("oi") or 0) <= 0 and int(rec.get("volume") or 0) <= 0:
+            return None
+        px = float(rec.get("settlement") or 0.0)
+        if px <= 0.0:
+            px = float(rec.get("close") or 0.0)
+        if px <= 0.0:
+            return None
+        iv = implied_volatility(px, spot, strike, t_years, rate, kind, div_yield=div_yield)
+        if iv is None:
+            return None
+        g = bs_price_and_greeks(spot, strike, t_years, rate, iv, kind, div_yield=div_yield)
+        if not g:
+            return None
+        return {"iv": iv, **g}
+
+    ce_g = _solve_side(ce_rec, "CE")
+    pe_g = _solve_side(pe_rec, "PE")
+    if ce_g:
+        out["ce_iv"] = round(ce_g["iv"] * 100.0, 2)
+        out["ce_delta"] = round(ce_g["delta"], 3)
+        out["ce_theta"] = round(ce_g["theta"], 2)
+        out["gamma"] = round(ce_g["gamma"], 5)
+        out["vega"] = round(ce_g["vega"], 2)
+    if pe_g:
+        out["pe_iv"] = round(pe_g["iv"] * 100.0, 2)
+        out["pe_delta"] = round(pe_g["delta"], 3)
+        out["pe_theta"] = round(pe_g["theta"], 2)
+        if out["gamma"] is None:
+            out["gamma"] = round(pe_g["gamma"], 5)
+        if out["vega"] is None:
+            out["vega"] = round(pe_g["vega"], 2)
+    return out
+
+
+def compute_underlying_atm_iv(
+    options_by_expiry: Dict[str, Dict[str, Dict[str, Any]]],
+    spot: float,
+    trade_date_iso: str,
+    rate: float = DEFAULT_RISK_FREE_RATE,
+    div_yield: float = DEFAULT_DIVIDEND_YIELD,
+) -> Optional[float]:
+    """Compute nearest non-expired ATM implied volatility (%) for an underlying."""
+    if not options_by_expiry or spot <= 0.0:
+        return None
+    try:
+        t_dt = dt.date.fromisoformat(trade_date_iso)
+    except ValueError:
+        return None
+
+    future_exps = []
+    for exp in sorted(options_by_expiry.keys()):
+        try:
+            dte = (dt.date.fromisoformat(exp) - t_dt).days
+        except ValueError:
+            continue
+        if dte >= 1:
+            future_exps.append((exp, dte))
+    if not future_exps:
+        return None
+
+    exp, dte = future_exps[0]
+    strikes = options_by_expiry.get(exp) or {}
+    if not strikes:
+        return None
+
+    ordered = sorted(
+        strikes.values(),
+        key=lambda st: abs(float(st.get("strike") or 0.0) - spot),
+    )
+    for st in ordered[:3]:
+        k = float(st.get("strike") or 0.0)
+        if k <= 0.0 or abs(k - spot) / spot > 0.15:
+            continue
+        res = compute_strike_iv_greeks(
+            spot, k, dte, st.get("CE"), st.get("PE"), rate=rate, div_yield=div_yield
+        )
+        ivs = [v for v in (res.get("ce_iv"), res.get("pe_iv")) if v is not None]
+        if ivs:
+            return round(sum(ivs) / len(ivs), 2)
+    return None
+
+
+def compute_iv_rank_percentile(
+    iv_history: Sequence[Optional[float]],
+    min_sessions: int = 10,
+    window: int = 60,
+) -> Dict[str, Any]:
+    """Compute IV Rank and IV Percentile over the trailing stored ATM IV history."""
+    vals = [float(v) for v in iv_history if v is not None]
+    tail = vals[-window:]
+    n = len(tail)
+    if n < min_sessions:
+        return {"iv_rank": None, "iv_pct": None, "iv_sample_size": n}
+    cur = tail[-1]
+    lo = min(tail)
+    hi = max(tail)
+    iv_rank = round(((cur - lo) / (hi - lo)) * 100.0, 1) if hi > lo else 50.0
+    iv_pct = round((sum(1 for v in tail if v <= cur) / n) * 100.0, 1)
+    return {"iv_rank": iv_rank, "iv_pct": iv_pct, "iv_sample_size": n}

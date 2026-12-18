@@ -287,6 +287,11 @@ def _build_expiry_chain(
 ) -> Dict[str, Any]:
     import oi_metrics as om
 
+    try:
+        dte = max(0, (dt.date.fromisoformat(exp) - dt.date.fromisoformat(trade_date_iso)).days)
+    except ValueError:
+        dte = 0
+
     rows = sorted(
         strikes_map.values(),
         key=lambda st: (abs(float(st.get("strike") or 0.0) - und) if und > 0 else float(st.get("strike") or 0.0)),
@@ -296,6 +301,7 @@ def _build_expiry_chain(
     for st in rows:
         ce = st.get("CE") or {}
         pe = st.get("PE") or {}
+        strike_val = float(st.get("strike") or 0.0)
         ce_oi = int(ce.get("oi") or 0)
         ce_chg = int(ce.get("chg_oi") or 0)
         ce_close = float(ce.get("close") or 0.0)
@@ -310,8 +316,9 @@ def _build_expiry_chain(
         pe_code, pe_lbl, pe_px_pct, _ = om.classify_option_strike_activity(
             pe_close, pe_prev, pe_oi, pe_chg, settlement_px=float(pe.get("settlement") or 0.0)
         )
+        iv_g = om.compute_strike_iv_greeks(und, strike_val, dte, ce, pe)
         compact.append({
-            "strike": float(st.get("strike") or 0.0),
+            "strike": strike_val,
             "ce_oi": ce_oi,
             "ce_chg_oi": ce_chg,
             "ce_vol": int(ce.get("volume") or 0),
@@ -319,6 +326,9 @@ def _build_expiry_chain(
             "ce_pct": ce_px_pct,
             "ce_act": ce_code,
             "ce_act_lbl": ce_lbl,
+            "ce_iv": iv_g["ce_iv"],
+            "ce_delta": iv_g["ce_delta"],
+            "ce_theta": iv_g["ce_theta"],
             "pe_oi": pe_oi,
             "pe_chg_oi": pe_chg,
             "pe_vol": int(pe.get("volume") or 0),
@@ -326,12 +336,13 @@ def _build_expiry_chain(
             "pe_pct": pe_px_pct,
             "pe_act": pe_code,
             "pe_act_lbl": pe_lbl,
+            "pe_iv": iv_g["pe_iv"],
+            "pe_delta": iv_g["pe_delta"],
+            "pe_theta": iv_g["pe_theta"],
+            "gamma": iv_g["gamma"],
+            "vega": iv_g["vega"],
         })
 
-    try:
-        dte = max(0, (dt.date.fromisoformat(exp) - dt.date.fromisoformat(trade_date_iso)).days)
-    except ValueError:
-        dte = 0
     ym = exp[:7]
     same_month = [e for e in all_exps if e.startswith(ym)]
     kind = "monthly" if (not same_month or exp == max(same_month)) else "weekly"
@@ -474,6 +485,7 @@ def publish_oi_json_files(
         "state": state,
         "public_oi_enabled": bool(public_enabled),
         "definitions": om.METRIC_DEFINITIONS,
+        "model_assumptions": om.MODEL_ASSUMPTIONS,
         "counts_by_buildup": counts_by_buildup,
         "indices": latest_doc.get("indices") or {},
         "index_trends": index_trends,
@@ -517,12 +529,14 @@ def publish_oi_json_files(
             opts_map = rec.get("options") or {}
             opt_s = om.compute_options_summary(opts_map, d_str)
             m_day = om.compute_symbol_oi_metrics(sym, rec, prev_day_syms.get(sym), d_str)
+            atm_iv = om.compute_underlying_atm_iv(opts_map, float(rec.get("underlying_price") or 0.0), d_str)
             hist_by_sym.setdefault(sym, []).append({
                 "date": d_str,
                 "underlying": rec.get("underlying_price"),
                 "fut_oi": tot_oi,
                 "fut_chg_oi": tot_chg,
                 "pcr_oi": opt_s.get("pcr_oi"),
+                "atm_iv": atm_iv,
                 "price_chg_pct": m_day.get("price_chg_pct"),
                 "oi_chg_pct": m_day.get("fut_oi_chg_pct"),
                 "buildup_code": m_day.get("buildup_code"),
@@ -534,8 +548,14 @@ def publish_oi_json_files(
         prev_day_syms = cur_day_syms
 
     for r in rows:
-        ua = om.compute_unusual_activity(hist_by_sym.get(r["symbol"], []))
+        sym_h = hist_by_sym.get(r["symbol"], [])
+        ua = om.compute_unusual_activity(sym_h)
         r["unusual"] = ua
+        iv_stats = om.compute_iv_rank_percentile([h.get("atm_iv") for h in sym_h])
+        r["atm_iv_pct"] = sym_h[-1].get("atm_iv") if sym_h else None
+        r["iv_rank"] = iv_stats["iv_rank"]
+        r["iv_pct"] = iv_stats["iv_pct"]
+        r["iv_sample_size"] = iv_stats["iv_sample_size"]
 
     def _write_full_tree(target_dir: Path) -> None:
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -553,6 +573,7 @@ def publish_oi_json_files(
                 "asof_date": asof_date,
                 "source": OI_SOURCE_LABEL,
                 "state": state,
+                "model_assumptions": om.MODEL_ASSUMPTIONS,
                 "metrics": r,
                 "expiries": exp_meta,
                 "option_chain": nearest_oc,

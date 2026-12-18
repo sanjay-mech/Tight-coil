@@ -236,6 +236,7 @@
             <div class="bento-cell"><span class="bento-label">PCR (OI / Vol)</span><div class="bento-val">${(oc.pcr_oi ?? optSum.pcr_oi) != null ? Number(oc.pcr_oi ?? optSum.pcr_oi).toFixed(2) : "-"}</div><div class="bento-sub">Vol PCR: ${optSum.pcr_vol != null ? optSum.pcr_vol.toFixed(2) : "-"}</div></div>
             <div class="bento-cell"><span class="bento-label">Highest Call / Put OI</span><div class="bento-val" style="font-size:15px;">CE ${optSum.max_call_strike ?? "-"} · PE ${optSum.max_put_strike ?? "-"}</div><div class="bento-sub">Call ${fmtInt(optSum.max_call_oi)} · Put ${fmtInt(optSum.max_put_oi)}</div></div>
             <div class="bento-cell"><span class="bento-label">Max Pain</span><div class="bento-val">${(oc.max_pain ?? optSum.max_pain) ?? "-"}</div><div class="bento-sub">Spot &#8377;${fmtNum(m.underlying_price)} · Lot ${fmtInt(m.lot_size)}</div></div>
+            <div class="bento-cell"><span class="bento-label">ATM IV (Model Est.)</span><div class="bento-val">${m.atm_iv_pct != null ? `${Number(m.atm_iv_pct).toFixed(1)}%` : "n/a"}</div><div class="bento-sub">Rank: ${m.iv_rank != null ? `${Number(m.iv_rank).toFixed(0)} (${m.iv_sample_size}d)` : `n/a (${m.iv_sample_size || 0}/10d)`} · %tile: ${m.iv_pct != null ? `${Number(m.iv_pct).toFixed(0)}%` : "n/a"}</div></div>
           </div>
 
           <div class="sd-j-2col" style="margin-bottom:12px;">
@@ -249,25 +250,36 @@
             </div>
           </div>
 
-          <div class="table-scroll" style="margin-bottom:12px;">
+          <div class="table-scroll" style="margin-bottom:8px;">
             <table class="data-table">
-              <thead><tr><th>CE Activity</th><th class="r">CE OI</th><th class="r">CE Chg</th><th class="r">CE Close</th><th class="r">Strike</th><th class="r">PE Close</th><th class="r">PE Chg</th><th class="r">PE OI</th><th>PE Activity</th></tr></thead>
+              <thead><tr><th>CE Activity</th><th class="r">CE OI</th><th class="r">CE Chg</th><th class="r">CE Close</th><th class="r" title="Model estimate (Black-Scholes-Merton)">CE IV / &Delta;</th><th class="r">Strike</th><th class="r" title="Model estimate (Black-Scholes-Merton)">PE IV / &Delta;</th><th class="r">PE Close</th><th class="r">PE Chg</th><th class="r">PE OI</th><th>PE Activity</th></tr></thead>
               <tbody>
-                ${strikes.length ? strikes.map((s) => `
+                ${strikes.length ? strikes.map((s) => {
+                  const ceTip = s.ce_iv != null ? `Model Est. | Theta: ${s.ce_theta ?? "n/a"}/d · Vega: ${s.vega ?? "n/a"} · Gamma: ${s.gamma ?? "n/a"}` : "Model estimate n/a (expiry day, deep ITM/OTM, or zero activity)";
+                  const peTip = s.pe_iv != null ? `Model Est. | Theta: ${s.pe_theta ?? "n/a"}/d · Vega: ${s.vega ?? "n/a"} · Gamma: ${s.gamma ?? "n/a"}` : "Model estimate n/a (expiry day, deep ITM/OTM, or zero activity)";
+                  const ceIvTxt = s.ce_iv != null ? `${Number(s.ce_iv).toFixed(1)}% / ${s.ce_delta != null ? Number(s.ce_delta).toFixed(2) : "n/a"}` : "n/a";
+                  const peIvTxt = s.pe_iv != null ? `${Number(s.pe_iv).toFixed(1)}% / ${s.pe_delta != null ? Number(s.pe_delta).toFixed(2) : "n/a"}` : "n/a";
+                  return `
                   <tr>
                     <td>${strikeActBadgeHtml(s.ce_act)}</td>
                     <td class="r num">${fmtInt(s.ce_oi)}</td>
                     <td class="r num ${s.ce_chg_oi >= 0 ? "pos" : "neg"}">${s.ce_chg_oi >= 0 ? "+" : ""}${fmtInt(s.ce_chg_oi)}</td>
                     <td class="r num">${fmtNum(s.ce_close)}</td>
+                    <td class="r num hint" title="${esc(ceTip)}">${ceIvTxt}</td>
                     <td class="r num"><strong>${s.strike}</strong></td>
+                    <td class="r num hint" title="${esc(peTip)}">${peIvTxt}</td>
                     <td class="r num">${fmtNum(s.pe_close)}</td>
                     <td class="r num ${s.pe_chg_oi >= 0 ? "pos" : "neg"}">${s.pe_chg_oi >= 0 ? "+" : ""}${fmtInt(s.pe_chg_oi)}</td>
                     <td class="r num">${fmtInt(s.pe_oi)}</td>
                     <td>${strikeActBadgeHtml(s.pe_act)}</td>
-                  </tr>`).join("") : `<tr><td colspan="9" class="empty-row"><div class="empty-state-box">No strike-level option chain stored.</div></td></tr>`}
+                  </tr>`;
+                }).join("") : `<tr><td colspan="11" class="empty-row"><div class="empty-state-box">No strike-level option chain stored.</div></td></tr>`}
               </tbody>
             </table>
           </div>
+          <p class="hint" style="font-size:11px;margin:0 0 12px 0;">
+            <strong>Model Estimates &amp; Assumptions:</strong> IV &amp; Greeks are theoretical Black-Scholes-Merton estimates from EOD option settlement prices (r = 6.00% p.a. RBI 91-day T-bill proxy, q = 0%, Actual/365). Shows <code>n/a</code> on expiry day, deep ITM/OTM (|ln(S/K)| &gt; 0.35), zero activity, or below-intrinsic quotes. Educational only.
+          </p>
 
           ${wallsHist.length ? `
             <details class="card-frame sd-panel-pad">
@@ -445,6 +457,7 @@
             <p><strong>PCR &amp; Max Pain:</strong> ${esc(defs.pcr || "")} ${esc(defs.max_pain || "")}</p>
             <p><strong>Strike Activity:</strong> ${esc(defs.strike_activity || "")}</p>
             <p><strong>Unusual Activity &amp; Streaks:</strong> ${esc(defs.unusual_activity || "")}</p>
+            <p><strong>IV &amp; Greeks (Model Estimates):</strong> ${esc(defs.iv_greeks || "")}</p>
             <hr style="margin:8px 0;opacity:0.2;"/>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;">
               ${OI_GLOSSARY.map(([t, d]) => `<div><strong>${esc(t)}:</strong> <span class="hint">${esc(d)}</span></div>`).join("")}
@@ -531,6 +544,7 @@
                   <th class="r sortable" data-oi-sort="contract_value">Value</th>
                   <th class="r sortable" data-oi-sort="basis_pct">Basis%</th>
                   <th class="r">PCR</th>
+                  <th class="r" title="Nearest ATM Implied Volatility &amp; 60D IV Rank (Model estimate)">ATM IV</th>
                   <th class="r">Max Pain</th>
                 </tr>
               </thead>
@@ -546,8 +560,9 @@
                     <td class="r num">&#8377;${(Number(r.contract_value || 0) / 100000).toFixed(1)}L</td>
                     <td class="r num">${fmtSignedPct(r.basis_pct)}</td>
                     <td class="r num">${r.options?.pcr_oi != null ? Number(r.options.pcr_oi).toFixed(2) : "-"}</td>
+                    <td class="r num">${r.atm_iv_pct != null ? `${Number(r.atm_iv_pct).toFixed(1)}%` : "n/a"}${r.iv_rank != null ? `<div class="hint" style="font-size:10px;">IVR ${Number(r.iv_rank).toFixed(0)}</div>` : ""}</td>
                     <td class="r num">${r.options?.max_pain ?? "-"}</td>
-                  </tr>`).join("") : `<tr><td colspan="10" class="empty-row"><div class="empty-state-box">No F&amp;O stocks match your filter.</div></td></tr>`}
+                  </tr>`).join("") : `<tr><td colspan="11" class="empty-row"><div class="empty-state-box">No F&amp;O stocks match your filter.</div></td></tr>`}
               </tbody>
             </table>
           </div>

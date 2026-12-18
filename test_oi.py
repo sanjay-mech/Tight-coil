@@ -397,6 +397,66 @@ def test_slice5_signals_log_oi_columns(tmp_path):
     assert rows[1]["oi_buildup_label"] == "Long Buildup"
 
 
+def test_slice6_iv_greeks_put_call_parity_and_guards():
+    """Slice 6: Black-Scholes-Merton worked example, put-call parity, IV Rank, and n/a guards."""
+    import math
+    import oi_metrics as om
+
+    S, K, dte, r, sigma = 24000.0, 24000.0, 30, 0.06, 0.18
+    T = dte / 365.0
+    ce = om.bs_price_and_greeks(S, K, T, r, sigma, "CE")
+    pe = om.bs_price_and_greeks(S, K, T, r, sigma, "PE")
+    assert ce is not None and pe is not None
+
+    # Put-Call Parity: C - P = S - K * exp(-rT) (with q=0)
+    lhs = ce["price"] - pe["price"]
+    rhs = S - K * math.exp(-r * T)
+    assert abs(lhs - rhs) < 1e-6
+
+    # Greek signs & Delta put-call relation (Delta_C - Delta_P == 1 when q=0)
+    assert 0.5 < ce["delta"] < 0.65
+    assert -0.5 < pe["delta"] < -0.35
+    assert abs((ce["delta"] - pe["delta"]) - 1.0) < 1e-6
+    assert ce["gamma"] > 0 and ce["vega"] > 0 and ce["theta"] < 0
+
+    # IV round-trip from theoretical settlement price
+    iv_ce = om.implied_volatility(ce["price"], S, K, T, r, "CE")
+    iv_pe = om.implied_volatility(pe["price"], S, K, T, r, "PE")
+    assert iv_ce is not None and abs(iv_ce - sigma) < 1e-4
+    assert iv_pe is not None and abs(iv_pe - sigma) < 1e-4
+
+    # Edge-case guards -> None ("n/a")
+    # 1. Expiry day (dte == 0)
+    g_exp = om.compute_strike_iv_greeks(
+        S, K, 0, {"oi": 1000, "volume": 500, "settlement": ce["price"]}, None
+    )
+    assert g_exp["ce_iv"] is None and g_exp["ce_delta"] is None
+
+    # 2. Deep ITM / OTM (|ln(S/K)| > 0.35)
+    assert om.implied_volatility(10.0, 24000.0, 12000.0, T, r, "PE") is None
+
+    # 3. Zero OI and zero volume
+    g_zero = om.compute_strike_iv_greeks(
+        S, K, dte, {"oi": 0, "volume": 0, "settlement": ce["price"]}, None
+    )
+    assert g_zero["ce_iv"] is None
+
+    # 4. Below-intrinsic quote
+    assert om.implied_volatility(50.0, 24000.0, 23000.0, T, r, "CE") is None
+
+    # IV Rank & Percentile: < 10 sessions -> None; >= 10 sessions -> exact rank/pct
+    short_iv = om.compute_iv_rank_percentile([15.0, 18.0, 20.0])
+    assert short_iv["iv_rank"] is None and short_iv["iv_pct"] is None and short_iv["iv_sample_size"] == 3
+
+    hist_iv = [10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 20.0]
+    ok_iv = om.compute_iv_rank_percentile(hist_iv)
+    # min=10, max=26, cur=20 -> (20-10)/(26-10)*100 = 62.5; 7 of 10 <= 20 -> 70.0%
+    assert ok_iv["iv_rank"] == 62.5
+    assert ok_iv["iv_pct"] == 70.0
+    assert ok_iv["iv_sample_size"] == 10
+
+
+
 
 
 
