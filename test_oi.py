@@ -514,6 +514,51 @@ def test_slice12_research_report():
     assert "WARNING" in md
 
 
+def test_slice7_oi_private_telegram_digest(tmp_path, monkeypatch):
+    """Slice 7: EOD OI digest formats cleanly and sends strictly to TELEGRAM_ADMIN_CHAT_ID."""
+    import oi_export as oe
+
+    summary_doc = {
+        "asof_date": "2026-12-17",
+        "state": "FINAL",
+        "counts_by_buildup": {"long_buildup": 1, "short_buildup": 1, "short_covering": 0, "long_unwinding": 0},
+        "ban_symbols": ["SAIL"],
+        "rows": [
+            {"symbol": "SIEMENS", "liquid": True, "buildup_code": "long_buildup", "price_chg_pct": 2.4, "fut_oi_chg_pct": 6.1},
+            {"symbol": "BHEL", "liquid": True, "buildup_code": "short_buildup", "price_chg_pct": -1.5, "fut_oi_chg_pct": 4.2},
+        ],
+    }
+    leaders_doc = {"oi_gainers": [summary_doc["rows"][0]]}
+    txt = oe.format_oi_telegram_digest(summary_doc, leaders_doc)
+    assert "2026-12-17" in txt
+    assert "SIEMENS" in txt and "BHEL" in txt and "SAIL" in txt
+    assert "not investment advice" in txt.lower()
+
+    sent_calls = []
+
+    class _Resp:
+        status_code = 200
+
+    def _fake_post(url, json=None, timeout=None):
+        sent_calls.append((url, json))
+        return _Resp()
+
+    (tmp_path / "docs" / "data").mkdir(parents=True)
+    # Must NOT fall back to public TELEGRAM_CHAT_ID when TELEGRAM_ADMIN_CHAT_ID is missing
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok123")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "public_chan_999")
+    monkeypatch.delenv("TELEGRAM_ADMIN_CHAT_ID", raising=False)
+    assert oe.send_oi_private_digest(tmp_path, summary_doc, leaders_doc, post_fn=_fake_post) is False
+    assert sent_calls == []
+
+    # With TELEGRAM_ADMIN_CHAT_ID set, sends ONLY to private admin chat
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", "priv_admin_111")
+    assert oe.send_oi_private_digest(tmp_path, summary_doc, leaders_doc, post_fn=_fake_post) is True
+    assert len(sent_calls) == 1
+    assert sent_calls[0][1]["chat_id"] == "priv_admin_111"
+
+
+
 
 
 

@@ -595,6 +595,80 @@ def publish_oi_json_files(
     return {"published": True, "public_oi_enabled": bool(public_enabled), "rows": len(rows)}
 
 
+def format_oi_telegram_digest(summary_doc: Dict[str, Any], leaders_doc: Optional[Dict[str, Any]] = None) -> str:
+    """Format a compact EOD F&O OI digest for private Telegram delivery."""
+    asof = summary_doc.get("asof_date") or "-"
+    state = summary_doc.get("state") or "FINAL"
+    cnts = summary_doc.get("counts_by_buildup") or {}
+    rows = [r for r in (summary_doc.get("rows") or []) if r.get("liquid")]
+
+    top_lb = sorted(
+        [r for r in rows if r.get("buildup_code") == "long_buildup" and r.get("fut_oi_chg_pct") is not None],
+        key=lambda r: float(r["fut_oi_chg_pct"]),
+        reverse=True,
+    )[:5]
+    top_sb = sorted(
+        [r for r in rows if r.get("buildup_code") == "short_buildup" and r.get("fut_oi_chg_pct") is not None],
+        key=lambda r: float(r["fut_oi_chg_pct"]),
+        reverse=True,
+    )[:5]
+    gainers = ((leaders_doc or {}).get("oi_gainers") or [])[:5]
+    ban_syms = summary_doc.get("ban_symbols") or []
+
+    def _fmt_list(items: List[Dict[str, Any]]) -> str:
+        if not items:
+            return "  (none)"
+        return "\n".join(
+            f"  • {r['symbol']}: Price {float(r.get('price_chg_pct') or 0.0):+.2f}% | OI {float(r.get('fut_oi_chg_pct') or 0.0):+.2f}%"
+            for r in items
+        )
+
+    lines = [
+        f"📊 EOD F&O Open Interest Digest · {asof} [{state}]",
+        (
+            f"Breadth: LB {cnts.get('long_buildup', 0)} · SC {cnts.get('short_covering', 0)} "
+            f"· SB {cnts.get('short_buildup', 0)} · LU {cnts.get('long_unwinding', 0)}"
+        ),
+        "",
+        "🟢 Top Long Buildup:",
+        _fmt_list(top_lb),
+        "",
+        "🔴 Top Short Buildup:",
+        _fmt_list(top_sb),
+        "",
+        "📈 Top OI Gainers:",
+        _fmt_list(gainers),
+    ]
+    if ban_syms:
+        lines += ["", f"🚫 F&O Ban: {', '.join(ban_syms[:12])}"]
+    lines += ["", "Source: NSE Archives (UDiFF EOD) · Educational only, not investment advice."]
+    return "\n".join(lines)
+
+
+def send_oi_private_digest(
+    base_dir: Path,
+    summary_doc: Dict[str, Any],
+    leaders_doc: Optional[Dict[str, Any]] = None,
+    post_fn: Optional[Any] = None,
+) -> bool:
+    """Send EOD OI digest strictly to TELEGRAM_ADMIN_CHAT_ID (never to public TELEGRAM_CHAT_ID)."""
+    import telegram_status as ts
+
+    if not summary_doc or not summary_doc.get("rows"):
+        return False
+    text = format_oi_telegram_digest(summary_doc, leaders_doc)
+    status_path = Path(base_dir) / "docs" / "data" / "telegram_status.json"
+    kwargs: Dict[str, Any] = {"private_only": True}
+    if post_fn is not None:
+        kwargs["post_fn"] = post_fn
+    return ts.send_telegram_with_status(
+        text=text,
+        kind="oi_digest",
+        status_path=status_path,
+        **kwargs,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="TradeMatrix EOD F&O Open Interest ingestion & export")
     parser.add_argument("--base-dir", type=Path, default=Path("."), help="Workspace root directory")
@@ -602,6 +676,7 @@ def main() -> int:
     parser.add_argument("--rolling-days", type=int, default=DEFAULT_ROLLING_DAYS, help="Rolling history window")
     parser.add_argument("--public-oi", action="store_true", help="Publish derived OI JSONs to docs/data/oi/ (default OFF)")
     parser.add_argument("--owner-dir", type=Path, default=None, help="Optional owner-only output directory")
+    parser.add_argument("--send-digest", action="store_true", help="Send EOD OI digest to private TELEGRAM_ADMIN_CHAT_ID only")
     args = parser.parse_args()
 
     hols = load_nse_holidays(args.base_dir / "nse_holidays.json")
@@ -614,6 +689,15 @@ def main() -> int:
         public_enabled=bool(args.public_oi),
         owner_dir=args.owner_dir,
     )
+    if args.send_digest and health.get("state") == "FINAL" and pub.get("rows", 0) > 0:
+        oi_dir = Path(args.owner_dir) if args.owner_dir else (args.base_dir / "docs" / "data" / "oi")
+        sum_p = oi_dir / "summary.json"
+        ldr_p = oi_dir / "leaders.json"
+        if sum_p.exists():
+            sum_doc = json.loads(sum_p.read_text(encoding="utf-8"))
+            ldr_doc = json.loads(ldr_p.read_text(encoding="utf-8")) if ldr_p.exists() else None
+            sent = send_oi_private_digest(args.base_dir, sum_doc, ldr_doc)
+            print(f"OI Private Digest sent={sent}")
     print(
         f"OI Health: state={health['state']}, latest={health['latest_date']}, "
         f"expected={health['expected_date']}, history_days={health['history_days']}, "
