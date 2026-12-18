@@ -943,6 +943,8 @@ SIGNALS_LOG_FIELDS: List[str] = [
     "rs_rating",
     "industry_rank",
     "breadth_asof",
+    "oi_buildup_code",
+    "oi_buildup_label",
 ]
 
 
@@ -998,6 +1000,8 @@ def append_signals_log(
                         "rs_rating": str(r.get("rs_rating") or "").strip(),
                         "industry_rank": str(r.get("industry_rank") or "").strip(),
                         "breadth_asof": str(r.get("breadth_asof") or "").strip(),
+                        "oi_buildup_code": str(r.get("oi_buildup_code") or "").strip(),
+                        "oi_buildup_label": str(r.get("oi_buildup_label") or "").strip(),
                     }
                     key = (row_d["timestamp"], row_d["timeframe"], row_d["symbol"])
                     prev = deduped.get(key)
@@ -1073,6 +1077,7 @@ def append_signals_log(
             recorded_keys.add(key)
         sym_rs = rs_map.get(e.symbol)
         sym_rank = rank_map.get(e.symbol)
+        sym_oi = (market_context or {}).get("oi_map", {}).get(e.symbol, {})
         existing_rows.append(
             {
                 "timestamp": ts_str,
@@ -1086,6 +1091,8 @@ def append_signals_log(
                 "rs_rating": "" if sym_rs is None or sym_rs == "" else str(sym_rs),
                 "industry_rank": "" if sym_rank is None or sym_rank == "" else str(sym_rank),
                 "breadth_asof": ctx_asof,
+                "oi_buildup_code": str(sym_oi.get("buildup_code") or ""),
+                "oi_buildup_label": str(sym_oi.get("buildup_label") or ""),
             }
         )
         changed = True

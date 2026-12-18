@@ -653,19 +653,23 @@ test("Task AD: calcPositionHtml computes 1R-5R ladder and break-even price", () 
 test("Task AB: Learning Library chapters schema, progress tracking, and search", () => {
   const learn = require(path.join(rootDir, "docs", "learn.js"));
   const data = JSON.parse(fs.readFileSync(path.join(rootDir, "docs", "data", "learn", "chapters.json"), "utf8"));
-  assert.equal(data.chapters.length, 11);
+  assert.equal(data.chapters.length, 12);
   assert.ok(data.disclaimer.toLowerCase().includes("educational only"));
 
   const prog = learn.computeProgress(data.chapters, new Set(["ch01-focus", "ch04-coils"]));
   assert.equal(prog.readCount, 2);
-  assert.equal(prog.total, 11);
-  assert.equal(prog.pct, 18);
+  assert.equal(prog.total, 12);
+  assert.equal(prog.pct, 17);
 
   const hits = learn.filterChapters(data.chapters, "contraction ratio");
   assert.ok(hits.some((c) => c.id === "ch04-coils"));
   const vcpHits = learn.filterChapters(data.chapters, "VCP");
   assert.equal(vcpHits.length, 1);
   assert.equal(vcpHits[0].id, "ch11-vcp");
+  const oiHits = learn.filterChapters(data.chapters, "Open Interest");
+  assert.ok(oiHits.some((c) => c.id === "ch12-oi"));
+  const oiVis = learn.renderChapterVisuals({ id: "ch12-oi" });
+  assert.equal((oiVis.match(/<svg/g) || []).length, 4);
 });
 
 test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity delivery charges and all-in break-even", () => {
@@ -677,4 +681,10 @@ test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity deliver
   assert.ok(Math.abs(ch.exchange - 5.94) < 0.01);
   assert.ok(Math.abs(ch.sebi - 0.2) < 0.01);
   assert.ok(ch.totalCharges > 260 && ch.totalCharges < 275);
+});
+
+test("Slice 3: PUBLIC_OI_ENABLED is configured in docs/config.js", () => {
+  const cfgSrc = fs.readFileSync(path.join(rootDir, "docs", "config.js"), "utf8");
+  assert.match(cfgSrc, /PUBLIC_OI_ENABLED\s*:\s*true/);
+  assert.match(cfgSrc, /PUBLIC_OI_CSV_ENABLED\s*:\s*false/);
 });

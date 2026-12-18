@@ -147,6 +147,65 @@
         ]
       },
       "checklist": "Pre-trade VCP checklist: Uptrend EMAs rising · Top sector / high RS · 2-4 shrinking contractions · Rising lows · Quiet DryVol · Clear pivot · Stop below last low · <= 1% risk · >= 2R reward · Supportive Market Read · No results this week."
+    },
+    {
+      "id": "ch12-oi",
+      "num": 12,
+      "title": "Open Interest (OI), Buildup & Options Positioning",
+      "readTimeMin": 6,
+      "takeaways": [
+        "Open Interest counts active, unsettled F&O contracts at day-end — unlike Volume, it rises only when a new buyer and new seller create a fresh contract.",
+        "Combining Near + Next month futures OI change with Underlying Price change separates Long Buildup, Short Buildup, Short Covering, and Long Unwinding.",
+        "Option Chain OI walls (highest Call/Put OI), PCR, Max Pain, Rollover%, and Model IV/Greeks provide EOD positioning context — never standalone buy/sell signals."
+      ],
+      "body": "Open Interest (OI) is the total number of outstanding futures or options contracts that have not been squared off or settled. While Volume counts every contract traded during the session, OI tracks net open positions carried overnight. In TradeMatrix's EOD OI Analysis page (derived from NSE UDiFF F&O Bhavcopy), Near + Next month futures OI are combined so expiry-week rollovers do not distort daily OI changes. Educational analysis only — not investment advice.",
+      "sections": [
+        {
+          "heading": "1. Open Interest vs Volume (Contract Creation)",
+          "bullets": [
+            "New Buyer + New Seller = +1 contract created -> Volume +1, Open Interest +1.",
+            "Existing Long sells to New Buyer (transfer) -> Volume +1, Open Interest unchanged (0).",
+            "Existing Long sells to Existing Short (both close) -> Volume +1, Open Interest -1."
+          ]
+        },
+        {
+          "heading": "2. The 4 Futures Buildup Quadrants",
+          "bullets": [
+            "Long Buildup (Price up >= +0.25%, OI up >= +1.0%): Fresh long positions entering alongside rising price.",
+            "Short Buildup (Price down <= -0.25%, OI up >= +1.0%): Fresh short positions entering alongside falling price.",
+            "Short Covering (Price up >= +0.25%, OI down <= -1.0%): Existing shorts closing out as price rises.",
+            "Long Unwinding (Price down <= -0.25%, OI down <= -1.0%): Existing longs exiting as price falls.",
+            "Tiny moves below minimum thresholds are labeled 'No clear signal' to filter out noise."
+          ]
+        },
+        {
+          "heading": "3. Option Chain: OI Walls, PCR & Max Pain",
+          "bullets": [
+            "Highest Call OI strike often acts as an overhead supply/resistance wall where call writers defend; Highest Put OI strike often acts as a support floor.",
+            "Put-Call Ratio (PCR OI) = Total Put OI / Total Call OI for the nearest active expiry.",
+            "Max Pain is the theoretical strike where option buyers as a group would experience the smallest total intrinsic payout at expiry.",
+            "Per-strike activity classifies Call/Put strikes from option price% (>= 1%) vs strike OI% (>= 2%): Fresh Buying, Fresh Writing, Short Covering, and Long Unwinding."
+          ]
+        },
+        {
+          "heading": "4. Rollover, Futures Basis & IV / Greeks (Model Estimates)",
+          "bullets": [
+            "Rollover% = Next-month Futures OI / (Near + Next Futures OI) * 100, showing how much positioning has shifted to the next expiry.",
+            "Futures Basis% = (Near Futures Settlement - Underlying) / Underlying * 100, annualized over Actual/365 days.",
+            "ATM IV, IV Rank (60D), and Option Greeks (Delta, Gamma, Theta, Vega) are theoretical Black-Scholes-Merton estimates from EOD settlement prices (r = 6.00% RBI 91-day T-bill proxy, q = 0%), returning 'n/a' on expiry day or unreliable strikes."
+          ]
+        }
+      ],
+      "table": {
+        "headers": ["Price Change", "OI Change", "Buildup Class", "Plain-Language Meaning"],
+        "rows": [
+          ["Up (>= +0.25%)", "Up (>= +1.0%)", "Long Buildup", "New buyers & sellers opening contracts while price rises."],
+          ["Down (<= -0.25%)", "Up (>= +1.0%)", "Short Buildup", "New contracts opening while price falls (short-side activity)."],
+          ["Up (>= +0.25%)", "Down (<= -1.0%)", "Short Covering", "Existing shorts closing positions into rising price."],
+          ["Down (<= -0.25%)", "Down (<= -1.0%)", "Long Unwinding", "Existing longs closing positions into falling price."]
+        ]
+      },
+      "checklist": "EOD OI Checklist: Check FINAL/STALE date · Confirm liquid contract (OI & Volume > 0) · Read Futures Buildup + 20D OI Spike · Check Near/Next Rollover near expiry · Inspect Highest CE/PE OI Walls & Max Pain · Remember IV/Greeks are model estimates."
     }
   ]
 }

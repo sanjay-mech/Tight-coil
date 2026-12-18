@@ -5,6 +5,11 @@ on:
     # Mon-Fri after 7 PM IST (19:00 IST = 13:30 UTC)
     - cron: "30 13 * * 1-5"
   workflow_dispatch:
+    inputs:
+      run_oi:
+        description: "Run EOD F&O OI ingestion & health update"
+        required: false
+        default: "true"
 
 permissions:
   contents: write
@@ -90,6 +95,9 @@ jobs:
         run: |
           python sector_export.py
           python fii_dii_export.py || true
+          if [ "${{ inputs.run_oi || 'true' }}" = "true" ]; then
+            python oi_export.py --public-oi --send-digest || true
+          fi
 
       - name: Save sector 1D close cache
         if: always() && steps.holiday_check.outputs.skip != 'true'
@@ -112,6 +120,7 @@ jobs:
             cp -a docs/data/sector/. ../wt_sector/docs/data/sector/
             [ -f docs/data/quotes.json ] && cp -a docs/data/quotes.json ../wt_sector/docs/data/quotes.json || true
             [ -f docs/data/fii_dii.json ] && cp -a docs/data/fii_dii.json ../wt_sector/docs/data/fii_dii.json || true
+            if [ -d docs/data/oi ]; then mkdir -p ../wt_sector/docs/data/oi && cp -a docs/data/oi/. ../wt_sector/docs/data/oi/; fi
             (
               cd ../wt_sector
               git config user.name "github-actions[bot]"
@@ -119,6 +128,7 @@ jobs:
               git add docs/data/sector
               [ -f docs/data/quotes.json ] && git add docs/data/quotes.json || true
               [ -f docs/data/fii_dii.json ] && git add docs/data/fii_dii.json || true
+              [ -d docs/data/oi ] && git add docs/data/oi || true
               if git diff --cached --quiet; then
                 echo "No changes in docs/data/sector to commit on data branch."
               else
