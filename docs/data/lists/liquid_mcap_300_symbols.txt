@@ -1,4 +1,4 @@
-# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-18 11:21:35 IST
+# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-18 12:21:49 IST
 360ONE
 3BBLACKBIO
 3MINDIA
@@ -1123,6 +1123,7 @@ RAYMONDLSL
 RAYMONDREL
 RBA
 RBLBANK
+RBZJEWEL
 RCF
 RECLTD
 REDINGTON
