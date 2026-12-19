@@ -483,21 +483,36 @@
               <div class="table-scroll" style="margin-top:12px;">
                 <table class="data-table">
                   <caption class="sr-only">Index Futures participant daily long and short OI flow</caption>
-                  <thead><tr><th scope="col">Participant</th><th scope="col" class="r">Long Chg</th><th scope="col" class="r">Short Chg</th><th scope="col" class="r">Net (T)</th><th scope="col" class="r">Net Chg</th><th scope="col">Direction</th></tr></thead>
+                  <thead><tr>
+                    <th scope="col">Participant</th>
+                    <th scope="col" class="r" title="Change in Long (Buy) contracts: + new longs added, - longs closed">Long Chg</th>
+                    <th scope="col" class="r" title="Change in Short (Sell) contracts: + new shorts added (red), - shorts covered/closed (green)">Short Chg</th>
+                    <th scope="col" class="r" title="Today's total net position (Total Long - Total Short)">Net (T)</th>
+                    <th scope="col" class="r" title="Today's net shift = Long Chg - Short Chg">Net Chg</th>
+                    <th scope="col" title="net bought if Net Chg > 0, net sold if Net Chg < 0">Direction</th>
+                  </tr></thead>
                   <tbody>
                     ${idxFut.rows.map((r) => `
                       <tr>
                         <td><strong>${esc(r.participant)}</strong></td>
-                        <td class="r num ${r.long_chg >= 0 ? "pos" : "neg"}">${fmtSigned(r.long_chg)}</td>
-                        <td class="r num ${r.short_chg >= 0 ? "pos" : "neg"}">${fmtSigned(r.short_chg)}</td>
+                        <td class="r num ${r.long_chg >= 0 ? "pos" : "neg"}" title="${r.long_chg >= 0 ? "New longs added" : "Longs closed"}">${fmtSigned(r.long_chg)}</td>
+                        <td class="r num ${r.short_chg > 0 ? "neg" : (r.short_chg < 0 ? "pos" : "")}" title="${r.short_chg > 0 ? "New shorts added" : (r.short_chg < 0 ? "Shorts covered/closed" : "Unchanged")}">${fmtSigned(r.short_chg)}</td>
                         <td class="r num">${fmtSigned(r.net_t)}</td>
                         <td class="r num ${r.net_chg >= 0 ? "pos" : "neg"}">${fmtSigned(r.net_chg)}</td>
                         <td><span class="idx-chip">${esc(r.stance)}</span></td>
                       </tr>`).join("")}
                   </tbody>
+                  ${idxFut.totals ? `<tfoot><tr style="border-top:2px solid var(--edge);font-weight:700;">
+                    <td>Total (Check)</td>
+                    <td class="r num">${fmtSigned(idxFut.totals.total_long_chg)}</td>
+                    <td class="r num">${fmtSigned(idxFut.totals.total_short_chg)}</td>
+                    <td class="r num">&mdash;</td>
+                    <td class="r num">0</td>
+                    <td class="hint" style="font-size:11px;">${recon ? esc(recon.status) : ""}</td>
+                  </tr></tfoot>` : ""}
                 </table>
               </div>
-              <p class="hint" style="font-size:11px;margin:4px 0 0 0;"><strong>Plain read:</strong> ${esc(idxFut.plain_read || "")} (Contracts; educational vocabulary only.)</p>
+              <p class="hint" style="font-size:11px;margin:4px 0 0 0;"><strong>Plain read:</strong> ${esc(idxFut.plain_read || "")} (Short Chg: <span class="neg">+</span> shorts added, <span class="pos">-</span> shorts closed. Contracts; educational only.)</p>
             ` : ""}
 
             ${d.daily_note ? `
