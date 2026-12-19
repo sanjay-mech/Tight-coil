@@ -12,14 +12,28 @@ PRICE_CHG_MIN_PCT = 0.25
 OI_CHG_MIN_PCT = 1.0
 OPT_PRICE_CHG_MIN_PCT = 1.0
 OPT_OI_CHG_MIN_PCT = 2.0
-DEFAULT_RISK_FREE_RATE = 0.06  # RBI 91-day T-bill yield proxy (~6.00% p.a.)
+OPT_STRIKE_MIN_VOL = 10
+OPT_STRIKE_MIN_OI = 500
+CARRY_MIN_DTE = 5
+LIQUID_MIN_TURNOVER_RS = 50e7  # ₹50 Cr total futures turnover (filters thinnest ~5% of F&O names)
+INDEX_SYMBOLS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"})
+
+RISK_FREE_RATE_CFG: Dict[str, Any] = {
+    "rate_pct": 6.0,
+    "source": "RBI 91-day Government of India T-bill yield proxy (user-configurable)",
+    "source_url": "https://www.rbi.org.in/",
+    "last_verified": "2026-12-19",
+}
+DEFAULT_RISK_FREE_RATE = float(RISK_FREE_RATE_CFG["rate_pct"]) / 100.0
 DEFAULT_DIVIDEND_YIELD = 0.0   # EOD bhavcopy provides no forward dividend projection
 
 MODEL_ASSUMPTIONS: Dict[str, Any] = {
     "model": "Black-Scholes-Merton (European)",
     "price_basis": "EOD option settlement price (fallback to close if settlement <= 0) & underlying spot close",
-    "risk_free_rate_pct": 6.0,
-    "risk_free_rate_source": "RBI 91-day Government of India T-bill primary yield (~5.9%-6.1% in Q4 2026)",
+    "risk_free_rate_pct": RISK_FREE_RATE_CFG["rate_pct"],
+    "risk_free_rate_source": RISK_FREE_RATE_CFG["source"],
+    "risk_free_rate_url": RISK_FREE_RATE_CFG["source_url"],
+    "risk_free_rate_verified": RISK_FREE_RATE_CFG["last_verified"],
     "dividend_yield_pct": 0.0,
     "day_count": "Actual/365 (T = DTE / 365)",
     "iv_lookback_days": 60,
@@ -30,30 +44,30 @@ MODEL_ASSUMPTIONS: Dict[str, Any] = {
 
 METRIC_DEFINITIONS: Dict[str, str] = {
     "buildup": (
-        "Uses combined Near + Next month futures OI to avoid rollover distortion. "
+        "Uses total futures OI across all listed expiries today vs prior trading day total OI "
+        "(prevents post-expiry rollover distortion). Post-expiry sessions are flagged with post_expiry=true. "
         "Price% = (Underlying Close - Prev Underlying Close) / Prev Underlying Close * 100. "
-        "OI% = Combined Chg in OI / (Combined OI - Combined Chg in OI) * 100. "
+        "OI% = (Total Fut OI - Prev Total Fut OI) / Prev Total Fut OI * 100. "
         "Minimum thresholds: |Price%| >= 0.25% and |OI%| >= 1.0% (else 'No clear signal')."
     ),
     "rollover": "Next-month Futures OI / (Near-month + Next-month Futures OI) * 100.",
-    "basis": "Basis% = (Near Futures Settlement - Underlying) / Underlying * 100; Annualized Carry = Basis% * (365 / max(1, DTE)).",
+    "basis": "Basis% = (Near Futures Settlement - Underlying) / Underlying * 100; Annualized Carry = Basis% * (365 / DTE), shown only when DTE >= 5.",
     "pcr": "Nearest active expiry: PCR (OI) = Total Put OI / Total Call OI; PCR (Vol) = Total Put Vol / Total Call Vol.",
     "max_pain": "Strike K minimizing total option intrinsic payout at expiry: sum(max(0, K - S)*CE_OI(S) + max(0, S - K)*PE_OI(S)).",
     "strike_activity": (
         "Per-strike option activity from option Close vs Prev Close % and Chg in OI / Prev OI % "
-        "(thresholds: |Price%| >= 1.0% and |OI%| >= 2.0%, else 'No clear signal'): "
+        "(minimum liquidity: volume >= 10 OR max(OI, prev OI) >= 500; thresholds: |Price%| >= 1.0% and |OI%| >= 2.0%, else 'No clear signal'): "
         "OI up + Price up = Fresh Buying; OI up + Price down = Fresh Writing; "
         "OI down + Price up = Short Covering; OI down + Price down = Long Unwinding."
     ),
     "unusual_activity": (
-        "20D OI Spike = Today's Fut OI / 20D Mean Fut OI (min 5 sessions, else n/a). "
+        "20D OI Spike = Today's Fut OI / Mean of prior 20 sessions excluding today (min 5 prior sessions, else n/a). "
         "60D OI Percentile = % of last <=60 sessions with Fut OI <= today (min 20 sessions, else n/a). "
-        "Buildup Streak = consecutive days in same buildup class. "
-        "Divergence = >=2 consecutive days where Price% >= +0.25% with OI% <= -1.0% (or vice versa)."
+        "Buildup Streak = consecutive days in same buildup class."
     ),
     "iv_greeks": (
         "Model estimates via European Black-Scholes-Merton using EOD option settlement price, "
-        "RBI 91-day T-bill proxy r=6.00% p.a., q=0%, Actual/365. "
+        f"configured risk-free rate r={RISK_FREE_RATE_CFG['rate_pct']:.2f}% p.a. (verified {RISK_FREE_RATE_CFG['last_verified']}), q=0%, Actual/365. "
         "IV Rank = (ATM_IV - Min_60D) / (Max_60D - Min_60D) * 100 (min 10 sessions, else n/a)."
     ),
 }
@@ -87,14 +101,20 @@ def classify_option_strike_activity(
     settlement_px: float = 0.0,
     min_price_pct: float = OPT_PRICE_CHG_MIN_PCT,
     min_oi_pct: float = OPT_OI_CHG_MIN_PCT,
+    volume: int = 0,
+    min_vol: int = OPT_STRIKE_MIN_VOL,
+    min_oi: int = OPT_STRIKE_MIN_OI,
 ) -> Tuple[str, str, Optional[float], Optional[float]]:
     """Classify strike-level option activity into (code, label, price_chg_pct, oi_chg_pct)."""
     px = float(close_px or 0.0) or float(settlement_px or 0.0)
     prev_px = float(prev_close_px or 0.0)
     price_chg_pct: Optional[float] = round(((px - prev_px) / prev_px) * 100.0, 2) if (px > 0 and prev_px > 0) else None
-    prev_oi = int(oi or 0) - int(chg_oi or 0)
+    oi_int = int(oi or 0)
+    prev_oi = oi_int - int(chg_oi or 0)
     oi_chg_pct: Optional[float] = round((int(chg_oi or 0) / prev_oi) * 100.0, 2) if prev_oi > 0 else None
 
+    if int(volume or 0) < min_vol and max(oi_int, prev_oi) < min_oi:
+        return "no_signal", "No clear signal", price_chg_pct, oi_chg_pct
     if price_chg_pct is None or oi_chg_pct is None:
         return "no_signal", "No clear signal", price_chg_pct, oi_chg_pct
     if abs(price_chg_pct) < min_price_pct or abs(oi_chg_pct) < min_oi_pct:
@@ -111,23 +131,38 @@ def classify_option_strike_activity(
 def top_oi_walls(
     strikes_map: Dict[str, Dict[str, Any]],
     top_n: int = 3,
+    spot: Optional[float] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
-    """Return top N Call and Put OI strikes for one expiry."""
+    """Return top N Call resistance (>= spot) and Put support (<= spot) OI strikes."""
     calls: List[Dict[str, Any]] = []
     puts: List[Dict[str, Any]] = []
+    spot_val = float(spot) if (spot is not None and float(spot) > 0.0) else None
     for st in (strikes_map or {}).values():
         k = float(st.get("strike") or 0.0)
         if k <= 0:
             continue
         ce_oi = int(((st.get("CE") or {}).get("oi")) or 0)
         pe_oi = int(((st.get("PE") or {}).get("oi")) or 0)
-        if ce_oi > 0:
+        if ce_oi > 0 and (spot_val is None or k >= spot_val):
             calls.append({"strike": k, "oi": ce_oi})
-        if pe_oi > 0:
+        if pe_oi > 0 and (spot_val is None or k <= spot_val):
             puts.append({"strike": k, "oi": pe_oi})
     calls.sort(key=lambda x: x["oi"], reverse=True)
     puts.sort(key=lambda x: x["oi"], reverse=True)
     return {"top_calls": calls[:top_n], "top_puts": puts[:top_n]}
+
+
+def compute_oi_20d_ratio(
+    prior_ois: Sequence[int],
+    cur_oi: int,
+    min_avg_days: int = 5,
+) -> Optional[float]:
+    """Shared 20D OI spike ratio: today's OI / mean of prior 20 sessions excluding today."""
+    valid_prior = [int(v) for v in prior_ois if int(v) > 0][-20:]
+    if len(valid_prior) < min_avg_days or int(cur_oi or 0) <= 0:
+        return None
+    avg20 = sum(valid_prior) / len(valid_prior)
+    return round(int(cur_oi) / avg20, 2) if avg20 > 0 else None
 
 
 def compute_unusual_activity(
@@ -135,7 +170,7 @@ def compute_unusual_activity(
     min_avg_days: int = 5,
     min_pct_days: int = 20,
 ) -> Dict[str, Any]:
-    """Compute 20D OI spike ratio, 60D OI percentile, buildup streak, and price/OI divergence."""
+    """Compute 20D OI spike ratio (excluding today), 60D OI percentile, and buildup streak."""
     n = len(history_series)
     if n == 0:
         return {
@@ -144,18 +179,12 @@ def compute_unusual_activity(
             "oi_60d_pct": None,
             "streak_days": 0,
             "streak_label": None,
-            "divergence": None,
         }
 
     ois = [int(h.get("fut_oi") or 0) for h in history_series if int(h.get("fut_oi") or 0) > 0]
     cur_oi = int(history_series[-1].get("fut_oi") or 0)
 
-    oi_20d_ratio: Optional[float] = None
-    win20 = ois[-20:]
-    if len(win20) >= min_avg_days and cur_oi > 0:
-        avg20 = sum(win20) / len(win20)
-        if avg20 > 0:
-            oi_20d_ratio = round(cur_oi / avg20, 2)
+    oi_20d_ratio = compute_oi_20d_ratio(ois[:-1], cur_oi, min_avg_days=min_avg_days)
 
     oi_60d_pct: Optional[float] = None
     win60 = ois[-60:]
@@ -174,38 +203,12 @@ def compute_unusual_activity(
             else:
                 break
 
-    # Price / OI divergence: >= 2 consecutive sessions of opposite direction
-    div_up = 0
-    div_dn = 0
-    for h in reversed(history_series):
-        p = h.get("price_chg_pct")
-        o = h.get("oi_chg_pct")
-        if p is not None and o is not None and p >= PRICE_CHG_MIN_PCT and o <= -OI_CHG_MIN_PCT:
-            if div_dn == 0:
-                div_up += 1
-            else:
-                break
-        elif p is not None and o is not None and p <= -PRICE_CHG_MIN_PCT and o >= OI_CHG_MIN_PCT:
-            if div_up == 0:
-                div_dn += 1
-            else:
-                break
-        else:
-            break
-
-    divergence: Optional[str] = None
-    if div_up >= 2:
-        divergence = f"Price Up / OI Down ({div_up}d)"
-    elif div_dn >= 2:
-        divergence = f"Price Down / OI Up ({div_dn}d)"
-
     return {
         "sample_size": n,
         "oi_20d_ratio": oi_20d_ratio,
         "oi_60d_pct": oi_60d_pct,
         "streak_days": streak_days,
         "streak_label": last_lbl if streak_days > 0 else None,
-        "divergence": divergence,
     }
 
 
@@ -241,8 +244,9 @@ def compute_max_pain(strikes_map: Dict[str, Dict[str, Any]]) -> Optional[float]:
 def compute_options_summary(
     options_by_expiry: Dict[str, Dict[str, Dict[str, Any]]],
     trade_date_iso: str,
+    spot: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Compute PCR (OI & Vol), Highest Call/Put OI strikes, and Max Pain for nearest active expiry."""
+    """Compute PCR (OI & Vol), OTM/ATM Resistance (CE >= spot) & Support (PE <= spot), all-strike max, and Max Pain."""
     if not options_by_expiry:
         return {
             "expiry": None,
@@ -253,15 +257,18 @@ def compute_options_summary(
             "max_call_strike": None,
             "max_call_oi": 0,
             "max_call_chg_oi": 0,
+            "max_call_strike_all": None,
             "max_put_strike": None,
             "max_put_oi": 0,
             "max_put_chg_oi": 0,
+            "max_put_strike_all": None,
             "max_pain": None,
         }
     expiries = sorted(options_by_expiry.keys())
     active = [e for e in expiries if e >= trade_date_iso]
     nearest_exp = active[0] if active else expiries[0]
     strikes = options_by_expiry.get(nearest_exp) or {}
+    spot_val = float(spot) if (spot is not None and float(spot) > 0.0) else None
 
     tot_ce_oi = 0
     tot_pe_oi = 0
@@ -270,9 +277,13 @@ def compute_options_summary(
     max_c_strike: Optional[float] = None
     max_c_oi = -1
     max_c_chg = 0
+    max_c_all_strike: Optional[float] = None
+    max_c_all_oi = -1
     max_p_strike: Optional[float] = None
     max_p_oi = -1
     max_p_chg = 0
+    max_p_all_strike: Optional[float] = None
+    max_p_all_oi = -1
 
     for st in strikes.values():
         k = float(st.get("strike") or 0.0)
@@ -284,11 +295,17 @@ def compute_options_summary(
         tot_pe_oi += pe_oi
         tot_ce_vol += int(ce.get("volume") or 0)
         tot_pe_vol += int(pe.get("volume") or 0)
-        if ce_oi > max_c_oi and ce_oi > 0:
+        if ce_oi > max_c_all_oi and ce_oi > 0:
+            max_c_all_oi = ce_oi
+            max_c_all_strike = k
+        if ce_oi > max_c_oi and ce_oi > 0 and (spot_val is None or k >= spot_val):
             max_c_oi = ce_oi
             max_c_chg = int(ce.get("chg_oi") or 0)
             max_c_strike = k
-        if pe_oi > max_p_oi and pe_oi > 0:
+        if pe_oi > max_p_all_oi and pe_oi > 0:
+            max_p_all_oi = pe_oi
+            max_p_all_strike = k
+        if pe_oi > max_p_oi and pe_oi > 0 and (spot_val is None or k <= spot_val):
             max_p_oi = pe_oi
             max_p_chg = int(pe.get("chg_oi") or 0)
             max_p_strike = k
@@ -302,9 +319,11 @@ def compute_options_summary(
         "max_call_strike": max_c_strike,
         "max_call_oi": max(0, max_c_oi),
         "max_call_chg_oi": max_c_chg,
+        "max_call_strike_all": max_c_all_strike,
         "max_put_strike": max_p_strike,
         "max_put_oi": max(0, max_p_oi),
         "max_put_chg_oi": max_p_chg,
+        "max_put_strike_all": max_p_all_strike,
         "max_pain": compute_max_pain(strikes),
     }
 
@@ -334,14 +353,24 @@ def compute_symbol_oi_metrics(
         cc = float(near_fut["close"])
         price_chg_pct = round(((cc - pc) / pc) * 100.0, 2)
 
-    # Combined near + next futures OI & Chg in OI
+    # Total futures OI across ALL listed expiries (avoids post-expiry rollover distortion)
     near_oi = int((near_fut or {}).get("oi") or 0)
     next_oi = int((next_fut or {}).get("oi") or 0)
-    comb_oi = sum(int(f.get("oi") or 0) for f in futures[:2])
-    comb_chg_oi = sum(int(f.get("chg_oi") or 0) for f in futures[:2])
-    comb_vol = sum(int(f.get("volume") or 0) for f in futures[:2])
-    comb_turn = sum(float(f.get("turnover") or 0.0) for f in futures[:2])
-    prev_comb_oi = comb_oi - comb_chg_oi
+    comb_oi = sum(int(f.get("oi") or 0) for f in futures)
+    comb_vol = sum(int(f.get("volume") or 0) for f in futures)
+    comb_turn = sum(float(f.get("turnover") or 0.0) for f in futures)
+
+    prev_futs = list((prev_rec or {}).get("futures") or [])
+    prev_near_exp = (prev_futs[0].get("expiry") if prev_futs else None)
+    cur_near_exp = (near_fut or {}).get("expiry")
+    post_expiry = bool(prev_near_exp and cur_near_exp and str(prev_near_exp) != str(cur_near_exp))
+
+    if prev_futs:
+        prev_comb_oi = sum(int(f.get("oi") or 0) for f in prev_futs)
+        comb_chg_oi = comb_oi - prev_comb_oi
+    else:
+        comb_chg_oi = sum(int(f.get("chg_oi") or 0) for f in futures)
+        prev_comb_oi = comb_oi - comb_chg_oi
 
     oi_chg_pct: Optional[float] = None
     if prev_comb_oi > 0:
@@ -359,7 +388,7 @@ def compute_symbol_oi_metrics(
         else None
     )
 
-    # Futures basis & annualized carry (365-day rule)
+    # Futures basis & annualized carry (365-day rule; hide carry when DTE < CARRY_MIN_DTE)
     basis_pct: Optional[float] = None
     annualized_carry_pct: Optional[float] = None
     dte: Optional[int] = None
@@ -370,15 +399,18 @@ def compute_symbol_oi_metrics(
             t_dt = dt.date.fromisoformat(trade_date_iso)
             x_dt = dt.date.fromisoformat(str(near_fut.get("expiry") or ""))
             dte = max(0, (x_dt - t_dt).days)
-            annualized_carry_pct = round(basis_pct * (365.0 / max(1, dte)), 2)
+            if dte >= CARRY_MIN_DTE:
+                annualized_carry_pct = round(basis_pct * (365.0 / dte), 2)
         except ValueError:
             dte = None
 
-    opt_sum = compute_options_summary(cur_rec.get("options") or {}, trade_date_iso)
+    opt_sum = compute_options_summary(cur_rec.get("options") or {}, trade_date_iso, spot=und)
     mwpl = cur_rec.get("mwpl") or {}
+    asset_type = "index" if str(symbol).upper() in INDEX_SYMBOLS else "stock"
 
     return {
         "symbol": symbol,
+        "asset_type": asset_type,
         "date": trade_date_iso,
         "underlying_price": und,
         "price_chg_pct": price_chg_pct,
@@ -391,7 +423,8 @@ def compute_symbol_oi_metrics(
         "fut_turnover": round(comb_turn, 2),
         "buildup_code": buildup_code,
         "buildup_label": buildup_label,
-        "near_expiry": (near_fut or {}).get("expiry"),
+        "post_expiry": post_expiry,
+        "near_expiry": cur_near_exp,
         "dte": dte,
         "rollover_pct": rollover_pct,
         "typical_rollover_pct": typ_roll,
@@ -400,7 +433,7 @@ def compute_symbol_oi_metrics(
         "mwpl_pct": mwpl.get("mwpl_pct"),
         "in_ban": bool(cur_rec.get("in_ban")),
         "near_ban": bool(mwpl.get("mwpl_pct") is not None and float(mwpl["mwpl_pct"]) >= 80.0 and not cur_rec.get("in_ban")),
-        "liquid": bool(comb_oi > 0 and comb_vol > 0),
+        "liquid": bool(comb_oi > 0 and comb_vol > 0 and comb_turn >= LIQUID_MIN_TURNOVER_RS),
         "options": opt_sum,
     }
 

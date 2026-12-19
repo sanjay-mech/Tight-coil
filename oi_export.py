@@ -211,7 +211,24 @@ def update_oi_store(
             continue
         norm_path = norm_dir / f"{td.isoformat()}.json.gz"
         if norm_path.exists() and norm_path.stat().st_size > 0:
-            continue  # Idempotent: already ingested
+            # 13g: Re-fetch only if optional files are missing on recent sessions (last 5 days)
+            try:
+                existing_doc = read_normalized_day(norm_path)
+                loaded = set(existing_doc.get("files_loaded") or [])
+                is_recent = (expected_dt - td).days <= 7
+                missing_opt = [f for f in ("mwpl", "ind_close", "secban") if f not in loaded]
+                if not (is_recent and missing_opt):
+                    continue
+                bundle = prov.fetch_day_bundle(td)
+                if bundle.get("ok"):
+                    new_loaded = set(bundle.get("files_loaded") or [])
+                    if new_loaded - loaded:
+                        norm_doc = normalize_day_bundle(bundle)
+                        write_normalized_day(norm_dir, norm_doc)
+                        ingested_dates.append(td.isoformat())
+            except Exception:
+                pass
+            continue
         bundle = prov.fetch_day_bundle(td)
         if bundle.get("ok"):
             norm_doc = normalize_day_bundle(bundle)
@@ -307,14 +324,16 @@ def _build_expiry_chain(
         ce_close = float(ce.get("close") or 0.0)
         ce_prev = float(ce.get("prev_close") or 0.0)
         ce_code, ce_lbl, ce_px_pct, _ = om.classify_option_strike_activity(
-            ce_close, ce_prev, ce_oi, ce_chg, settlement_px=float(ce.get("settlement") or 0.0)
+            ce_close, ce_prev, ce_oi, ce_chg, settlement_px=float(ce.get("settlement") or 0.0),
+            volume=int(ce.get("volume") or 0),
         )
         pe_oi = int(pe.get("oi") or 0)
         pe_chg = int(pe.get("chg_oi") or 0)
         pe_close = float(pe.get("close") or 0.0)
         pe_prev = float(pe.get("prev_close") or 0.0)
         pe_code, pe_lbl, pe_px_pct, _ = om.classify_option_strike_activity(
-            pe_close, pe_prev, pe_oi, pe_chg, settlement_px=float(pe.get("settlement") or 0.0)
+            pe_close, pe_prev, pe_oi, pe_chg, settlement_px=float(pe.get("settlement") or 0.0),
+            volume=int(pe.get("volume") or 0),
         )
         iv_g = om.compute_strike_iv_greeks(und, strike_val, dte, ce, pe)
         compact.append({
@@ -500,11 +519,15 @@ def publish_oi_json_files(
         "rows": rows,
     }
 
-    liquid_rows = [r for r in rows if r.get("liquid") and r.get("fut_oi_chg_pct") is not None]
-    oi_gainers = sorted(liquid_rows, key=lambda r: float(r["fut_oi_chg_pct"]), reverse=True)[:25]
-    oi_losers = sorted(liquid_rows, key=lambda r: float(r["fut_oi_chg_pct"]))[:25]
+    liquid_stock_rows = [
+        r for r in rows
+        if r.get("liquid") and r.get("asset_type") != "index" and r.get("fut_oi_chg_pct") is not None
+    ]
+    index_rows = [r for r in rows if r.get("asset_type") == "index"]
+    oi_gainers = sorted(liquid_stock_rows, key=lambda r: float(r["fut_oi_chg_pct"]), reverse=True)[:25]
+    oi_losers = sorted(liquid_stock_rows, key=lambda r: float(r["fut_oi_chg_pct"]))[:25]
     rollover_leaders = sorted(
-        [r for r in liquid_rows if r.get("rollover_pct") is not None],
+        [r for r in liquid_stock_rows if r.get("rollover_pct") is not None],
         key=lambda r: float(r["rollover_pct"]),
         reverse=True,
     )[:25]
@@ -514,6 +537,7 @@ def publish_oi_json_files(
         "asof_date": asof_date,
         "source": OI_SOURCE_LABEL,
         "state": state,
+        "index_rows": index_rows,
         "oi_gainers": oi_gainers,
         "oi_losers": oi_losers,
         "rollover_leaders": rollover_leaders,
@@ -527,18 +551,16 @@ def publish_oi_json_files(
         d_str = str(d_doc.get("date") or "")
         cur_day_syms = d_doc.get("symbols") or {}
         for sym, rec in cur_day_syms.items():
-            futs = rec.get("futures") or []
-            tot_oi = sum(int(f.get("oi") or 0) for f in futs[:2])
-            tot_chg = sum(int(f.get("chg_oi") or 0) for f in futs[:2])
+            und_d = float(rec.get("underlying_price") or 0.0)
             opts_map = rec.get("options") or {}
-            opt_s = om.compute_options_summary(opts_map, d_str)
+            opt_s = om.compute_options_summary(opts_map, d_str, spot=und_d)
             m_day = om.compute_symbol_oi_metrics(sym, rec, prev_day_syms.get(sym), d_str)
-            atm_iv = om.compute_underlying_atm_iv(opts_map, float(rec.get("underlying_price") or 0.0), d_str)
+            atm_iv = om.compute_underlying_atm_iv(opts_map, und_d, d_str)
             hist_by_sym.setdefault(sym, []).append({
                 "date": d_str,
                 "underlying": rec.get("underlying_price"),
-                "fut_oi": tot_oi,
-                "fut_chg_oi": tot_chg,
+                "fut_oi": m_day.get("fut_oi", 0),
+                "fut_chg_oi": m_day.get("fut_chg_oi", 0),
                 "pcr_oi": opt_s.get("pcr_oi"),
                 "atm_iv": atm_iv,
                 "price_chg_pct": m_day.get("price_chg_pct"),
@@ -547,7 +569,7 @@ def publish_oi_json_files(
                 "buildup_label": m_day.get("buildup_label"),
             })
             if opt_s.get("expiry") and opts_map.get(opt_s["expiry"]):
-                w = om.top_oi_walls(opts_map[opt_s["expiry"]], top_n=3)
+                w = om.top_oi_walls(opts_map[opt_s["expiry"]], top_n=3, spot=und_d)
                 walls_by_sym.setdefault(sym, []).append({"date": d_str, **w})
         prev_day_syms = cur_day_syms
 

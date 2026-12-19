@@ -35,6 +35,14 @@ def _mean_and_ci95(vals: Sequence[float]) -> Tuple[Optional[float], Optional[flo
     return round(mu, 3), round(1.96 * se, 3)
 
 
+def _date_level_means(rows: Sequence[Dict[str, Any]], key: str) -> List[float]:
+    by_date: Dict[str, List[float]] = {}
+    for r in rows:
+        d = str(r["date"])
+        by_date.setdefault(d, []).append(float(r[key]))
+    return [sum(vs) / len(vs) for _, vs in sorted(by_date.items()) if vs]
+
+
 def _summarize_bucket(rows: Sequence[Dict[str, Any]], horizons: Tuple[int, ...] = (1, 3, 5)) -> Dict[str, Any]:
     dates = sorted({str(r["date"]) for r in rows})
     mid = len(dates) // 2
@@ -46,26 +54,30 @@ def _summarize_bucket(rows: Sequence[Dict[str, Any]], horizons: Tuple[int, ...] 
         abs_key = f"ret_{h}d_abs"
         rel_key = f"ret_{h}d_rel"
         valid = [r for r in rows if r.get(abs_key) is not None and r.get(rel_key) is not None]
-        abs_vals = [float(r[abs_key]) for r in valid]
-        rel_vals = [float(r[rel_key]) for r in valid]
-        m_abs, ci_abs = _mean_and_ci95(abs_vals)
-        m_rel, ci_rel = _mean_and_ci95(rel_vals)
+        # 13j: Date-level cross-sectional mean first, then CI across dates (effective sample = n_dates)
+        date_abs = _date_level_means(valid, abs_key)
+        date_rel = _date_level_means(valid, rel_key)
+        n_dates = len(date_abs)
+        m_abs, ci_abs = _mean_and_ci95(date_abs)
+        m_rel, ci_rel = _mean_and_ci95(date_rel)
 
         early = [r for r in valid if r["date"] in early_dates]
         late = [r for r in valid if r["date"] in late_dates]
-        e_abs, _ = _mean_and_ci95([float(r[abs_key]) for r in early])
-        e_rel, _ = _mean_and_ci95([float(r[rel_key]) for r in early])
-        l_abs, _ = _mean_and_ci95([float(r[abs_key]) for r in late])
-        l_rel, _ = _mean_and_ci95([float(r[rel_key]) for r in late])
+        e_abs, _ = _mean_and_ci95(_date_level_means(early, abs_key))
+        e_rel, _ = _mean_and_ci95(_date_level_means(early, rel_key))
+        l_abs, _ = _mean_and_ci95(_date_level_means(late, abs_key))
+        l_rel, _ = _mean_and_ci95(_date_level_means(late, rel_key))
 
         out["horizons"][f"{h}d"] = {
             "n": len(valid),
+            "n_dates": n_dates,
+            "insufficient_history": n_dates < 10,
             "mean_abs_pct": m_abs,
             "ci95_abs_pct": ci_abs,
             "mean_rel_pct": m_rel,
             "ci95_rel_pct": ci_rel,
-            "earlier": {"n": len(early), "mean_abs_pct": e_abs, "mean_rel_pct": e_rel},
-            "later": {"n": len(late), "mean_abs_pct": l_abs, "mean_rel_pct": l_rel},
+            "earlier": {"n": len(early), "n_dates": len({r["date"] for r in early}), "mean_abs_pct": e_abs, "mean_rel_pct": e_rel},
+            "later": {"n": len(late), "n_dates": len({r["date"] for r in late}), "mean_abs_pct": l_abs, "mean_rel_pct": l_rel},
         }
     return out
 
@@ -104,15 +116,13 @@ def build_oi_research_report(
         for sym, rec in syms.items():
             und = float(rec.get("underlying_price") or 0.0)
             futs = rec.get("futures") or []
-            comb_oi = sum(int(f.get("oi") or 0) for f in futs[:2])
+            comb_oi = sum(int(f.get("oi") or 0) for f in futs)
             hist_list = fut_oi_hist.setdefault(sym, [])
 
             if i >= 1 and und > 0.0:
                 m = om.compute_symbol_oi_metrics(sym, rec, prev_syms.get(sym), d_str)
                 if m.get("liquid"):
-                    prior_20 = hist_list[-20:]
-                    mean_20 = (sum(prior_20) / len(prior_20)) if len(prior_20) >= 5 else 0.0
-                    oi_ratio = (comb_oi / mean_20) if mean_20 > 0 else None
+                    oi_ratio = om.compute_oi_20d_ratio(hist_list, comb_oi, min_avg_days=5)
 
                     row: Dict[str, Any] = {
                         "date": d_str,

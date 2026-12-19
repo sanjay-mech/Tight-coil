@@ -217,11 +217,12 @@ def test_slice2_oi_metrics_formulas_and_edge_cases() -> None:
     assert m["typical_rollover_pct"] == 40.0
     assert m["dte"] == 0
     assert m["basis_pct"] == 0.5
-    assert m["annualized_carry_pct"] == 182.5  # 0.5 * 365 / max(1, 0)
+    assert m["annualized_carry_pct"] is None  # 13d: hidden when DTE < 5
     assert m["near_ban"] is True
     assert m["options"]["pcr_oi"] == 2.5  # 50 / 20
     assert m["options"]["pcr_vol"] == 2.67  # 40 / 15
-    assert m["options"]["max_call_strike"] == 100.0
+    assert m["options"]["max_call_strike_all"] == 100.0
+    assert m["options"]["max_call_strike"] is None  # 13c: all strikes < spot 1000.0
     assert m["options"]["max_put_strike"] == 120.0
 
     # Zero Call OI edge case
@@ -325,9 +326,9 @@ def test_slice9_unusual_activity_streaks_and_divergence() -> None:
     assert res_short["sample_size"] == 2
     assert res_short["oi_20d_ratio"] is None and res_short["oi_60d_pct"] is None
     assert res_short["streak_days"] == 2 and res_short["streak_label"] == "Long Buildup"
-    assert res_short["divergence"] is None
+    assert "divergence" not in res_short
 
-    # 22-day history with 3d Price Up / OI Down divergence + OI spike
+    # 22-day history with 3d Short Covering streak + OI spike
     long_h = [
         {"fut_oi": 100000, "buildup_code": "no_signal", "buildup_label": "No clear signal", "price_chg_pct": 0.1, "oi_chg_pct": 0.2}
         for _ in range(19)
@@ -341,7 +342,7 @@ def test_slice9_unusual_activity_streaks_and_divergence() -> None:
     assert res_long["oi_20d_ratio"] > 1.4
     assert res_long["oi_60d_pct"] == 100.0
     assert res_long["streak_days"] == 3
-    assert res_long["divergence"] == "Price Up / OI Down (3d)"
+    assert "divergence" not in res_long
 
     # Slice 10: contract_value = lot_size * underlying_price
     m = om.compute_symbol_oi_metrics(
@@ -476,8 +477,8 @@ def test_slice12_research_report():
                     "underlying_price": px_a,
                     "lot_size": 100,
                     "futures": [
-                        {"expiry": "2026-11-16", "oi": int(oi_a * 0.25), "chg_oi": 5000, "volume": 1000, "settlement": px_a},
-                        {"expiry": "2026-12-31", "oi": int(oi_a * 0.75), "chg_oi": 1000, "volume": 500, "settlement": px_a + 1.0},
+                        {"expiry": "2026-11-16", "oi": int(oi_a * 0.25), "chg_oi": 5000, "volume": 1000, "turnover": 6e8, "settlement": px_a},
+                        {"expiry": "2026-12-31", "oi": int(oi_a * 0.75), "chg_oi": 1000, "volume": 500, "turnover": 2e8, "settlement": px_a + 1.0},
                     ],
                     "options": {},
                 },
@@ -485,8 +486,8 @@ def test_slice12_research_report():
                     "underlying_price": px_b,
                     "lot_size": 100,
                     "futures": [
-                        {"expiry": "2026-11-16", "oi": int(oi_b * 0.8), "chg_oi": 3000, "volume": 1000, "settlement": px_b},
-                        {"expiry": "2026-12-31", "oi": int(oi_b * 0.2), "chg_oi": 500, "volume": 500, "settlement": px_b + 1.0},
+                        {"expiry": "2026-11-16", "oi": int(oi_b * 0.8), "chg_oi": 3000, "volume": 1000, "turnover": 6e8, "settlement": px_b},
+                        {"expiry": "2026-12-31", "oi": int(oi_b * 0.2), "chg_oi": 500, "volume": 500, "turnover": 2e8, "settlement": px_b + 1.0},
                     ],
                     "options": {},
                 },
@@ -556,6 +557,209 @@ def test_slice7_oi_private_telegram_digest(tmp_path, monkeypatch):
     assert oe.send_oi_private_digest(tmp_path, summary_doc, leaders_doc, post_fn=_fake_post) is True
     assert len(sent_calls) == 1
     assert sent_calls[0][1]["chat_id"] == "priv_admin_111"
+
+
+def test_slice13a_ban_list_date_match(tmp_path, monkeypatch):
+    """13a: Ban list is only attached when its parsed date equals the trade date."""
+    import datetime as dt
+    import io, zipfile
+    import oi_provider as op
+
+    prov = op.NSEArchiveOIProvider(tmp_path / "raw", min_interval_s=0.0)
+    trade_dt = dt.date(2026, 12, 10)
+    udiff_csv = (
+        "TradDt,FinInstrmTp,TckrSymb,XpryDt,StrkPric,OptnTp,OpnPric,HghPric,LwPric,ClsPric,"
+        "LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,TtlTrfVal,NewBrdLotQty\n"
+        "2026-12-10,STF,RELIANCE,2026-12-29,0,,1250,1260,1240,1255,1255,1245,1246,1255,100000,5000,1000,100000000,500\n"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("fo.csv", udiff_csv)
+    udiff_zip = buf.getvalue()
+    # Stale/today's ban CSV dated 2026-12-18 when requesting 2026-12-10
+    stale_ban_csv = b"Securities in Ban For Trade Date 18-DEC-2026:\n1,SAIL\n"
+
+    def _fake_get(url):
+        if "BhavCopy" in url:
+            return udiff_zip
+        if "fo_secban.csv" in url:
+            return stale_ban_csv
+        return None
+
+    monkeypatch.setattr(prov, "_polite_get", _fake_get)
+    bundle = prov.fetch_day_bundle(trade_dt)
+    assert bundle["ban_symbols"] == []
+    assert "ban_unavailable" in bundle.get("errors", [])
+    assert "secban" not in bundle.get("files_loaded", [])
+
+
+def test_slice13b_post_expiry_total_futures_oi():
+    """13b: Buildup uses total futures OI across all expiries vs prev total OI + post_expiry flag."""
+    import oi_metrics as om
+
+    prev_rec = {
+        "underlying_price": 100.0,
+        "lot_size": 100,
+        "futures": [
+            {"expiry": "2026-11-26", "oi": 100000, "chg_oi": 0, "volume": 5000, "turnover": 6e8, "settlement": 100.0},
+            {"expiry": "2026-12-29", "oi": 80000, "chg_oi": 0, "volume": 3000, "turnover": 4e8, "settlement": 101.0},
+        ],
+        "options": {},
+    }
+    # Next day after expiry: 2026-11-26 expired, 2026-12-29 is now near, 2027-01-28 is new far.
+    # Total OI went 180000 -> 185000 (+2.78%), even though individual chg_oi sum is misleading.
+    cur_rec = {
+        "underlying_price": 102.0,
+        "lot_size": 100,
+        "futures": [
+            {"expiry": "2026-12-29", "oi": 120000, "chg_oi": 40000, "volume": 6000, "turnover": 7e8, "settlement": 102.5},
+            {"expiry": "2027-01-28", "oi": 65000, "chg_oi": 65000, "volume": 2000, "turnover": 2e8, "settlement": 103.5},
+        ],
+        "options": {},
+    }
+    m = om.compute_symbol_oi_metrics("TEST", cur_rec, prev_rec, "2026-11-27")
+    assert m["post_expiry"] is True
+    assert m["fut_oi"] == 185000
+    assert m["fut_chg_oi"] == 5000
+    assert m["fut_oi_chg_pct"] == round((5000 / 180000) * 100.0, 2)
+
+
+def test_slice13c_support_resistance_otm_split():
+    """13c: Resistance is highest Call OI >= spot; Support is highest Put OI <= spot."""
+    import oi_metrics as om
+
+    strikes_map = {
+        "1200": {"strike": 1200.0, "CE": {"oi": 500, "volume": 100, "chg_oi": 0}, "PE": {"oi": 4000, "volume": 500, "chg_oi": 100}},
+        "1250": {"strike": 1250.0, "CE": {"oi": 6000, "volume": 800, "chg_oi": 200}, "PE": {"oi": 3000, "volume": 400, "chg_oi": 50}},
+        "1300": {"strike": 1300.0, "CE": {"oi": 9000, "volume": 900, "chg_oi": 300}, "PE": {"oi": 500, "volume": 100, "chg_oi": 0}},
+        "1400": {"strike": 1400.0, "CE": {"oi": 2000, "volume": 200, "chg_oi": 0}, "PE": {"oi": 99999, "volume": 100, "chg_oi": 0}},
+    }
+    opt = om.compute_options_summary({"2026-12-29": strikes_map}, "2026-12-18", spot=1246.0)
+    assert opt["max_call_strike"] == 1300.0
+    assert opt["max_put_strike"] == 1200.0
+    assert opt["max_put_strike_all"] == 1400.0
+    walls = om.top_oi_walls(strikes_map, top_n=2, spot=1246.0)
+    assert walls["top_calls"][0]["strike"] == 1300.0
+    assert walls["top_puts"][0]["strike"] == 1200.0
+
+
+def test_slice13d_annualized_carry_min_dte():
+    """13d: Annualized carry is None (n/a) when DTE < 5 days."""
+    import oi_metrics as om
+
+    cur_rec = {
+        "underlying_price": 1000.0,
+        "lot_size": 100,
+        "futures": [{"expiry": "2026-12-20", "oi": 100000, "chg_oi": 1000, "volume": 5000, "turnover": 6e8, "settlement": 1005.0}],
+        "options": {},
+    }
+    m = om.compute_symbol_oi_metrics("TEST", cur_rec, None, "2026-12-18")
+    assert m["dte"] == 2
+    assert m["basis_pct"] == 0.5
+    assert m["annualized_carry_pct"] is None
+
+
+def test_slice13e_liquidity_turnover_threshold():
+    """13e: Thin contract with turnover below configured minimum is marked not liquid."""
+    import oi_metrics as om
+
+    thin_rec = {
+        "underlying_price": 100.0,
+        "lot_size": 100,
+        "futures": [{"expiry": "2026-12-29", "oi": 5000, "chg_oi": 100, "volume": 10, "turnover": 1e6, "settlement": 100.5}],
+        "options": {},
+    }
+    m = om.compute_symbol_oi_metrics("THIN", thin_rec, None, "2026-12-18")
+    assert m["liquid"] is False
+
+
+def test_slice13f_index_excluded_from_stock_leaderboards(tmp_path):
+    """13f: Index underlyings tagged as 'index' and excluded from stock OI leaderboards."""
+    import oi_export as oe
+
+    base = tmp_path
+    norm_dir = base / "cache" / "oi" / "normalized"
+    norm_dir.mkdir(parents=True)
+    doc = {
+        "date": "2026-12-18",
+        "files_loaded": ["udiff_fo"],
+        "symbols": {
+            "NIFTY": {"underlying_price": 25000.0, "lot_size": 75, "futures": [{"expiry": "2026-12-29", "oi": 500000, "chg_oi": 90000, "volume": 50000, "turnover": 5e10, "settlement": 25050.0}], "options": {}},
+            "RELIANCE": {"underlying_price": 1250.0, "lot_size": 500, "futures": [{"expiry": "2026-12-29", "oi": 200000, "chg_oi": 20000, "volume": 20000, "turnover": 2e9, "settlement": 1255.0}], "options": {}},
+        },
+        "indices": {},
+    }
+    oe.write_normalized_day(norm_dir, doc)
+    oe.publish_oi_json_files(base, {"latest_date": "2026-12-18", "state": "FINAL", "generated_at_ist": "2026-12-18 18:00 IST"}, public_enabled=True)
+    import json
+    ldr = json.loads((base / "docs" / "data" / "oi" / "leaders.json").read_text(encoding="utf-8"))
+    assert all(r["symbol"] != "NIFTY" for r in ldr["oi_gainers"])
+    assert any(r["symbol"] == "RELIANCE" for r in ldr["oi_gainers"])
+    sum_doc = json.loads((base / "docs" / "data" / "oi" / "summary.json").read_text(encoding="utf-8"))
+    by_sym = {r["symbol"]: r for r in sum_doc["rows"]}
+    assert by_sym["NIFTY"]["asset_type"] == "index"
+    assert by_sym["RELIANCE"]["asset_type"] == "stock"
+
+
+def test_slice13h_i_spike_excludes_today_and_no_divergence():
+    """13h & 13i: 20D OI spike excludes today; misleading divergence field removed."""
+    import oi_metrics as om
+
+    hist = [{"fut_oi": 100000, "buildup_code": "no_signal", "buildup_label": "No clear signal"} for _ in range(20)] + [
+        {"fut_oi": 150000, "buildup_code": "short_covering", "buildup_label": "Short Covering"},
+        {"fut_oi": 150000, "buildup_code": "short_covering", "buildup_label": "Short Covering"},
+    ]
+    res = om.compute_unusual_activity(hist)
+    # Prior 20 sessions mean = (19*100000 + 1*150000)/20 = 102500 -> ratio = 150000/102500 = 1.46
+    assert res["oi_20d_ratio"] == round(150000 / 102500, 2)
+    assert "divergence" not in res
+
+
+def test_slice13j_research_date_level_ci():
+    """13j: Research CIs are computed across dates (n_dates), not inflated stock-days."""
+    import datetime as dt
+    import oi_research as oir
+
+    docs = []
+    start = dt.date(2026, 11, 2)
+    for idx in range(6):
+        d_str = (start + dt.timedelta(days=idx)).isoformat()
+        px_a = 100.0 + idx * 1.0
+        docs.append({
+            "date": d_str,
+            "symbols": {
+                f"SYM_{j}": {
+                    "underlying_price": px_a,
+                    "lot_size": 100,
+                    "futures": [{"expiry": "2026-12-29", "oi": 100000 + idx * 5000, "chg_oi": 5000, "volume": 5000, "turnover": 6e8, "settlement": px_a}],
+                    "options": {},
+                }
+                for j in range(10)
+            },
+        })
+    rep = oir.build_oi_research_report(docs)
+    lb_1d = rep["by_buildup"]["long_buildup"]["horizons"]["1d"]
+    assert "n_dates" in lb_1d
+    assert lb_1d["n_dates"] <= 6
+    assert lb_1d["insufficient_history"] is True
+
+
+def test_slice13k_l_m_assumptions_ua_and_strike_floor():
+    """13k/l/m: Dated risk-free config, honest UA, and strike activity volume/OI floor."""
+    import oi_metrics as om
+    import oi_provider as op
+
+    assert isinstance(om.RISK_FREE_RATE_CFG, dict)
+    assert "last_verified" in om.RISK_FREE_RATE_CFG and "source_url" in om.RISK_FREE_RATE_CFG
+    assert "Q4 2026" not in str(om.MODEL_ASSUMPTIONS)
+
+    assert "Mozilla" not in op.NSE_ARCHIVE_HEADERS["User-Agent"]
+    assert "TradeMatrix" in op.NSE_ARCHIVE_HEADERS["User-Agent"]
+
+    # Thin strike (oi=10, vol=0) must return no_signal even with big % move
+    code, lbl, _, _ = om.classify_option_strike_activity(12.0, 10.0, oi=10, chg_oi=5, volume=0)
+    assert code == "no_signal" and lbl == "No clear signal"
+
 
 
 

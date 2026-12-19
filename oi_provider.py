@@ -23,12 +23,8 @@ import requests
 log = logging.getLogger("oi_provider")
 
 NSE_ARCHIVE_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
+    "User-Agent": "TradeMatrix-EOD-OI/1.0 (+https://trade-matrix.pages.dev/; educational)",
     "Accept": "*/*",
-    "Accept-Language": "en-US,en;q=0.9",
 }
 
 REQUIRED_UDIFF_COLS: Set[str] = {
@@ -362,13 +358,19 @@ class NSEArchiveOIProvider(OIDataSource):
             if ok_i:
                 files_loaded.append("ind_close")
 
-        # 4. Optional: F&O Ban list (always live-fetched when run for current session; cached by date if matching)
+        # 4. Optional: F&O Ban list (NSE only exposes current list; attach ONLY if parsed date matches trade_date)
         ban_syms: Set[str] = set()
         ban_url = "https://nsearchives.nseindia.com/content/fo/fo_secban.csv"
         ban_raw = self._fetch_cached_bytes(f"{d_iso}/fo_secban.csv", ban_url, allow_cache=True)
         if ban_raw:
-            _bd, ban_syms = parse_secban_csv(ban_raw.decode("utf-8-sig", "ignore"))
-            files_loaded.append("secban")
+            bd_iso, parsed_syms = parse_secban_csv(ban_raw.decode("utf-8-sig", "ignore"))
+            if bd_iso == d_iso:
+                ban_syms = parsed_syms
+                files_loaded.append("secban")
+            else:
+                errors.append("ban_unavailable")
+        else:
+            errors.append("ban_unavailable")
 
         return {
             "date": d_iso,
