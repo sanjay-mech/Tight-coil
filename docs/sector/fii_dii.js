@@ -410,8 +410,107 @@
             </div>
           </div>
         </div>
+        <div id="fiiDiiOutlookSlot" style="margin-top:16px;"></div>
       </section>
     `;
+
+    // Lazily load Slice 9 Participant Flows & Nifty Daily Outlook (never blocks main view)
+    (async () => {
+      const slot = host.querySelector("#fiiDiiOutlookSlot");
+      if (!slot) return;
+      try {
+        const resp = await fetch(`data/participant_outlook.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!resp.ok) return;
+        const ctype = String(resp.headers.get("content-type") || "").toLowerCase();
+        if (ctype.includes("text/html")) return;
+        const d = await resp.json();
+        if (!d || typeof d !== "object") return;
+        const flows = d.flows || null;
+        const idxFut = flows && flows.groups && flows.groups.fut_idx ? flows.groups.fut_idx : null;
+        const recon = flows && flows.reconciliation ? flows.reconciliation : null;
+        const pcrR = d.pcr_reconciliation || {};
+        const vix = d.india_vix || {};
+        const out = d.nifty_outlook || {};
+        const tpbi = d.tpbi || {};
+        const fmtP = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "n/a");
+        const fmtSigned = (v) => (v != null && Number.isFinite(Number(v)) ? `${Number(v) >= 0 ? "+" : ""}${Math.round(Number(v)).toLocaleString("en-IN")}` : "n/a");
+        slot.innerHTML = `
+          <details open class="card-frame sd-panel-pad" style="margin-bottom:14px;">
+            <summary style="cursor:pointer;font-weight:800;">Participant Flows, PCR Reconciliation &amp; Nifty Daily Outlook (${esc(d.asof_date || "-")})</summary>
+            <div class="sd-kpi-grid" style="margin-top:10px;">
+              <div class="bento-cell">
+                <span class="bento-label">TPBI Composite (Original)</span>
+                <div class="bento-val">${tpbi.score != null ? `${Number(tpbi.score).toFixed(1)}/100` : "n/a"}</div>
+                <div class="bento-sub">${esc(tpbi.zone || "")}</div>
+              </div>
+              <div class="bento-cell">
+                <span class="bento-label">Nifty PCR (OI)</span>
+                <div class="bento-val">${pcrR.nearest && pcrR.nearest.pcr_oi != null ? Number(pcrR.nearest.pcr_oi).toFixed(3) : "n/a"}</div>
+                <div class="bento-sub">Nearest · All-exp: ${pcrR.all_expiries && pcrR.all_expiries.pcr_oi != null ? Number(pcrR.all_expiries.pcr_oi).toFixed(3) : "n/a"} · All-Idx CSV: ${d.all_index_pcr_from_participant_csv != null ? Number(d.all_index_pcr_from_participant_csv).toFixed(2) : "n/a"}</div>
+              </div>
+              <div class="bento-cell">
+                <span class="bento-label">India VIX (Single Source)</span>
+                <div class="bento-val">${vix.value != null ? Number(vix.value).toFixed(2) : "n/a"}</div>
+                <div class="bento-sub">${vix.pct_chg != null ? `${Number(vix.pct_chg) >= 0 ? "+" : ""}${Number(vix.pct_chg).toFixed(2)}%` : "-"} · ${esc(vix.source || "")}</div>
+              </div>
+              <div class="bento-cell">
+                <span class="bento-label">Reconciliation</span>
+                <div class="bento-val" style="font-size:15px;">${esc(recon ? recon.status : "n/a")}</div>
+                <div class="bento-sub">sum(long chg) == sum(short chg)</div>
+              </div>
+            </div>
+
+            ${out.spot ? `
+              <div class="table-scroll" style="margin-top:10px;">
+                <table class="data-table">
+                  <caption class="sr-only">Nifty 50 option-implied next-session reference ranges</caption>
+                  <thead><tr><th scope="col">Reference Range (N=${out.day_count_n || 252})</th><th scope="col" class="r">Move</th><th scope="col" class="r">Low</th><th scope="col" class="r">High</th></tr></thead>
+                  <tbody>
+                    ${[["IV-Based (Black-76)", out.iv_range], ["India VIX-Based", out.vix_range], [`ATM Straddle (&times;${out.straddle_scale || 0.85})`, out.straddle_range]].map(([lbl, rng]) => `
+                      <tr>
+                        <td><strong>${lbl}</strong></td>
+                        <td class="r num">${rng ? `&plusmn;${fmtP(rng.move_pts)} (&plusmn;${rng.move_pct}%)` : "n/a"}</td>
+                        <td class="r num">${rng ? fmtP(rng.low) : "n/a"}</td>
+                        <td class="r num">${rng ? fmtP(rng.high) : "n/a"}</td>
+                      </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+              <p class="hint" style="font-size:11px;margin:4px 0 0 0;">${esc(out.formula_notes || "")} ${esc(out.disclaimer || "")}</p>
+            ` : ""}
+
+            ${idxFut ? `
+              <div class="table-scroll" style="margin-top:12px;">
+                <table class="data-table">
+                  <caption class="sr-only">Index Futures participant daily long and short OI flow</caption>
+                  <thead><tr><th scope="col">Participant</th><th scope="col" class="r">Long Chg</th><th scope="col" class="r">Short Chg</th><th scope="col" class="r">Net (T)</th><th scope="col" class="r">Net Chg</th><th scope="col">Direction</th></tr></thead>
+                  <tbody>
+                    ${idxFut.rows.map((r) => `
+                      <tr>
+                        <td><strong>${esc(r.participant)}</strong></td>
+                        <td class="r num ${r.long_chg >= 0 ? "pos" : "neg"}">${fmtSigned(r.long_chg)}</td>
+                        <td class="r num ${r.short_chg >= 0 ? "pos" : "neg"}">${fmtSigned(r.short_chg)}</td>
+                        <td class="r num">${fmtSigned(r.net_t)}</td>
+                        <td class="r num ${r.net_chg >= 0 ? "pos" : "neg"}">${fmtSigned(r.net_chg)}</td>
+                        <td><span class="idx-chip">${esc(r.stance)}</span></td>
+                      </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+              <p class="hint" style="font-size:11px;margin:4px 0 0 0;"><strong>Plain read:</strong> ${esc(idxFut.plain_read || "")} (Contracts; educational vocabulary only.)</p>
+            ` : ""}
+
+            ${d.daily_note ? `
+              <details style="margin-top:10px;">
+                <summary style="cursor:pointer;font-weight:700;font-size:12px;">Daily Summary Note &amp; TPBI Formula</summary>
+                <pre style="white-space:pre-wrap;font-size:12px;margin:8px 0 0 0;padding:10px;border:1.5px solid var(--edge);border-radius:8px;background:var(--surface);">${esc(d.daily_note)}</pre>
+                <p class="hint" style="font-size:11px;margin:6px 0 0 0;"><strong>TPBI Formula:</strong> ${esc(tpbi.formula || "")} ${esc(tpbi.disclaimer || "")}</p>
+              </details>
+            ` : ""}
+          </details>
+        `;
+      } catch (e) {}
+    })();
 
     host.querySelector("#fiiDiiOpenLeadersBtn")?.addEventListener("click", () => app()?.goTo?.("leaders"));
     host.querySelectorAll("[data-fd-sec]").forEach((btn) => {
