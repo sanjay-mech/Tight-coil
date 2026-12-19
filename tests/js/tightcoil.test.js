@@ -545,7 +545,7 @@ test("Task I & V: formatDataHealthSummary builds health line and file status row
   assert.equal(info.rows.length, 4);
   assert.equal(info.rows[0].status, "OK");
   assert.equal(info.rows[1].status, "OK");
-  assert.equal(info.rows[2].status, "MISSING");
+  assert.equal(info.rows[2].status, "not loaded yet");
 });
 
 test("Task C: filterNearHighStocks computes close-basis 52W distance, new highs, and industry filter", () => {

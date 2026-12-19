@@ -622,19 +622,19 @@
       },
       {
         file: "sector/read.json",
-        status: meta.read ? "OK" : "MISSING",
+        status: meta.read ? "OK" : "not loaded yet",
         asOf: (meta.read && meta.read.asof) || "—",
         details: meta.read ? `${meta.read.total_stocks || 0} stocks in breadth (close-basis)` : "Open Sectors or expand to load",
       },
       {
         file: "sector/rs.json",
-        status: meta.rs ? "OK" : "MISSING",
+        status: meta.rs ? "OK" : "not loaded yet",
         asOf: (meta.rs && meta.rs.asof) || "—",
         details: meta.rs ? `${Object.keys(meta.rs.stocks || {}).length} RS entries` : "Open Sectors or expand to load",
       },
       {
         file: "sector/sectors.json",
-        status: meta.sectors ? "OK" : "MISSING",
+        status: meta.sectors ? "OK" : "not loaded yet",
         asOf: (meta.sectors && meta.sectors.asof) || "—",
         details: meta.sectors ? `${(meta.sectors.top_sectors || []).length} top industries` : "Open Sectors or expand to load",
       },
