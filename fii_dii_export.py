@@ -107,6 +107,65 @@ def fetch_india_vix(sess: requests.Session) -> Optional[Dict[str, Any]]:
     return None
 
 
+def parse_participant_oi_csv(csv_text: str, d_iso: str) -> Optional[Dict[str, Any]]:
+    """Parse NSE fao_participant_oi CSV text storing full long/short/net legs across all groups."""
+    lines = str(csv_text or "").splitlines()
+    start = next((i for i, l in enumerate(lines) if "Client Type" in l), None)
+    if start is None:
+        return None
+    rdr = csv.DictReader(lines[start:])
+    parts: Dict[str, Any] = {}
+    tot_call_oi = 0
+    tot_put_oi = 0
+    for row in rdr:
+        clean = {str(k).strip(): str(v).strip() for k, v in row.items() if k is not None}
+        ct = clean.get("Client Type", "").upper()
+        if ct not in ("CLIENT", "DII", "FII", "PRO"):
+            continue
+        fi_l = int(_fnum(clean.get("Future Index Long")))
+        fi_s = int(_fnum(clean.get("Future Index Short")))
+        fs_l = int(_fnum(clean.get("Future Stock Long")))
+        fs_s = int(_fnum(clean.get("Future Stock Short")))
+        oc_l = int(_fnum(clean.get("Option Index Call Long")))
+        oc_s = int(_fnum(clean.get("Option Index Call Short")))
+        op_l = int(_fnum(clean.get("Option Index Put Long")))
+        op_s = int(_fnum(clean.get("Option Index Put Short")))
+        sc_l = int(_fnum(clean.get("Option Stock Call Long")))
+        sc_s = int(_fnum(clean.get("Option Stock Call Short")))
+        sp_l = int(_fnum(clean.get("Option Stock Put Long")))
+        sp_s = int(_fnum(clean.get("Option Stock Put Short")))
+        tot_call_oi += oc_l
+        tot_put_oi += op_l
+        fi_tot = fi_l + fi_s
+        fs_tot = fs_l + fs_s
+        parts[ct] = {
+            "fut_idx_long": fi_l,
+            "fut_idx_short": fi_s,
+            "fut_idx_net": fi_l - fi_s,
+            "fut_idx_long_pct": round((fi_l / fi_tot) * 100.0, 2) if fi_tot else 50.0,
+            "fut_stk_long": fs_l,
+            "fut_stk_short": fs_s,
+            "fut_stk_net": fs_l - fs_s,
+            "fut_stk_long_pct": round((fs_l / fs_tot) * 100.0, 2) if fs_tot else 50.0,
+            "opt_call_long": oc_l,
+            "opt_call_short": oc_s,
+            "opt_call_net": oc_l - oc_s,
+            "opt_put_long": op_l,
+            "opt_put_short": op_s,
+            "opt_put_net": op_l - op_s,
+            "opt_stk_call_long": sc_l,
+            "opt_stk_call_short": sc_s,
+            "opt_stk_call_net": sc_l - sc_s,
+            "opt_stk_put_long": sp_l,
+            "opt_stk_put_short": sp_s,
+            "opt_stk_put_net": sp_l - sp_s,
+        }
+    if not parts:
+        return None
+    pcr = round(tot_put_oi / tot_call_oi, 2) if tot_call_oi > 0 else 0.0
+    return {"date": d_iso, "pcr": pcr, "all_index_pcr": pcr, "participants": parts}
+
+
 def fetch_participant_oi_day(sess: requests.Session, d_iso: str) -> Optional[Dict[str, Any]]:
     dt = datetime.strptime(d_iso, "%Y-%m-%d")
     url = f"https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{dt:%d%m%Y}.csv"
@@ -114,46 +173,7 @@ def fetch_participant_oi_day(sess: requests.Session, d_iso: str) -> Optional[Dic
         r = sess.get(url, headers=ARCH_HEADERS, timeout=15)
         if r.status_code != 200 or b"Client Type" not in r.content[:600]:
             return None
-        lines = r.content.decode("utf-8-sig", "ignore").splitlines()
-        start = next((i for i, l in enumerate(lines) if "Client Type" in l), None)
-        if start is None:
-            return None
-        rdr = csv.DictReader(lines[start:])
-        parts: Dict[str, Any] = {}
-        tot_call_oi = 0
-        tot_put_oi = 0
-        for row in rdr:
-            clean = {str(k).strip(): str(v).strip() for k, v in row.items() if k is not None}
-            ct = clean.get("Client Type", "").upper()
-            if ct not in ("CLIENT", "DII", "FII", "PRO"):
-                continue
-            fi_l = int(_fnum(clean.get("Future Index Long")))
-            fi_s = int(_fnum(clean.get("Future Index Short")))
-            fs_l = int(_fnum(clean.get("Future Stock Long")))
-            fs_s = int(_fnum(clean.get("Future Stock Short")))
-            oc_l = int(_fnum(clean.get("Option Index Call Long")))
-            oc_s = int(_fnum(clean.get("Option Index Call Short")))
-            op_l = int(_fnum(clean.get("Option Index Put Long")))
-            op_s = int(_fnum(clean.get("Option Index Put Short")))
-            tot_call_oi += oc_l
-            tot_put_oi += op_l
-            fi_tot = fi_l + fi_s
-            fs_tot = fs_l + fs_s
-            parts[ct] = {
-                "fut_idx_long": fi_l,
-                "fut_idx_short": fi_s,
-                "fut_idx_net": fi_l - fi_s,
-                "fut_idx_long_pct": round((fi_l / fi_tot) * 100.0, 2) if fi_tot else 50.0,
-                "fut_stk_long": fs_l,
-                "fut_stk_short": fs_s,
-                "fut_stk_net": fs_l - fs_s,
-                "fut_stk_long_pct": round((fs_l / fs_tot) * 100.0, 2) if fs_tot else 50.0,
-                "opt_call_net": oc_l - oc_s,
-                "opt_put_net": op_l - op_s,
-            }
-        if parts:
-            pcr = round(tot_put_oi / tot_call_oi, 2) if tot_call_oi > 0 else 0.0
-            return {"date": d_iso, "pcr": pcr, "participants": parts}
+        return parse_participant_oi_csv(r.content.decode("utf-8-sig", "ignore"), d_iso)
     except Exception:
         pass
     return None
