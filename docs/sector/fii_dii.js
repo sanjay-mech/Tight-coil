@@ -515,15 +515,141 @@
               <p class="hint" style="font-size:11px;margin:4px 0 0 0;"><strong>Plain read:</strong> ${esc(idxFut.plain_read || "")} (Short Chg: <span class="neg">+</span> shorts added, <span class="pos">-</span> shorts closed. Contracts; educational only.)</p>
             ` : ""}
 
+            ${d.technicals && Array.isArray(d.technicals.mas) ? `
+              <details open style="margin-top:12px;">
+                <summary style="cursor:pointer;font-weight:700;font-size:13px;">Nifty 50 Technical Panel — Moving Averages &amp; Daily Ichimoku (${esc(d.technicals.asof_date || "-")})</summary>
+                <div class="table-scroll" style="margin-top:8px;">
+                  <table class="data-table">
+                    <caption class="sr-only">Nifty 50 close versus EMAs, 20 SMA, and daily Ichimoku</caption>
+                    <thead><tr><th scope="col">Indicator</th><th scope="col" class="r">Value</th><th scope="col">Close vs Level</th></tr></thead>
+                    <tbody>
+                      ${d.technicals.mas.map((m) => `
+                        <tr>
+                          <td><strong>${esc(m.label)}</strong></td>
+                          <td class="r num">${m.value != null ? fmtP(m.value) : "n/a"}</td>
+                          <td><span class="idx-chip ${m.position === "above" ? "bg-mint" : (m.position === "below" ? "bg-coral" : "")}">${esc(m.position || "n/a")}</span></td>
+                        </tr>`).join("")}
+                      ${d.technicals.ichimoku ? `
+                        <tr>
+                          <td><strong>Ichimoku TL (Conversion, 9)</strong></td>
+                          <td class="r num">${d.technicals.ichimoku.tenkan_tl != null ? fmtP(d.technicals.ichimoku.tenkan_tl) : "n/a"}</td>
+                          <td><span class="idx-chip ${d.technicals.ichimoku.close_vs_tl === "above" ? "bg-mint" : "bg-coral"}">${esc(d.technicals.ichimoku.close_vs_tl || "n/a")}</span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>Ichimoku SL (Base, 26)</strong></td>
+                          <td class="r num">${d.technicals.ichimoku.kijun_sl != null ? fmtP(d.technicals.ichimoku.kijun_sl) : "n/a"}</td>
+                          <td><span class="idx-chip ${d.technicals.ichimoku.close_vs_sl === "above" ? "bg-mint" : "bg-coral"}">${esc(d.technicals.ichimoku.close_vs_sl || "n/a")}</span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>Ichimoku Cloud (Span A / B, 52)</strong></td>
+                          <td class="r num">${d.technicals.ichimoku.span_a != null ? fmtP(d.technicals.ichimoku.span_a) : "n/a"} / ${d.technicals.ichimoku.span_b != null ? fmtP(d.technicals.ichimoku.span_b) : "n/a"}</td>
+                          <td><span class="idx-chip">${esc((d.technicals.ichimoku.close_vs_cloud || "n/a").replace(/_/g, " "))}</span></td>
+                        </tr>
+                      ` : ""}
+                    </tbody>
+                  </table>
+                </div>
+                <p class="hint" style="font-size:11px;margin:4px 0 0 0;">Settings: ${esc(d.technicals.ichimoku?.settings || "9, 26, 52")}. ${esc(d.technicals.hourly_ichimoku_note || "")}</p>
+              </details>
+            ` : ""}
+
+            ${Array.isArray(d.history_30d) && d.history_30d.length ? `
+              <details style="margin-top:12px;">
+                <summary style="cursor:pointer;font-weight:700;font-size:13px;">30-Session Index Futures History (${d.history_30d.length} sessions)</summary>
+                <div style="margin:6px 0;display:flex;gap:8px;flex-wrap:wrap;">
+                  ${(() => {
+                    let ownerOk = false;
+                    try { ownerOk = localStorage.getItem("tightcoil-owner-oi") === "1"; } catch (e) {}
+                    const allowCsv = ownerOk || window.TIGHTCOIL_CONFIG?.PUBLIC_OI_CSV_ENABLED === true;
+                    return allowCsv ? `<button type="button" class="press btn-sm" id="pfHistCsvBtn">Download Derived CSV</button>` : `<span class="hint" style="font-size:11px;">CSV export: owner-only</span>`;
+                  })()}
+                </div>
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <caption class="sr-only">Last 30 sessions of participant index futures net positions and changes</caption>
+                    <thead><tr>
+                      <th scope="col">Date</th>
+                      <th scope="col" class="r">FII Net (Chg)</th>
+                      <th scope="col" class="r">FII Long%</th>
+                      <th scope="col" class="r">DII Net (Chg)</th>
+                      <th scope="col" class="r">Client Net (Chg)</th>
+                      <th scope="col" class="r">Pro Net (Chg)</th>
+                    </tr></thead>
+                    <tbody>
+                      ${d.history_30d.slice().reverse().map((r) => `
+                        <tr>
+                          <td><strong>${esc(r.date)}</strong></td>
+                          <td class="r num">${fmtSigned(r.fii_net)} <span class="hint">(${fmtSigned(r.fii_net_chg)})</span></td>
+                          <td class="r num">${r.fii_long_pct != null ? `${Number(r.fii_long_pct).toFixed(1)}%` : "-"}</td>
+                          <td class="r num">${fmtSigned(r.dii_net)} <span class="hint">(${fmtSigned(r.dii_net_chg)})</span></td>
+                          <td class="r num">${fmtSigned(r.client_net)} <span class="hint">(${fmtSigned(r.client_net_chg)})</span></td>
+                          <td class="r num">${fmtSigned(r.pro_net)} <span class="hint">(${fmtSigned(r.pro_net_chg)})</span></td>
+                        </tr>`).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            ` : ""}
+
             ${d.daily_note ? `
               <details style="margin-top:10px;">
-                <summary style="cursor:pointer;font-weight:700;font-size:12px;">Daily Summary Note &amp; TPBI Formula</summary>
+                <summary style="cursor:pointer;font-weight:700;font-size:12px;">Daily Summary Note, TPBI Formula &amp; Share</summary>
                 <pre style="white-space:pre-wrap;font-size:12px;margin:8px 0 0 0;padding:10px;border:1.5px solid var(--edge);border-radius:8px;background:var(--surface);">${esc(d.daily_note)}</pre>
+                <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="press btn-sm" id="pfCopyNoteBtn">Copy Daily Note</button>
+                  <button type="button" class="press btn-sm" id="pfDownloadCardBtn" style="background:var(--ink);color:var(--paper);">Download Outlook PNG</button>
+                </div>
                 <p class="hint" style="font-size:11px;margin:6px 0 0 0;"><strong>TPBI Formula:</strong> ${esc(tpbi.formula || "")} ${esc(tpbi.disclaimer || "")}</p>
               </details>
             ` : ""}
           </details>
         `;
+        slot.querySelector("#pfCopyNoteBtn")?.addEventListener("click", () => {
+          navigator.clipboard?.writeText(d.daily_note || "").then(() => app()?.announce?.("Copied daily outlook note")).catch(() => {});
+        });
+        slot.querySelector("#pfHistCsvBtn")?.addEventListener("click", () => {
+          const lines = [
+            `# Source: ${d.source || "NSE EOD"} | As-Of: ${d.asof_date || "-"} | Educational only`,
+            "date,fii_net,fii_net_chg,fii_long_pct,dii_net,dii_net_chg,client_net,client_net_chg,pro_net,pro_net_chg",
+            ...(d.history_30d || []).map((r) => [r.date, r.fii_net ?? "", r.fii_net_chg ?? "", r.fii_long_pct ?? "", r.dii_net ?? "", r.dii_net_chg ?? "", r.client_net ?? "", r.client_net_chg ?? "", r.pro_net ?? "", r.pro_net_chg ?? ""].join(",")),
+          ];
+          const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `tradematrix_participant_history_${d.asof_date || "eod"}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        });
+        slot.querySelector("#pfDownloadCardBtn")?.addEventListener("click", () => {
+          const cv = document.createElement("canvas");
+          cv.width = 1200;
+          cv.height = 675;
+          const ctx = cv.getContext("2d");
+          ctx.fillStyle = "#F7F4EC";
+          ctx.fillRect(0, 0, 1200, 675);
+          ctx.strokeStyle = "#15130F";
+          ctx.lineWidth = 6;
+          ctx.strokeRect(20, 20, 1160, 635);
+          ctx.fillStyle = "#15130F";
+          ctx.font = "900 34px system-ui, sans-serif";
+          ctx.fillText(`TradeMatrix Daily Outlook · ${d.asof_date || "-"}`, 52, 82);
+          ctx.font = "700 20px ui-monospace, monospace";
+          ctx.fillStyle = "#4A463E";
+          ctx.fillText(`TPBI: ${tpbi.score != null ? tpbi.score.toFixed(1) : "n/a"}/100 (${tpbi.zone || "-"})   |   Nifty PCR (OI): ${pcrR.nearest?.pcr_oi != null ? Number(pcrR.nearest.pcr_oi).toFixed(3) : "n/a"}   |   VIX: ${vix.value != null ? Number(vix.value).toFixed(2) : "n/a"}`, 52, 130);
+          ctx.fillStyle = "#15130F";
+          ctx.font = "600 21px ui-monospace, monospace";
+          String(d.daily_note || "").split("\n").slice(0, 12).forEach((ln, i) => {
+            ctx.fillText(ln.slice(0, 88), 52, 195 + i * 36);
+          });
+          ctx.fillStyle = "#6B6559";
+          ctx.font = "600 16px system-ui, sans-serif";
+          ctx.fillText("Educational only · Not investment advice · https://t.me/tradematricx", 52, 622);
+          const a = document.createElement("a");
+          a.href = cv.toDataURL("image/png");
+          a.download = `tradematrix-daily-outlook-${d.asof_date || "eod"}.png`;
+          a.click();
+        });
       } catch (e) {}
     })();
 

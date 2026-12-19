@@ -206,6 +206,56 @@
         ]
       },
       "checklist": "EOD OI Checklist: Check FINAL/STALE date · Confirm liquid contract (OI & Volume > 0) · Read Futures Buildup + 20D OI Spike · Check Near/Next Rollover near expiry · Inspect Highest CE/PE OI Walls & Max Pain · Remember IV/Greeks are model estimates."
+    },
+    {
+      "id": "ch13-participant-flows",
+      "num": 13,
+      "title": "Participant Flows, PCR Reconciliation & Nifty Daily Outlook",
+      "readTimeMin": 5,
+      "takeaways": [
+        "Every futures contract has a buyer and a seller, so sum(Long Chg) always equals sum(Short Chg) across FII, DII, Client, and Pro.",
+        "PCR depends on scope: Nifty nearest-expiry PCR differs from all-expiry PCR and from the all-index participant CSV ratio.",
+        "TPBI (0-100) and the IV / VIX / Straddle reference ranges are descriptive statistical estimates — never buy/sell recommendations."
+      ],
+      "body": "Participant-wise F&O data breaks daily open interest changes into four groups: FII (foreign institutions), DII (domestic institutions), Client (retail/HNIs), and Pro (proprietary/broker desks). Reading Long Chg and Short Chg separately — instead of only net positions — shows whether positions were newly opened or closed. Educational analysis only — not investment advice.",
+      "sections": [
+        {
+          "heading": "1. Reading Long Chg, Short Chg & Net Chg",
+          "bullets": [
+            "Long Chg (+ added, - closed): change in open Buy contracts today.",
+            "Short Chg (+ added, - covered/closed): change in open Sell contracts today. Shown red when shorts are added and green when shorts are closed.",
+            "Net Chg = Long Chg - Short Chg: labeled 'net bought' when positive, 'net sold' when negative.",
+            "Zero-sum check: sum(Long Chg) across all 4 participants must equal sum(Short Chg); any mismatch flags the date 'unreconciled'."
+          ]
+        },
+        {
+          "heading": "2. Why PCR Numbers Can Differ",
+          "bullets": [
+            "Nearest-expiry Nifty PCR (OI): Put OI / Call OI for the single closest expiry (TradeMatrix default on the OI page).",
+            "All-expiries Nifty PCR (OI): Sums all listed Nifty expiries together (often higher due to far-dated protective puts).",
+            "All-Index CSV PCR: Computed from fao_participant_oi_*.csv across ALL indices combined (Nifty + BankNifty + FinNifty + MidcpNifty)."
+          ]
+        },
+        {
+          "heading": "3. Next-Session Reference Ranges & TPBI Composite",
+          "bullets": [
+            "IV-Based Move = Spot * ATM_IV * sqrt(1 / 252), using Black-76 near-month futures IV.",
+            "VIX-Based Move = Spot * India_VIX * sqrt(1 / 252), using ind_close as single source of truth.",
+            "ATM Straddle Move = (ATM CE + ATM PE) * 0.85, approximating a 1-sigma daily range.",
+            "TradeMatrix Positioning & Breadth Index (TPBI, 0-100): weighted composite of FII Long% (25%), Nifty PCR (20%), Inverse VIX (15%), % Stocks > 50-DMA (20%), and 5D FII Cash (20%)."
+          ]
+        }
+      ],
+      "table": {
+        "headers": ["Participant Move", "Long Chg", "Short Chg", "Net Chg Effect"],
+        "rows": [
+          ["Opening Longs", "+", "0", "Positive (net bought)"],
+          ["Opening Shorts", "0", "+", "Negative (net sold)"],
+          ["Short Covering", "0", "-", "Positive (net bought)"],
+          ["Long Liquidation", "-", "0", "Negative (net sold)"]
+        ]
+      },
+      "checklist": "Daily Outlook Checklist: Confirm Reconciliation = reconciled · Check Nearest vs All-Exp PCR scope · Read TPBI & individual components · Note IV/VIX/Straddle reference ranges are estimates only · Check Daily Ichimoku (TL = Conversion 9, SL = Base 26, Cloud 52)."
     }
   ]
 }

@@ -719,7 +719,7 @@
   }
 
   async function renderFiiDiiView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/fii_dii.js?v=20261219b");
+    await app()?.loadScriptOnce?.("sector/fii_dii.js?v=20261219c");
     if (typeof window.TightCoilSector?._renderFiiDiiView === "function") {
       return window.TightCoilSector._renderFiiDiiView(host, opts);
     }

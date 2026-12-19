@@ -98,6 +98,7 @@ jobs:
           if [ "${{ inputs.run_oi || 'true' }}" = "true" ]; then
             python oi_export.py --public-oi --send-digest || true
           fi
+          python participant_outlook_export.py --send-digest || true
 
       - name: Save sector 1D close cache
         if: always() && steps.holiday_check.outputs.skip != 'true'

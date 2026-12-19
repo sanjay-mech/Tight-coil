@@ -653,13 +653,13 @@ test("Task AD: calcPositionHtml computes 1R-5R ladder and break-even price", () 
 test("Task AB: Learning Library chapters schema, progress tracking, and search", () => {
   const learn = require(path.join(rootDir, "docs", "learn.js"));
   const data = JSON.parse(fs.readFileSync(path.join(rootDir, "docs", "data", "learn", "chapters.json"), "utf8"));
-  assert.equal(data.chapters.length, 12);
+  assert.equal(data.chapters.length, 13);
   assert.ok(data.disclaimer.toLowerCase().includes("educational only"));
 
   const prog = learn.computeProgress(data.chapters, new Set(["ch01-focus", "ch04-coils"]));
   assert.equal(prog.readCount, 2);
-  assert.equal(prog.total, 12);
-  assert.equal(prog.pct, 17);
+  assert.equal(prog.total, 13);
+  assert.equal(prog.pct, 15);
 
   const hits = learn.filterChapters(data.chapters, "contraction ratio");
   assert.ok(hits.some((c) => c.id === "ch04-coils"));
@@ -670,6 +670,10 @@ test("Task AB: Learning Library chapters schema, progress tracking, and search",
   assert.ok(oiHits.some((c) => c.id === "ch12-oi"));
   const oiVis = learn.renderChapterVisuals({ id: "ch12-oi" });
   assert.equal((oiVis.match(/<svg/g) || []).length, 4);
+  const pfHits = learn.filterChapters(data.chapters, "TPBI");
+  assert.ok(pfHits.some((c) => c.id === "ch13-participant-flows"));
+  const pfVis = learn.renderChapterVisuals({ id: "ch13-participant-flows" });
+  assert.equal((pfVis.match(/<svg/g) || []).length, 3);
 });
 
 test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity delivery charges and all-in break-even", () => {

@@ -480,6 +480,69 @@
             </svg>`, "Expiry rollover: combining Near + Next month OI prevents expiry-week drops from looking like unwinding.", true),
         ].join("");
 
+      case "ch13-participant-flows":
+        return [
+          figWrap(`
+            <svg viewBox="0 0 640 215" role="img" aria-label="Zero-sum futures reconciliation: sum of Long Chg across FII, DII, Client, and Pro equals sum of Short Chg">
+              <rect class="lr-box hi" x="20" y="24" width="260" height="128" rx="10"/>
+              <rect class="lr-box" x="360" y="24" width="260" height="128" rx="10"/>
+              <line class="lr-ma" pathLength="1" x1="286" y1="78" x2="354" y2="78"/>
+              <line class="lr-ma" pathLength="1" x1="286" y1="98" x2="354" y2="98"/>
+              <circle class="lr-dot lr-pulse" cx="320" cy="88" r="6"/>
+              <g class="lr-cap sm">
+                <text x="38" y="52" class="b up">Sum of LONG CHG</text>
+                <text x="38" y="76">FII + DII + Client + Pro</text>
+                <text x="38" y="102">+ Added Longs</text>
+                <text x="38" y="124">- Closed Longs</text>
+
+                <text x="378" y="52" class="b dn">Sum of SHORT CHG</text>
+                <text x="378" y="76">FII + DII + Client + Pro</text>
+                <text x="378" y="102">+ Added Shorts</text>
+                <text x="378" y="124">- Covered Shorts</text>
+
+                <text x="160" y="182" class="b">Every futures trade has 1 buyer &amp; 1 seller → Diff must equal 0</text>
+                <text x="180" y="202">If Diff ≠ 0, TradeMatrix marks the session "unreconciled".</text>
+              </g>
+            </svg>`, "Zero-sum reconciliation check across all four participant categories.", true),
+
+          figWrap(`
+            <svg viewBox="0 0 640 205" role="img" aria-label="Comparison of three PCR scopes: Nearest Expiry Nifty PCR, All Expiries Nifty PCR, and All-Index Participant CSV PCR">
+              <line class="lr-ax" x1="48" y1="150" x2="592" y2="150"/>
+              <rect class="lr-cu lr-bar-grow" x="96" y="74" width="90" height="76" rx="4"/>
+              <rect class="lr-vbo lr-bar-grow" x="276" y="56" width="90" height="94" rx="4"/>
+              <rect class="lr-cd lr-bar-grow" x="456" y="62" width="90" height="88" rx="4"/>
+              <g class="lr-cap sm">
+                <text x="114" y="64" class="b">~0.92</text>
+                <text x="294" y="46" class="b">~0.99</text>
+                <text x="474" y="52" class="b">All-Idx</text>
+                <text x="86" y="172" class="b">Nearest Nifty</text>
+                <text x="94" y="190">(OI Default)</text>
+                <text x="272" y="172" class="b">All Expiries</text>
+                <text x="284" y="190">(18 exps)</text>
+                <text x="454" y="172" class="b">Participant</text>
+                <text x="458" y="190">CSV (All Idx)</text>
+              </g>
+            </svg>`, "Why PCR values differ: expiry window and index scope change the Put/Call OI denominator.", true),
+
+          figWrap(`
+            <svg viewBox="0 0 640 200" role="img" aria-label="Nifty next-session reference range comparing IV-based, VIX-based, and ATM Straddle x0.85 bands around closing spot">
+              <line class="lr-ax" x1="52" y1="148" x2="588" y2="148"/>
+              <line class="lr-pv" x1="320" y1="24" x2="320" y2="148"/>
+              <rect class="lr-box hi" x="210" y="38" width="220" height="24" rx="6"/>
+              <rect class="lr-box" x="180" y="76" width="280" height="24" rx="6"/>
+              <rect class="lr-box" x="160" y="114" width="320" height="24" rx="6"/>
+              <circle class="lr-dot lr-pulse" cx="320" cy="24" r="5"/>
+              <g class="lr-cap sm">
+                <text x="296" y="16" class="b">Spot</text>
+                <text x="64" y="55" class="b">IV (Black-76)</text>
+                <text x="64" y="93" class="b">India VIX</text>
+                <text x="64" y="131" class="b">Straddle ×0.85</text>
+                <text x="150" y="174">Daily move = Spot × Vol × √(1/252)</text>
+                <text x="172" y="192">Statistical reference only — not a forecast.</text>
+              </g>
+            </svg>`, "Three option-implied next-session reference ranges centered on Nifty closing spot.", true),
+        ].join("");
+
       default:
         return "";
     }
