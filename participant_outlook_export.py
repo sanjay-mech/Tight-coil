@@ -171,6 +171,40 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
     if spot is None and technicals and technicals.get("close") is not None:
         spot = float(technicals["close"])
 
+    # Rolling Nifty reference range hit-rate tracker (docs/data/nifty_range_history.json)
+    bars_by_date = {b["date"]: b for b in nifty_bars if b.get("date")}
+    range_hist_path = base_dir / "docs" / "data" / "nifty_range_history.json"
+    range_hist: List[Dict[str, Any]] = []
+    if range_hist_path.exists():
+        try:
+            raw_rh = json.loads(range_hist_path.read_text(encoding="utf-8"))
+            if isinstance(raw_rh, list):
+                range_hist = raw_rh
+        except Exception:
+            range_hist = []
+    # Reconcile actual next-session high/low for prior stored dates
+    sorted_bar_dates = sorted(bars_by_date.keys())
+    next_bar_map = {sorted_bar_dates[i]: bars_by_date[sorted_bar_dates[i + 1]] for i in range(len(sorted_bar_dates) - 1)}
+    for rec in range_hist:
+        nxt = next_bar_map.get(str(rec.get("date") or ""))
+        if nxt and rec.get("actual_low") is None:
+            rec["actual_low"] = round(float(nxt["low"]), 2) if nxt.get("low") is not None else None
+            rec["actual_high"] = round(float(nxt["high"]), 2) if nxt.get("high") is not None else None
+    iv_rng = outlook.get("iv_range")
+    if iv_rng and str(asof) != "-" and not any(r.get("date") == str(asof) for r in range_hist):
+        range_hist.append({
+            "date": str(asof),
+            "spot": spot,
+            "range_low": iv_rng["low"],
+            "range_high": iv_rng["high"],
+            "actual_low": None,
+            "actual_high": None,
+        })
+    range_hist = range_hist[-120:]
+    range_hist_path.parent.mkdir(parents=True, exist_ok=True)
+    range_hist_path.write_text(json.dumps(range_hist, separators=(",", ":")), encoding="utf-8")
+    range_hit_rate = no.compute_range_hit_rate(range_hist)
+
     tpbi = pc.compute_tpbi(
         fii_long_pct=fii_long_pct,
         nifty_pcr=nifty_pcr_oi,
@@ -198,6 +232,7 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
         "flows": flows,
         "history_30d": hist_30d,
         "nifty_outlook": outlook,
+        "range_hit_rate": range_hit_rate,
         "technicals": technicals,
         "tpbi": tpbi,
         "daily_note": daily_note,

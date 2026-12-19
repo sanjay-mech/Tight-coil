@@ -460,6 +460,29 @@
               </div>
             </div>
 
+            ${tpbi && tpbi.components ? `
+              <div style="margin-top:10px;padding:10px 12px;border:1.5px solid var(--edge);border-radius:10px;background:var(--surface);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                  <strong style="font-size:12px;">TPBI Component Breakdown (0&ndash;100)</strong>
+                  <span class="hint" style="font-size:11px;">Weighted original composite (not MMI)</span>
+                </div>
+                <div style="display:grid;gap:6px;">
+                  ${Object.values(tpbi.components).map((c) => {
+                    const sc = c.score != null ? Math.max(0, Math.min(100, Number(c.score))) : null;
+                    const barCol = sc == null ? "var(--edge)" : (sc >= 65 ? "var(--up, #15803d)" : (sc >= 40 ? "#ca8a04" : "var(--down, #b91c1c)"));
+                    return `
+                      <div style="display:grid;grid-template-columns:145px 1fr 78px;align-items:center;gap:8px;font-size:12px;">
+                        <span>${esc(c.label)} <span class="hint" style="font-size:10px;">(${Math.round((c.weight || 0) * 100)}%)</span></span>
+                        <div style="height:8px;background:var(--hover, rgba(0,0,0,0.08));border-radius:99px;overflow:hidden;">
+                          <div style="height:100%;width:${sc != null ? sc : 0}%;background:${barCol};border-radius:99px;"></div>
+                        </div>
+                        <span class="r num" style="text-align:right;">${sc != null ? `${sc.toFixed(0)} (${c.raw ?? "-"})` : "n/a"}</span>
+                      </div>`;
+                  }).join("")}
+                </div>
+              </div>
+            ` : ""}
+
             ${out.spot ? `
               <div class="table-scroll" style="margin-top:10px;">
                 <table class="data-table">
@@ -476,7 +499,7 @@
                   </tbody>
                 </table>
               </div>
-              <p class="hint" style="font-size:11px;margin:4px 0 0 0;">${esc(out.formula_notes || "")} ${esc(out.disclaimer || "")}</p>
+              <p class="hint" style="font-size:11px;margin:4px 0 0 0;">${esc(out.formula_notes || "")} ${d.range_hit_rate && d.range_hit_rate.sample_size > 0 ? `<strong>Inside IV range tally:</strong> ${d.range_hit_rate.hits} of ${d.range_hit_rate.sample_size} sessions (${d.range_hit_rate.hit_pct}%). ` : `<strong>Inside IV range tally:</strong> Building history (${d.range_hit_rate ? d.range_hit_rate.sample_size : 0} reconciled sessions). `}${esc(out.disclaimer || "")}</p>
             ` : ""}
 
             ${idxFut ? `
