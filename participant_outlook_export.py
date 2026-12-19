@@ -156,7 +156,9 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
     if read_path.exists():
         try:
             rd = json.loads(read_path.read_text(encoding="utf-8"))
-            p50_dma = rd.get("p50_dma")
+            p50_dma = (rd.get("today") or {}).get("p50")
+            if p50_dma is None:
+                p50_dma = rd.get("p50_dma")
         except Exception:
             pass
 
