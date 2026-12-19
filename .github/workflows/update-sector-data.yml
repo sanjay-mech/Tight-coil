@@ -121,7 +121,14 @@ jobs:
             cp -a docs/data/sector/. ../wt_sector/docs/data/sector/
             [ -f docs/data/quotes.json ] && cp -a docs/data/quotes.json ../wt_sector/docs/data/quotes.json || true
             [ -f docs/data/fii_dii.json ] && cp -a docs/data/fii_dii.json ../wt_sector/docs/data/fii_dii.json || true
-            if [ -d docs/data/oi ]; then mkdir -p ../wt_sector/docs/data/oi && cp -a docs/data/oi/. ../wt_sector/docs/data/oi/; fi
+            if [ -d docs/data/oi ] && [ -f docs/data/oi/summary.json ]; then
+              NEW_OI_ROWS=$(python -c "import json; d=json.load(open('docs/data/oi/summary.json', encoding='utf-8')); print(len(d.get('rows') or []))" 2>/dev/null || echo 0)
+              if [ "$NEW_OI_ROWS" -gt 0 ] || [ ! -f ../wt_sector/docs/data/oi/summary.json ]; then
+                mkdir -p ../wt_sector/docs/data/oi && cp -a docs/data/oi/. ../wt_sector/docs/data/oi/
+              else
+                echo "Skipping docs/data/oi overwrite: new summary.json has 0 rows; preserving existing data branch OI files."
+              fi
+            fi
             (
               cd ../wt_sector
               git config user.name "github-actions[bot]"
