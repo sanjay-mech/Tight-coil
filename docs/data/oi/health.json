@@ -1,25 +1,23 @@
 {
   "schema_v": 1,
-  "generated_at_ist": "2026-12-18 23:49 IST",
+  "generated_at_ist": "2026-12-19 21:21 IST",
   "source": "NSE Archives (UDiFF EOD)",
   "expected_date": "2026-12-18",
-  "latest_date": "2026-12-18",
-  "state": "FINAL",
-  "stale": false,
-  "stale_reason": "",
-  "history_days": 1,
+  "latest_date": null,
+  "state": "STALE",
+  "stale": true,
+  "stale_reason": "no_oi_history_loaded",
+  "history_days": 0,
   "rolling_window_days": 90,
-  "files_loaded": [
-    "udiff_fo",
-    "mwpl",
-    "ind_close",
-    "secban"
-  ],
-  "symbols_count": 224,
+  "files_loaded": [],
+  "symbols_count": 0,
   "symbols_missing_count": 0,
   "symbols_missing": [],
-  "ingested_this_run": [
-    "2026-12-18"
-  ],
-  "errors": {}
+  "ingested_this_run": [],
+  "errors": {
+    "2026-12-18": [
+      "udiff_missing",
+      "ban_unavailable"
+    ]
+  }
 }
