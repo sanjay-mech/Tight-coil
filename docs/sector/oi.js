@@ -283,10 +283,11 @@
 
           ${wallsHist.length ? `
             <details class="card-frame sd-panel-pad">
-              <summary style="cursor:pointer;font-weight:700;">OI Walls Over Time (Top 3 Call &amp; Put Strikes · ${wallsHist.length} sessions)</summary>
+              <summary style="cursor:pointer;font-weight:700;">OI Walls Over Time (Top 3 Call &amp; Put Strikes · ${wallsHist.length} ${wallsHist.length === 1 ? "session" : "sessions"}${wallsHist.length < 3 ? " · building history" : ""})</summary>
               <div class="table-scroll" style="margin-top:8px;">
                 <table class="data-table">
-                  <thead><tr><th>Date</th><th>Top 3 Call OI Strikes</th><th>Top 3 Put OI Strikes</th></tr></thead>
+                  <caption class="sr-only">Historical top 3 Call resistance and Put support OI strikes</caption>
+                  <thead><tr><th scope="col">Date</th><th scope="col">Top 3 Call OI Strikes (&ge; Spot)</th><th scope="col">Top 3 Put OI Strikes (&le; Spot)</th></tr></thead>
                   <tbody>
                     ${wallsHist.slice().reverse().map((w) => `
                       <tr>
@@ -503,12 +504,13 @@
               const pc = Number(idx.pct_chg || 0);
               return `<div class="bento-cell"><span class="bento-label">${esc(k)}</span><div class="bento-val">${fmtNum(idx.close)}</div><div class="bento-sub ${pc >= 0 ? "pos" : "neg"}">${fmtSignedPct(pc)}</div></div>`;
             }).join("")}
-            <div class="bento-cell"><span class="bento-label">Buildup Breadth</span><div class="bento-sub">Long ${cnts.long_buildup || 0} · Short ${cnts.short_buildup || 0} · Cover ${cnts.short_covering || 0} · Unwind ${cnts.long_unwinding || 0}</div></div>
+            <div class="bento-cell"><span class="bento-label">Buildup Breadth</span><div class="bento-sub">Long ${cnts.long_buildup || 0} · Short ${cnts.short_buildup || 0} · Cover ${cnts.short_covering || 0} · Unwind ${cnts.long_unwinding || 0} · No Signal ${cnts.no_signal || 0}</div></div>
           </div>
           ${Object.keys(partDod).length ? `
             <div class="table-scroll" style="margin-top:10px;">
               <table class="data-table">
-                <thead><tr><th>Participant</th><th class="r">Idx Fut Net</th><th class="r">DoD Chg</th><th class="r">Idx Long%</th><th class="r">Stk Fut Net</th><th class="r">Call Net</th><th class="r">Put Net</th></tr></thead>
+                <caption class="sr-only">Participant-wise F&amp;O positioning in contracts</caption>
+                <thead><tr><th scope="col">Participant</th><th scope="col" class="r" title="Net Index Futures contracts (Long minus Short)">Idx Fut Net (Contracts)</th><th scope="col" class="r" title="Day-over-day change in net Index Futures contracts">DoD Chg</th><th scope="col" class="r" title="Index Futures Long share: Long / (Long + Short) * 100">Idx Long%</th><th scope="col" class="r" title="Net Stock Futures contracts">Stk Fut Net</th><th scope="col" class="r" title="Net Index Call Option contracts">Call Net</th><th scope="col" class="r" title="Net Index Put Option contracts">Put Net</th></tr></thead>
                 <tbody>
                   ${["FII", "DII", "CLIENT", "PRO"].map((ct) => {
                     const p = partDod[ct];
@@ -538,22 +540,36 @@
           <div class="seg-group" style="margin-top:8px;flex-wrap:wrap;">
             ${Object.entries(OI_PRESETS).map(([pk, po]) => `<button type="button" class="press seg-btn ${uiState.preset === pk ? "active" : ""}" data-oi-preset="${pk}" title="${esc(po.desc)}">${esc(po.label)}</button>`).join("")}
           </div>
+          ${(() => {
+            const parts = [];
+            if (uiState.search && uiState.search.trim()) parts.push(`search: ${uiState.search.trim()}`);
+            if (uiState.buildupFilter !== "ALL") parts.push(`buildup: ${uiState.buildupFilter}`);
+            if (uiState.sectorFilter !== "ALL") parts.push(`sector: ${uiState.sectorFilter}`);
+            if (Number(uiState.minContractLakhs) > 0) parts.push(`val >= ₹${uiState.minContractLakhs}L`);
+            if (uiState.preset !== "ALL") parts.push(`preset: ${OI_PRESETS[uiState.preset]?.label || uiState.preset}`);
+            if (!parts.length) return "";
+            return `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="idx-chip bg-yellow">${filtered.length} of ${allRows.length} shown (${esc(parts.join(" · "))})</span>
+              <button type="button" class="press btn-sm" id="oiClearFiltersBtn">Clear</button>
+            </div>`;
+          })()}
 
           <div class="table-scroll" style="margin-top:10px;">
             <table class="data-table">
+              <caption class="sr-only">F&amp;O Futures OI buildup screener</caption>
               <thead>
                 <tr>
-                  <th class="sortable" data-oi-sort="symbol">Symbol</th>
-                  <th>Buildup</th>
-                  <th class="r sortable" data-oi-sort="price_chg_pct">Price%</th>
-                  <th class="r sortable" data-oi-sort="fut_oi_chg_pct">OI%</th>
-                  <th class="r sortable" data-oi-sort="fut_oi">Fut OI</th>
-                  <th class="r">Lot</th>
-                  <th class="r sortable" data-oi-sort="contract_value">Value</th>
-                  <th class="r sortable" data-oi-sort="basis_pct">Basis%</th>
-                  <th class="r">PCR</th>
-                  <th class="r" title="Nearest ATM Implied Volatility &amp; 60D IV Rank (Model estimate)">ATM IV</th>
-                  <th class="r">Max Pain</th>
+                  <th scope="col" class="sortable" data-oi-sort="symbol">Symbol</th>
+                  <th scope="col">Buildup</th>
+                  <th scope="col" class="r sortable" data-oi-sort="price_chg_pct">Price%</th>
+                  <th scope="col" class="r sortable" data-oi-sort="fut_oi_chg_pct">OI%</th>
+                  <th scope="col" class="r sortable" data-oi-sort="fut_oi">Fut OI</th>
+                  <th scope="col" class="r">Lot</th>
+                  <th scope="col" class="r sortable" data-oi-sort="contract_value">Value</th>
+                  <th scope="col" class="r sortable" data-oi-sort="basis_pct">Basis%</th>
+                  <th scope="col" class="r">PCR</th>
+                  <th scope="col" class="r" title="Nearest ATM Implied Volatility &amp; 60D IV Rank (Model estimate)">ATM IV</th>
+                  <th scope="col" class="r">Max Pain</th>
                 </tr>
               </thead>
               <tbody>
@@ -578,18 +594,20 @@
 
         <div class="sd-j-2col" style="margin-bottom:14px;">
           <details open class="card-frame sd-panel-pad">
-            <summary style="cursor:pointer;font-weight:800;">OI Change Leaders (Top Gainers &amp; Losers)</summary>
+            <summary style="cursor:pointer;font-weight:800;">Stock OI Change Leaders (Top Gainers &amp; Losers)</summary>
+            <p class="hint" style="margin-top:6px;">Liquid F&amp;O stocks only (indices excluded; see Index Context above).</p>
             <div class="table-scroll" style="margin-top:8px;">
               <table class="data-table">
-                <thead><tr><th>Gainer</th><th class="r">OI%</th><th>Loser</th><th class="r">OI%</th></tr></thead>
+                <caption class="sr-only">Top liquid stock OI gainers and losers</caption>
+                <thead><tr><th scope="col">Gainer</th><th scope="col" class="r">OI Chg (Abs / %)</th><th scope="col">Loser</th><th scope="col" class="r">OI Chg (Abs / %)</th></tr></thead>
                 <tbody>
                   ${Array.from({ length: Math.min(10, Math.max(oiGainers.length, oiLosers.length)) }).map((_, i) => {
                     const g = oiGainers[i], l = oiLosers[i];
                     return `<tr>
                       <td>${g ? `<button type="button" class="sd-ind-inline-btn" data-oi-sym="${esc(g.symbol)}">${esc(g.symbol)}</button>` : "-"}</td>
-                      <td class="r num pos">${g ? fmtSignedPct(g.fut_oi_chg_pct) : "-"}</td>
+                      <td class="r num pos">${g ? `${g.fut_chg_oi >= 0 ? "+" : ""}${fmtInt(g.fut_chg_oi)} (${fmtSignedPct(g.fut_oi_chg_pct)})` : "-"}</td>
                       <td>${l ? `<button type="button" class="sd-ind-inline-btn" data-oi-sym="${esc(l.symbol)}">${esc(l.symbol)}</button>` : "-"}</td>
-                      <td class="r num neg">${l ? fmtSignedPct(l.fut_oi_chg_pct) : "-"}</td>
+                      <td class="r num neg">${l ? `${l.fut_chg_oi >= 0 ? "+" : ""}${fmtInt(l.fut_chg_oi)} (${fmtSignedPct(l.fut_oi_chg_pct)})` : "-"}</td>
                     </tr>`;
                   }).join("")}
                 </tbody>
@@ -600,19 +618,32 @@
           <details open class="card-frame sd-panel-pad">
             <summary style="cursor:pointer;font-weight:800;">Rollover &amp; Ban / MWPL Watch</summary>
             <p class="hint" style="margin-top:6px;">
-              <strong>In Ban (${banSyms.length}):</strong> ${banSyms.length ? banSyms.map((s) => `<span class="idx-chip bg-coral">${esc(s)}</span>`).join(" ") : "None"} &middot;
-              <strong>Near Ban &ge;80% (${nearBanSyms.length}):</strong> ${nearBanSyms.length ? nearBanSyms.map((s) => `<span class="idx-chip bg-yellow">${esc(s)}</span>`).join(" ") : "None"}
+              <strong>In Ban (${banSyms.length}):</strong> ${banSyms.length ? banSyms.map((s) => `<span class="idx-chip bg-coral">${esc(s)}</span>`).join(" ") : "None"}
             </p>
+            ${(() => {
+              const mwplRows = allRows.filter((r) => r.mwpl_pct != null && Number(r.mwpl_pct) >= 80).sort((a, b) => Number(b.mwpl_pct) - Number(a.mwpl_pct));
+              if (!mwplRows.length) return `<p class="hint"><strong>Near Ban (&ge;80% MWPL):</strong> None</p>`;
+              return `<div class="table-scroll" style="margin:6px 0 10px 0;">
+                <table class="data-table">
+                  <caption class="sr-only">Stocks near or in F&amp;O ban sorted by MWPL percent</caption>
+                  <thead><tr><th scope="col">Near / In Ban</th><th scope="col" class="r">MWPL%</th><th scope="col">Status</th></tr></thead>
+                  <tbody>
+                    ${mwplRows.slice(0, 10).map((r) => `<tr class="row-clickable" data-oi-sym="${esc(r.symbol)}"><td><strong>${esc(r.symbol)}</strong></td><td class="r num">${Number(r.mwpl_pct).toFixed(1)}%</td><td>${r.in_ban ? '<span class="idx-chip bg-coral">In Ban</span>' : '<span class="idx-chip bg-yellow">Near Ban</span>'}</td></tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>`;
+            })()}
             <div class="table-scroll" style="margin-top:8px;">
               <table class="data-table">
-                <thead><tr><th>Symbol</th><th class="r">Rollover%</th><th class="r">Basis%</th><th class="r">Ann. Carry%</th></tr></thead>
+                <caption class="sr-only">Futures rollover and annualized carry leaders</caption>
+                <thead><tr><th scope="col">Symbol</th><th scope="col" class="r">Rollover%</th><th scope="col" class="r">Basis%</th><th scope="col" class="r" title="Annualized Carry = Basis% * 365 / DTE (hidden as n/a when DTE &lt; 5 days)">Ann. Carry%</th></tr></thead>
                 <tbody>
                   ${rolloverRows.slice(0, 10).map((r) => `
                     <tr class="row-clickable" data-oi-sym="${esc(r.symbol)}">
                       <td><strong>${esc(r.symbol)}</strong></td>
                       <td class="r num">${r.rollover_pct != null ? `${r.rollover_pct.toFixed(1)}%` : "-"}</td>
                       <td class="r num">${fmtSignedPct(r.basis_pct)}</td>
-                      <td class="r num">${fmtSignedPct(r.annualized_carry_pct)}</td>
+                      <td class="r num" ${r.annualized_carry_pct == null && r.dte != null && r.dte < 5 ? `title="Hidden when DTE &lt; 5 days (DTE=${r.dte}) to avoid near-expiry distortion"` : ""}>${r.annualized_carry_pct != null ? fmtSignedPct(r.annualized_carry_pct) : "n/a"}</td>
                     </tr>`).join("")}
                 </tbody>
               </table>
@@ -621,11 +652,12 @@
         </div>
 
         <details open class="card-frame sd-panel-pad" style="margin-bottom:14px;">
-          <summary style="cursor:pointer;font-weight:800;">Unusual OI Activity, Streaks &amp; Divergences</summary>
-          <p class="hint" style="margin-top:6px;">20D OI Spike requires &ge;5 sessions; 60D Percentile requires &ge;20 sessions; otherwise shows <code>n/a</code> with sample size.</p>
+          <summary style="cursor:pointer;font-weight:800;">Unusual OI Activity &amp; Buildup Streaks</summary>
+          <p class="hint" style="margin-top:6px;">20D OI Spike compares today vs. prior 20 sessions excluding today (&ge;5 sessions required); 60D Percentile requires &ge;20 sessions; otherwise shows <code>n/a</code>.</p>
           <div class="table-scroll" style="margin-top:8px;">
             <table class="data-table">
-              <thead><tr><th>Symbol</th><th>Buildup</th><th class="r">20D OI Spike</th><th class="r">60D Pct</th><th>Streak</th><th>Divergence</th><th class="r">Sample</th></tr></thead>
+              <caption class="sr-only">Unusual OI spike ratios, percentiles, and buildup streaks</caption>
+              <thead><tr><th scope="col">Symbol</th><th scope="col">Buildup</th><th scope="col" class="r">20D OI Spike</th><th scope="col" class="r">60D Pct</th><th scope="col">Streak</th><th scope="col" class="r">Sample</th></tr></thead>
               <tbody>
                 ${allRows.filter((r) => !uiState.liquidOnly || r.liquid).slice(0, 40).map((r) => {
                   const ua = r.unusual || {};
@@ -635,7 +667,6 @@
                     <td class="r num">${ua.oi_20d_ratio != null ? `${Number(ua.oi_20d_ratio).toFixed(2)}x` : "n/a"}</td>
                     <td class="r num">${ua.oi_60d_pct != null ? `${Number(ua.oi_60d_pct).toFixed(0)}%` : "n/a"}</td>
                     <td>${ua.streak_days >= 2 ? `<span class="idx-chip">${ua.streak_days}d ${esc(ua.streak_label || "")}</span>` : "-"}</td>
-                    <td>${ua.divergence ? `<span class="idx-chip bg-yellow">${esc(ua.divergence)}</span>` : "-"}</td>
                     <td class="r num">${ua.sample_size != null ? `${ua.sample_size}d` : "-"}</td>
                   </tr>`;
                 }).join("")}
@@ -709,6 +740,14 @@
     });
     host.querySelector("#oiLiquidChk")?.addEventListener("change", (e) => {
       uiState.liquidOnly = Boolean(e.target.checked);
+      renderOiView(host);
+    });
+    host.querySelector("#oiClearFiltersBtn")?.addEventListener("click", () => {
+      uiState.search = "";
+      uiState.buildupFilter = "ALL";
+      uiState.sectorFilter = "ALL";
+      uiState.minContractLakhs = 0;
+      uiState.preset = "ALL";
       renderOiView(host);
     });
     host.querySelectorAll("[data-oi-sort]").forEach((th) => th.addEventListener("click", () => {
