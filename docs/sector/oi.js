@@ -278,7 +278,7 @@
             </table>
           </div>
           <p class="hint" style="font-size:11px;margin:0 0 12px 0;">
-            <strong>Model Estimates &amp; Assumptions:</strong> IV &amp; Greeks are theoretical Black-Scholes-Merton estimates from EOD option settlement prices (r = 6.00% p.a. RBI 91-day T-bill proxy, q = 0%, Actual/365). Shows <code>n/a</code> on expiry day, deep ITM/OTM (|ln(S/K)| &gt; 0.35), zero activity, or below-intrinsic quotes. Educational only.
+            <strong>Model Estimates &amp; Assumptions:</strong> IV &amp; Greeks are theoretical Black-76 estimates using near-month futures settlement as forward (falls back to Black-Scholes-Merton spot if unavailable) and EOD option settlement prices (configured r = 6.00% p.a., Actual/365). Shows <code>n/a</code> on expiry day, deep ITM/OTM (|ln(F/K)| &gt; 0.35), zero activity, or below-intrinsic quotes. Educational only.
           </p>
 
           ${wallsHist.length ? `

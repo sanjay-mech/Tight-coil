@@ -301,6 +301,7 @@ def _build_expiry_chain(
     trade_date_iso: str,
     all_exps: Sequence[str],
     max_strikes: int = 16,
+    forward: Optional[float] = None,
 ) -> Dict[str, Any]:
     import oi_metrics as om
 
@@ -335,7 +336,7 @@ def _build_expiry_chain(
             pe_close, pe_prev, pe_oi, pe_chg, settlement_px=float(pe.get("settlement") or 0.0),
             volume=int(pe.get("volume") or 0),
         )
-        iv_g = om.compute_strike_iv_greeks(und, strike_val, dte, ce, pe)
+        iv_g = om.compute_strike_iv_greeks(und, strike_val, dte, ce, pe, forward=forward)
         compact.append({
             "strike": strike_val,
             "ce_oi": ce_oi,
@@ -390,10 +391,15 @@ def _compact_option_chain(
     active = [e for e in exps if e >= trade_date_iso]
     chosen_exps = (active if active else exps)[:max_expiries]
     und = float(cur_rec.get("underlying_price") or 0.0)
+    futs = list(cur_rec.get("futures") or [])
+    near_fwd = float(futs[0].get("settlement") or 0.0) if futs else 0.0
     by_exp: Dict[str, Dict[str, Any]] = {}
     exp_meta: List[Dict[str, Any]] = []
     for exp in chosen_exps:
-        chain = _build_expiry_chain(opts.get(exp) or {}, exp, und, trade_date_iso, exps, max_strikes=max_strikes)
+        chain = _build_expiry_chain(
+            opts.get(exp) or {}, exp, und, trade_date_iso, exps,
+            max_strikes=max_strikes, forward=(near_fwd if near_fwd > 0 else None),
+        )
         by_exp[exp] = chain
         exp_meta.append({"expiry": exp, "dte": chain["dte"], "kind": chain["kind"]})
     first = by_exp[chosen_exps[0]]
@@ -555,7 +561,9 @@ def publish_oi_json_files(
             opts_map = rec.get("options") or {}
             opt_s = om.compute_options_summary(opts_map, d_str, spot=und_d)
             m_day = om.compute_symbol_oi_metrics(sym, rec, prev_day_syms.get(sym), d_str)
-            atm_iv = om.compute_underlying_atm_iv(opts_map, und_d, d_str)
+            futs_d = list(rec.get("futures") or [])
+            fwd_d = float(futs_d[0].get("settlement") or 0.0) if futs_d else 0.0
+            atm_iv = om.compute_underlying_atm_iv(opts_map, und_d, d_str, forward=(fwd_d if fwd_d > 0 else None))
             hist_by_sym.setdefault(sym, []).append({
                 "date": d_str,
                 "underlying": rec.get("underlying_price"),

@@ -761,6 +761,27 @@ def test_slice13k_l_m_assumptions_ua_and_strike_floor():
     assert code == "no_signal" and lbl == "No clear signal"
 
 
+def test_black76_forward_iv_round_trip():
+    """Black-76 mode uses near-month futures forward (q=r) for consistent CE/PE IV."""
+    import oi_metrics as om
+
+    F, K, dte, r, sigma = 25820.0, 25800.0, 11, 0.06, 0.14
+    T = dte / 365.0
+    ce = om.bs_price_and_greeks(F, K, T, r, sigma, "CE", div_yield=r)
+    pe = om.bs_price_and_greeks(F, K, T, r, sigma, "PE", div_yield=r)
+    res = om.compute_strike_iv_greeks(
+        spot=25730.0,
+        strike=K,
+        dte=dte,
+        ce_rec={"oi": 1000, "volume": 100, "settlement": ce["price"]},
+        pe_rec={"oi": 1000, "volume": 100, "settlement": pe["price"]},
+        rate=r,
+        forward=F,
+    )
+    assert res["ce_iv"] == res["pe_iv"] == 14.0
+
+
+
 
 
 

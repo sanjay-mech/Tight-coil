@@ -28,8 +28,8 @@ DEFAULT_RISK_FREE_RATE = float(RISK_FREE_RATE_CFG["rate_pct"]) / 100.0
 DEFAULT_DIVIDEND_YIELD = 0.0   # EOD bhavcopy provides no forward dividend projection
 
 MODEL_ASSUMPTIONS: Dict[str, Any] = {
-    "model": "Black-Scholes-Merton (European)",
-    "price_basis": "EOD option settlement price (fallback to close if settlement <= 0) & underlying spot close",
+    "model": "Black-76 (near-month futures forward; falls back to Black-Scholes-Merton spot when unavailable)",
+    "price_basis": "EOD option settlement price (fallback to close if settlement <= 0) & near-month futures settlement",
     "risk_free_rate_pct": RISK_FREE_RATE_CFG["rate_pct"],
     "risk_free_rate_source": RISK_FREE_RATE_CFG["source"],
     "risk_free_rate_url": RISK_FREE_RATE_CFG["source_url"],
@@ -38,7 +38,7 @@ MODEL_ASSUMPTIONS: Dict[str, Any] = {
     "day_count": "Actual/365 (T = DTE / 365)",
     "iv_lookback_days": 60,
     "iv_min_sessions": 10,
-    "na_guards": "Returns n/a on expiry day (DTE <= 0), zero OI+volume, |ln(S/K)| > 0.35 (deep ITM/OTM), or below-intrinsic quotes.",
+    "na_guards": "Returns n/a on expiry day (DTE <= 0), zero OI+volume, |ln(F/K)| > 0.35 (deep ITM/OTM), or below-intrinsic quotes.",
     "disclaimer": "Model estimates for educational analysis only, not investment advice.",
 }
 
@@ -608,8 +608,9 @@ def compute_strike_iv_greeks(
     pe_rec: Optional[Dict[str, Any]],
     rate: float = DEFAULT_RISK_FREE_RATE,
     div_yield: float = DEFAULT_DIVIDEND_YIELD,
+    forward: Optional[float] = None,
 ) -> Dict[str, Optional[float]]:
-    """Compute EOD IV% and Greeks for one strike (returns None for unreliable / expiry day)."""
+    """Compute EOD IV% and Greeks using Black-76 when forward > 0, else Black-Scholes-Merton spot."""
     out: Dict[str, Optional[float]] = {
         "ce_iv": None,
         "ce_delta": None,
@@ -620,7 +621,10 @@ def compute_strike_iv_greeks(
         "gamma": None,
         "vega": None,
     }
-    if dte <= 0 or spot <= 0.0 or strike <= 0.0:
+    use_fwd = forward is not None and float(forward) > 0.0
+    eff_px = float(forward) if use_fwd else float(spot)
+    eff_q = rate if use_fwd else div_yield
+    if dte <= 0 or eff_px <= 0.0 or strike <= 0.0:
         return out
     t_years = dte / 365.0
 
@@ -634,10 +638,10 @@ def compute_strike_iv_greeks(
             px = float(rec.get("close") or 0.0)
         if px <= 0.0:
             return None
-        iv = implied_volatility(px, spot, strike, t_years, rate, kind, div_yield=div_yield)
+        iv = implied_volatility(px, eff_px, strike, t_years, rate, kind, div_yield=eff_q)
         if iv is None:
             return None
-        g = bs_price_and_greeks(spot, strike, t_years, rate, iv, kind, div_yield=div_yield)
+        g = bs_price_and_greeks(eff_px, strike, t_years, rate, iv, kind, div_yield=eff_q)
         if not g:
             return None
         return {"iv": iv, **g}
@@ -667,9 +671,12 @@ def compute_underlying_atm_iv(
     trade_date_iso: str,
     rate: float = DEFAULT_RISK_FREE_RATE,
     div_yield: float = DEFAULT_DIVIDEND_YIELD,
+    forward: Optional[float] = None,
 ) -> Optional[float]:
-    """Compute nearest non-expired ATM implied volatility (%) for an underlying."""
-    if not options_by_expiry or spot <= 0.0:
+    """Compute nearest non-expired ATM implied volatility (%) using Black-76 when forward > 0."""
+    use_fwd = forward is not None and float(forward) > 0.0
+    ref_px = float(forward) if use_fwd else float(spot)
+    if not options_by_expiry or ref_px <= 0.0:
         return None
     try:
         t_dt = dt.date.fromisoformat(trade_date_iso)
@@ -694,14 +701,14 @@ def compute_underlying_atm_iv(
 
     ordered = sorted(
         strikes.values(),
-        key=lambda st: abs(float(st.get("strike") or 0.0) - spot),
+        key=lambda st: abs(float(st.get("strike") or 0.0) - ref_px),
     )
     for st in ordered[:3]:
         k = float(st.get("strike") or 0.0)
-        if k <= 0.0 or abs(k - spot) / spot > 0.15:
+        if k <= 0.0 or abs(k - ref_px) / ref_px > 0.15:
             continue
         res = compute_strike_iv_greeks(
-            spot, k, dte, st.get("CE"), st.get("PE"), rate=rate, div_yield=div_yield
+            spot, k, dte, st.get("CE"), st.get("PE"), rate=rate, div_yield=div_yield, forward=forward
         )
         ivs = [v for v in (res.get("ce_iv"), res.get("pe_iv")) if v is not None]
         if ivs:
