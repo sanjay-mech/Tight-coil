@@ -8,8 +8,6 @@ from typing import Any, Dict, List, Optional
 
 import nifty_outlook as no
 import nifty_technicals as nt
-import oi_export as oe
-import oi_metrics as om
 import participant_flows as pf
 import positioning_composite as pc
 
@@ -95,10 +93,9 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
         )
     hist_30d = pf.build_participant_history_rows(oi_hist, max_sessions=30)
 
-    # Read latest normalized OI day if available for Nifty PCR, ATM straddle/IV, and India VIX
-    norm_files = sorted((base_dir / "cache" / "oi" / "normalized").glob("*.json.gz"))
-    latest_norm = oe.read_normalized_day(norm_files[-1]) if norm_files else None
-    asof = (latest_norm or {}).get("date") or fd_doc.get("asof") or "-"
+    # Optional local normalized day is no longer used after F&O OI module removal.
+    latest_norm = None
+    asof = fd_doc.get("asof") or "-"
 
     nifty_rec = ((latest_norm or {}).get("symbols") or {}).get("NIFTY") or {}
     spot = float(nifty_rec.get("underlying_price") or 0.0) or None
@@ -131,7 +128,7 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
             future_exps = []
         if future_exps:
             exp, dte_val = future_exps[0]
-            atm_iv = om.compute_underlying_atm_iv(opts, spot, str(asof), forward=(fwd if fwd and fwd > 0 else None))
+            atm_iv = None
             ordered = sorted((opts.get(exp) or {}).values(), key=lambda s: abs(float(s.get("strike") or 0.0) - spot))
             if ordered:
                 st = ordered[0]

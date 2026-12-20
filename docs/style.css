@@ -8806,19 +8806,6 @@ a.sd-more-item {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
-#oiView,
-#oiView .sec-block,
-#oiView .card-frame,
-#oiView details {
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-#oiView .table-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
 @media (max-width: 900px) {
   .sd-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -8835,14 +8822,6 @@ a.sd-more-item {
     font-size: 10px;
   }
   .sd-kpi-grid .bento-sub {
-    font-size: 11px;
-  }
-  #oiView .sd-panel-pad {
-    padding: 10px;
-  }
-  #oiView .data-table th,
-  #oiView .data-table td {
-    padding: 5px 6px;
     font-size: 11px;
   }
 }

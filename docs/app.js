@@ -20,10 +20,10 @@
     }
   } catch (e) {}
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi", "leaders", "clusters", "explorer", "faq", "learn"]);
-  const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii", "oi"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "oi", "journal", "tools", "faq", "learn"]);
+  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "journal", "tools", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -48,8 +48,6 @@
     multiTfOnly: false,
     closestOnly: false,
     fromCoilOnly: false,
-    oiBuildupOnly: false,
-    oiMap: null,
     visualGrid: false,
     altSignals: null,
     altSignalType: "ALL",
@@ -864,10 +862,6 @@
         if (!Number.isFinite(d) || d > 2.0) return false;
       }
       if (state.fromCoilOnly && !r.from_coil) return false;
-      if (state.oiBuildupOnly) {
-        const oi = state.oiMap && state.oiMap[String(r.symbol || "").toUpperCase()];
-        if (!oi || !oi.buildup_code || oi.buildup_code === "no_signal") return false;
-      }
       if (state.rsHighOnly) {
         const symKey = String(r.symbol || "").toUpperCase();
         const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
@@ -916,20 +910,6 @@
     if (u === "YoungIPO") return '<span class="tag tag-ipo">YoungIPO</span>';
     if (u === "F&O+IPO") return '<span class="tag tag-fno">F&amp;O</span> <span class="tag tag-ipo">IPO</span>';
     return `<span class="tag tag-fno">${esc(u || "NSE")}</span>`;
-  }
-
-  function oiBuildupBadge(sym) {
-    const oi = state.oiMap && state.oiMap[String(sym || "").toUpperCase()];
-    if (!oi || !oi.buildup_code || oi.buildup_code === "no_signal") return "";
-    const code = oi.buildup_code;
-    const lbl = oi.buildup_label || code.replace(/_/g, " ");
-    const chg = Number.isFinite(Number(oi.oi_chg_pct)) ? ` (${Number(oi.oi_chg_pct) >= 0 ? "+" : ""}${Number(oi.oi_chg_pct).toFixed(1)}% OI)` : "";
-    const tip = `EOD OI Buildup: ${lbl}${chg}`;
-    if (code === "long_buildup") return ` <span class="tag tag-tight" title="${esc(tip)}">OI: LB</span>`;
-    if (code === "short_covering") return ` <span class="tag tag-fno" title="${esc(tip)}">OI: SC</span>`;
-    if (code === "short_buildup") return ` <span class="tag tag-wide" style="background:rgba(220,38,38,.12);color:#b91c1c;border-color:rgba(220,38,38,.28);" title="${esc(tip)}">OI: SB</span>`;
-    if (code === "long_unwinding") return ` <span class="tag tag-wide" title="${esc(tip)}">OI: LU</span>`;
-    return "";
   }
 
   function coilBadge(r) {
@@ -1413,7 +1393,7 @@
           : `<div class="m-kv"><span>Dist%</span>${fmtNum(r.dist_to_breakout_pct)}%</div>`;
         const indTag = rowIndustryBadgeHtml(r);
         const tags = [
-          univBadge(r.universe) + oiBuildupBadge(r.symbol),
+          univBadge(r.universe),
           coilBadge(r),
           indTag,
           r.readiness_score != null ? `<span class="tag tag-fno">Ready ${esc(r.readiness_score)}/4</span>` : "",
@@ -1605,7 +1585,7 @@
     const rsCol = { label: "RS Nifty", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "-"), sort: n("rs_nifty_pct") };
     const rsiCol = { label: "RSI(14)", render: (r) => fmtNum(r.rsi14, 1), sort: n("rsi14") };
     const targetCol = { label: "2R Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") };
-    const univCol = { label: "Univ", render: (r) => `${univBadge(r.universe)}${oiBuildupBadge(r.symbol)}`, sort: str("universe") };
+    const univCol = { label: "Univ", render: (r) => `${univBadge(r.universe)}`, sort: str("universe") };
     const coilCol = {
       label: "Coil",
       render: (r) => {
@@ -2126,7 +2106,7 @@
                   const chgCls = Number.isFinite(chg) ? (chg >= 0 ? "pos" : "neg") : "";
                   return `
                     <tr class="row-clickable" data-alt-sym="${sym}" tabindex="0">
-                      <td><strong>${sym}</strong>${oiBuildupBadge(r.symbol)}</td>
+                      <td><strong>${sym}</strong></td>
                       <td><span class="tag tag-fno">${esc(r.signal_label)}</span></td>
                       <td>${esc(r.sector || "-")}</td>
                       <td class="r num">${fmtNum(r.close)}</td>
@@ -3141,42 +3121,6 @@
       }
     }
 
-    if (
-      document.getElementById("showOiLevels")?.checked &&
-      window.TIGHTCOIL_CONFIG?.PUBLIC_OI_ENABLED === true &&
-      String(payload.universe || "").includes("F&O")
-    ) {
-      state.oiSymbolCache = state.oiSymbolCache || new Map();
-      const symKey = String(payload.symbol || "").toUpperCase();
-      const applyOiOverlay = (oiDoc) => {
-        if (!oiDoc || state.tvChart !== chart) return;
-        const opt = oiDoc.metrics?.options || {};
-        if (Number(opt.max_call_strike) > 0) {
-          candleSeries.createPriceLine({ price: Number(opt.max_call_strike), color: "#dc2626", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: "Max Call OI" });
-        }
-        if (Number(opt.max_put_strike) > 0) {
-          candleSeries.createPriceLine({ price: Number(opt.max_put_strike), color: "#16a34a", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: "Max Put OI" });
-        }
-        if (Number(opt.max_pain) > 0) {
-          candleSeries.createPriceLine({ price: Number(opt.max_pain), color: "#eab308", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: true, title: "Max Pain" });
-        }
-        const oiHist = (oiDoc.oi_history || []).filter((h) => h.date && Number(h.fut_oi) > 0).map((h) => ({ time: h.date, value: Number(h.fut_oi) }));
-        if (oiHist.length >= 2 && (state.chartTf === "1d" || state.chartTf === "1w")) {
-          const oiLine = chart.addLineSeries({ color: "#2563eb", lineWidth: 1.5, priceScaleId: "oi", priceLineVisible: false, lastValueVisible: true, title: "Fut OI" });
-          chart.priceScale("oi").applyOptions({ scaleMargins: { top: 0.84, bottom: 0.02 }, borderColor: pal.border });
-          oiLine.setData(oiHist);
-        }
-      };
-      if (state.oiSymbolCache.has(symKey)) {
-        applyOiOverlay(state.oiSymbolCache.get(symKey));
-      } else {
-        fetch(`data/oi/symbols/${safeFilename(symKey)}.json`, { cache: "no-store" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => { if (d) { state.oiSymbolCache.set(symKey, d); applyOiOverlay(d); } })
-          .catch(() => {});
-      }
-    }
-
     const totalBarsCount = tfData.candles.length;
     if (state.chartRangeBars > 0 && totalBarsCount > state.chartRangeBars) {
       chart.timeScale().setVisibleLogicalRange({
@@ -3594,7 +3538,6 @@
       journal: "journalView",
       tools: "toolsView",
       fii_dii: "fiiDiiView",
-      oi: "oiView",
       faq: "faqView",
       learn: "learnView",
     };
@@ -3627,7 +3570,6 @@
         explorer: "Sectors",
         rotation: "Sectors",
         fii_dii: "Sectors",
-        oi: "Sectors",
         swing: "Trading",
         journal: "Trading",
         tools: "Trading",
@@ -3646,7 +3588,6 @@
         explorer: "Breadth explorer",
         rotation: "Rotation",
         fii_dii: "FII / DII Flow",
-        oi: "F&O OI Analysis",
         swing: "Swing setups",
         journal: "Journal",
         tools: "Tools",
@@ -4044,11 +3985,6 @@
       syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
       renderTables();
     });
-    document.getElementById("oiBuildupOnlyToggle")?.addEventListener("click", () => {
-      state.oiBuildupOnly = !state.oiBuildupOnly;
-      syncChipBtn("oiBuildupOnlyToggle", state.oiBuildupOnly);
-      renderTables();
-    });
     function syncAllFilterChips() {
       syncChipBtn("tightOnlyToggle", state.tightOnly);
       syncChipBtn("dryVolOnlyToggle", state.dryVolOnly);
@@ -4060,7 +3996,6 @@
       syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
       syncChipBtn("closestOnlyToggle", state.closestOnly);
       syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
-      syncChipBtn("oiBuildupOnlyToggle", state.oiBuildupOnly);
       const bestBtn = document.getElementById("bestSetupsBtn");
       if (bestBtn) {
         bestBtn.classList.toggle("active", state.bestSetups);
@@ -4115,7 +4050,6 @@
       state.multiTfOnly = false;
       state.closestOnly = false;
       state.fromCoilOnly = false;
-      state.oiBuildupOnly = false;
       state.bestSetups = false;
       syncAllFilterChips();
       setSearchQuery("");
@@ -4256,7 +4190,7 @@
       });
     });
 
-    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi", "showOiLevels"].forEach((id) => {
+    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", () => {
         renderChartLegend();
         if (!state.selectedSymbol) return;
@@ -4734,26 +4668,6 @@
         announce,
       });
     }
-  }
-
-  async function loadOiSummaryLight() {
-    let ownerOn = false;
-    try { ownerOn = localStorage.getItem("tightcoil-owner-oi") === "1"; } catch (e) {}
-    if (!ownerOn && window.TIGHTCOIL_CONFIG?.PUBLIC_OI_ENABLED !== true) return;
-    try {
-      const res = await fetch(`data/oi/summary.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const doc = await res.json();
-      const rows = doc && Array.isArray(doc.rows) ? doc.rows : [];
-      if (!rows.length) return;
-      const map = {};
-      for (const r of rows) {
-        if (r && r.symbol) map[String(r.symbol).toUpperCase()] = r;
-      }
-      state.oiMap = map;
-      renderTables();
-      if (state.altSignals) renderAltSignalsView();
-    } catch (e) {}
   }
 
   async function loadSummary(isPoll) {
@@ -5459,7 +5373,6 @@
     await loadSummary(false);
     ensureAltSignalsLoadedAndRender();
     loadSectorMetaLight();
-    loadOiSummaryLight();
     initQuotesStrip();
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
     document.getElementById("dataCheckFooter")?.addEventListener("toggle", (e) => {

@@ -144,10 +144,6 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
             <span>FII / DII Flow</span>
           </a>
-          <a href="?view=oi" class="nav-item" data-nav="oi">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 4 3 5-6"/></svg>
-            <span>F&amp;O OI Analysis</span>
-          </a>
         </div>
 
         <p class="side-section-label">Trading</p>
@@ -392,7 +388,6 @@
                   <button type="button" class="press filter-chip-btn" id="multiTfOnlyToggle" aria-pressed="false" title="Only stocks aligned on 2+ timeframes">Multi-TF</button>
                   <button type="button" class="press filter-chip-btn" id="closestOnlyToggle" aria-pressed="false" title="Coiling setups within 2% of breakout trigger">Closest (&lt;2%)</button>
                   <button type="button" class="press filter-chip-btn" id="fromCoilOnlyToggle" aria-pressed="false" title="Breakouts that graduated from the prior scan's Coiling Watchlist">From Coil</button>
-                  <button type="button" class="press filter-chip-btn" id="oiBuildupOnlyToggle" aria-pressed="false" title="F&amp;O stocks with an active EOD OI buildup signal">OI Buildup</button>
                   <button type="button" class="press filter-chip-btn" id="bestSetupsBtn" aria-pressed="false" title="Highest readiness score first" aria-label="Best setups: Highest readiness score first">Best setups</button>
                   <span class="toolbar-div" aria-hidden="true"></span>
                   <button type="button" class="press filter-chip-btn" id="presetALeadersBtn" title="Preset: Tight Coil + Dry Vol + Leading Sectors + RS &ge; 80 + Best Setups">A+ Leaders</button>
@@ -663,7 +658,6 @@
           <div id="journalView" class="sections-stack hidden"></div>
           <div id="toolsView" class="sections-stack hidden"></div>
           <div id="fiiDiiView" class="sections-stack hidden"></div>
-          <div id="oiView" class="sections-stack hidden"></div>
           <div id="faqView" class="sections-stack hidden"></div>
           <div id="learnView" class="sections-stack hidden"></div>
 
@@ -707,7 +701,6 @@
                   <label for="showCoil"><input type="checkbox" id="showCoil" checked /> Coil / Wedge</label>
                   <label for="showPivots"><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
                   <label for="showRsi"><input type="checkbox" id="showRsi" checked /> RSI (14)</label>
-                  <label for="showOiLevels" title="Overlay Highest Call/Put OI &amp; Max Pain levels + OI pane (F&amp;O stocks)"><input type="checkbox" id="showOiLevels" /> OI Levels &amp; Pane</label>
                   <span class="kbd-nav-hint" title="Flip charts with keyboard arrows"><kbd>&uarr;</kbd><kbd>&darr;</kbd> flip</span>
                 </div>
                 <div class="chart-legend" id="chartLegend" aria-label="Chart overlay legend"></div>
@@ -827,7 +820,6 @@
       <button type="button" class="press sd-more-item" data-more-nav="alt_signals">Other Signals</button>
       <button type="button" class="press sd-more-item" data-more-nav="rotation">Rotation</button>
       <button type="button" class="press sd-more-item" data-more-nav="fii_dii">FII / DII Flow</button>
-      <button type="button" class="press sd-more-item" data-more-nav="oi">F&amp;O OI Analysis</button>
       <button type="button" class="press sd-more-item" data-more-nav="journal">Journal</button>
       <button type="button" class="press sd-more-item" data-more-nav="tools">Tools</button>
       <button type="button" class="press sd-more-item" data-more-nav="faq">FAQ</button>

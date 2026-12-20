@@ -666,10 +666,6 @@ test("Task AB: Learning Library chapters schema, progress tracking, and search",
   const vcpHits = learn.filterChapters(data.chapters, "VCP");
   assert.equal(vcpHits.length, 1);
   assert.equal(vcpHits[0].id, "ch11-vcp");
-  const oiHits = learn.filterChapters(data.chapters, "Open Interest");
-  assert.ok(oiHits.some((c) => c.id === "ch12-oi"));
-  const oiVis = learn.renderChapterVisuals({ id: "ch12-oi" });
-  assert.equal((oiVis.match(/<svg/g) || []).length, 4);
   const pfHits = learn.filterChapters(data.chapters, "TPBI");
   assert.ok(pfHits.some((c) => c.id === "ch13-participant-flows"));
   const pfVis = learn.renderChapterVisuals({ id: "ch13-participant-flows" });
@@ -685,10 +681,4 @@ test("Task AD (item 2): calcDeliveryCharges computes verified NSE equity deliver
   assert.ok(Math.abs(ch.exchange - 5.94) < 0.01);
   assert.ok(Math.abs(ch.sebi - 0.2) < 0.01);
   assert.ok(ch.totalCharges > 260 && ch.totalCharges < 275);
-});
-
-test("Slice 3: PUBLIC_OI_ENABLED is configured in docs/config.js", () => {
-  const cfgSrc = fs.readFileSync(path.join(rootDir, "docs", "config.js"), "utf8");
-  assert.match(cfgSrc, /PUBLIC_OI_ENABLED\s*:\s*true/);
-  assert.match(cfgSrc, /PUBLIC_OI_CSV_ENABLED\s*:\s*false/);
 });
