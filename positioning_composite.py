@@ -82,7 +82,6 @@ def build_daily_outlook_note(
     spot: Optional[float] = None,
     flow_summary: Optional[Dict[str, Any]] = None,
     outlook: Optional[Dict[str, Any]] = None,
-    technicals: Optional[Dict[str, Any]] = None,
     tpbi: Optional[Dict[str, Any]] = None,
     source_label: str = "NSE EOD Archives + TradeMatrix Breadth",
 ) -> str:
@@ -100,10 +99,6 @@ def build_daily_outlook_note(
     if outlook and outlook.get("iv_range"):
         r = outlook["iv_range"]
         lines.append(f"• Option-implied reference range (IV, N={outlook.get('day_count_n', 252)}): {r['low']:,.2f} to {r['high']:,.2f} (±{r['move_pct']:.2f}%).")
-    if technicals and technicals.get("ichimoku"):
-        ic = technicals["ichimoku"]
-        if ic.get("close_vs_cloud"):
-            lines.append(f"• Daily Ichimoku (9,26,52): close is {ic['close_vs_cloud'].replace('_', ' ')}; TL={ic.get('tenkan_tl')}, SL={ic.get('kijun_sl')}.")
     lines.append(f"Source: {source_label} · Educational only, not investment advice.")
     return "\n".join(lines)
 

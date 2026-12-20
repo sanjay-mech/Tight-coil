@@ -538,44 +538,6 @@
               <p class="hint" style="font-size:11px;margin:4px 0 0 0;"><strong>Plain read:</strong> ${esc(idxFut.plain_read || "")} (Short Chg: <span class="neg">+</span> shorts added, <span class="pos">-</span> shorts closed. Contracts; educational only.)</p>
             ` : ""}
 
-            ${d.technicals && Array.isArray(d.technicals.mas) ? `
-              <details open style="margin-top:12px;">
-                <summary style="cursor:pointer;font-weight:700;font-size:13px;">Nifty 50 Technical Panel — Moving Averages &amp; Daily Ichimoku (${esc(d.technicals.asof_date || "-")})</summary>
-                <div class="table-scroll" style="margin-top:8px;">
-                  <table class="data-table">
-                    <caption class="sr-only">Nifty 50 close versus EMAs, 20 SMA, and daily Ichimoku</caption>
-                    <thead><tr><th scope="col">Indicator</th><th scope="col" class="r">Value</th><th scope="col">Close vs Level</th></tr></thead>
-                    <tbody>
-                      ${d.technicals.mas.map((m) => `
-                        <tr>
-                          <td><strong>${esc(m.label)}</strong></td>
-                          <td class="r num">${m.value != null ? fmtP(m.value) : "n/a"}</td>
-                          <td><span class="idx-chip ${m.position === "above" ? "bg-mint" : (m.position === "below" ? "bg-coral" : "")}">${esc(m.position || "n/a")}</span></td>
-                        </tr>`).join("")}
-                      ${d.technicals.ichimoku ? `
-                        <tr>
-                          <td><strong>Ichimoku TL (Conversion, 9)</strong></td>
-                          <td class="r num">${d.technicals.ichimoku.tenkan_tl != null ? fmtP(d.technicals.ichimoku.tenkan_tl) : "n/a"}</td>
-                          <td><span class="idx-chip ${d.technicals.ichimoku.close_vs_tl === "above" ? "bg-mint" : "bg-coral"}">${esc(d.technicals.ichimoku.close_vs_tl || "n/a")}</span></td>
-                        </tr>
-                        <tr>
-                          <td><strong>Ichimoku SL (Base, 26)</strong></td>
-                          <td class="r num">${d.technicals.ichimoku.kijun_sl != null ? fmtP(d.technicals.ichimoku.kijun_sl) : "n/a"}</td>
-                          <td><span class="idx-chip ${d.technicals.ichimoku.close_vs_sl === "above" ? "bg-mint" : "bg-coral"}">${esc(d.technicals.ichimoku.close_vs_sl || "n/a")}</span></td>
-                        </tr>
-                        <tr>
-                          <td><strong>Ichimoku Cloud (Span A / B, 52)</strong></td>
-                          <td class="r num">${d.technicals.ichimoku.span_a != null ? fmtP(d.technicals.ichimoku.span_a) : "n/a"} / ${d.technicals.ichimoku.span_b != null ? fmtP(d.technicals.ichimoku.span_b) : "n/a"}</td>
-                          <td><span class="idx-chip">${esc((d.technicals.ichimoku.close_vs_cloud || "n/a").replace(/_/g, " "))}</span></td>
-                        </tr>
-                      ` : ""}
-                    </tbody>
-                  </table>
-                </div>
-                <p class="hint" style="font-size:11px;margin:4px 0 0 0;">Settings: ${esc(d.technicals.ichimoku?.settings || "9, 26, 52")}. ${esc(d.technicals.hourly_ichimoku_note || "")}</p>
-              </details>
-            ` : ""}
-
             ${Array.isArray(d.history_30d) && d.history_30d.length ? `
               <details style="margin-top:12px;">
                 <summary style="cursor:pointer;font-weight:700;font-size:13px;">30-Session Index Futures History (${d.history_30d.length} sessions)</summary>

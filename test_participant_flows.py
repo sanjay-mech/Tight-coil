@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import fii_dii_export as fde
 import nifty_outlook as no
-import nifty_technicals as nt
 import participant_flows as pf
 import positioning_composite as pc
 
@@ -93,16 +92,6 @@ def test_slice5_nifty_reference_ranges_and_hit_rate():
         {"range_low": 25500, "range_high": 25900, "actual_low": 25400, "actual_high": 25800},
     ])
     assert tally == {"sample_size": 2, "hits": 1, "hit_pct": 50.0}
-
-
-def test_slice6_nifty_technicals_and_ichimoku():
-    bars = [{"close": 25000.0 + i * 5.0, "high": 25020.0 + i * 5.0, "low": 24980.0 + i * 5.0} for i in range(220)]
-    tech = nt.compute_nifty_technicals(bars, asof_date="2026-12-18")
-    assert tech["bars_count"] == 220
-    assert all(m["value"] is not None and m["position"] == "above" for m in tech["mas"])
-    ic = tech["ichimoku"]
-    assert ic["close_vs_cloud"] == "above_cloud"
-    assert ic["close_vs_tl"] == "above" and ic["close_vs_sl"] == "above"
 
 
 def test_slice7_and_8_tpbi_and_private_note(tmp_path, monkeypatch):

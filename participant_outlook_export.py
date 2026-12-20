@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import nifty_outlook as no
-import nifty_technicals as nt
 import participant_flows as pf
 import positioning_composite as pc
 
@@ -129,11 +128,10 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
     pcr_breakdown = _compute_nifty_pcr_breakdown(nifty_rec, str(asof)) if nifty_rec else {}
     nifty_pcr_oi = ((pcr_breakdown.get("nearest") or {}).get("pcr_oi")) if pcr_breakdown else None
 
-    # Nifty 50 daily technicals (3/5/10 EMA, 20 SMA, 50/100/200 EMA, daily Ichimoku 9,26,52)
+    # Nifty 50 daily bars for spot fallback & rolling range hit-rate tracking
     nifty_bars = _fetch_nifty_daily_bars() if fetch_nifty_bars else []
-    technicals = nt.compute_nifty_technicals(nifty_bars, asof_date=(nifty_bars[-1]["date"] if nifty_bars else str(asof))) if nifty_bars else None
-    if spot is None and technicals and technicals.get("close") is not None:
-        spot = float(technicals["close"])
+    if spot is None and nifty_bars and nifty_bars[-1].get("close") is not None:
+        spot = float(nifty_bars[-1]["close"])
 
     # India VIX: prefer fii_dii.json, fall back to yfinance ^INDIAVIX
     vix_src = "fii_dii.json"
@@ -223,7 +221,6 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
         spot=spot,
         flow_summary=flows,
         outlook=outlook,
-        technicals=technicals,
         tpbi=tpbi,
     )
 
@@ -239,7 +236,6 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
         "history_30d": hist_30d,
         "nifty_outlook": outlook,
         "range_hit_rate": range_hit_rate,
-        "technicals": technicals,
         "tpbi": tpbi,
         "daily_note": daily_note,
         "disclaimer": "Educational analysis only — not investment advice or SEBI-registered.",
@@ -259,7 +255,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     res = export_participant_outlook(Path("."), fetch_nifty_bars=not args.no_nifty_fetch)
-    print(f"Exported participant_outlook.json: asof={res['asof_date']}, state={res['state']}, tpbi={res['tpbi']['score']}, tech_bars={(res.get('technicals') or {}).get('bars_count', 0)}")
+    print(f"Exported participant_outlook.json: asof={res['asof_date']}, state={res['state']}, tpbi={res['tpbi']['score']}")
     if args.send_digest and res.get("daily_note"):
         sent = pc.send_outlook_private_digest(Path("."), res["daily_note"])
         print(f"Daily Outlook private Telegram digest sent={sent}")
