@@ -72,13 +72,15 @@ jobs:
           restore-keys: |
             tightcoil-sector-1d-v1-
 
-      - name: Hydrate previous fii_dii.json from data branch
+      - name: Hydrate previous fii_dii.json & nifty_range_history.json from data branch
         if: steps.holiday_check.outputs.skip != 'true'
         run: |
           if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
             git fetch --depth=1 origin data
             git checkout origin/data -- docs/data/fii_dii.json || true
             git reset -- docs/data/fii_dii.json || true
+            git checkout origin/data -- docs/data/nifty_range_history.json || true
+            git reset -- docs/data/nifty_range_history.json || true
           fi
 
       - name: Run evening TradeMatrix Sectors exporter
@@ -113,6 +115,8 @@ jobs:
             cp -a docs/data/sector/. ../wt_sector/docs/data/sector/
             [ -f docs/data/quotes.json ] && cp -a docs/data/quotes.json ../wt_sector/docs/data/quotes.json || true
             [ -f docs/data/fii_dii.json ] && cp -a docs/data/fii_dii.json ../wt_sector/docs/data/fii_dii.json || true
+            [ -f docs/data/participant_outlook.json ] && cp -a docs/data/participant_outlook.json ../wt_sector/docs/data/participant_outlook.json || true
+            [ -f docs/data/nifty_range_history.json ] && cp -a docs/data/nifty_range_history.json ../wt_sector/docs/data/nifty_range_history.json || true
             (
               cd ../wt_sector
               git config user.name "github-actions[bot]"
@@ -120,6 +124,8 @@ jobs:
               git add docs/data/sector
               [ -f docs/data/quotes.json ] && git add docs/data/quotes.json || true
               [ -f docs/data/fii_dii.json ] && git add docs/data/fii_dii.json || true
+              [ -f docs/data/participant_outlook.json ] && git add docs/data/participant_outlook.json || true
+              [ -f docs/data/nifty_range_history.json ] && git add docs/data/nifty_range_history.json || true
               if git diff --cached --quiet; then
                 echo "No changes in docs/data/sector to commit on data branch."
               else

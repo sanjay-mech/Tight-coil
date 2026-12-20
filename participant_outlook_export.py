@@ -78,6 +78,30 @@ def _fetch_nifty_daily_bars(period: str = "18mo") -> List[Dict[str, Any]]:
         return []
 
 
+def _fetch_india_vix_yf() -> Dict[str, Any]:
+    """Fetch latest India VIX close and 1D % change via yfinance (safe fallback)."""
+    try:
+        import yfinance as yf
+
+        df = yf.download("^INDIAVIX", period="10d", interval="1d", progress=False, auto_adjust=False)
+        if df is None or df.empty:
+            return {}
+        closes: List[float] = []
+        for _, row in df.iterrows():
+            v = row["Close"]
+            if hasattr(v, "iloc"):
+                v = v.iloc[0]
+            if v is not None and v == v and float(v) > 0:
+                closes.append(float(v))
+        if not closes:
+            return {}
+        last = round(closes[-1], 2)
+        pct_chg = round(((closes[-1] - closes[-2]) / closes[-2]) * 100.0, 2) if len(closes) >= 2 and closes[-2] > 0 else None
+        return {"last": last, "pct_chg": pct_chg}
+    except Exception:
+        return {}
+
+
 def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) -> Dict[str, Any]:
     """Build and write docs/data/participant_outlook.json from stored local/CI data."""
     base_dir = Path(base_dir)
@@ -105,37 +129,26 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
     pcr_breakdown = _compute_nifty_pcr_breakdown(nifty_rec, str(asof)) if nifty_rec else {}
     nifty_pcr_oi = ((pcr_breakdown.get("nearest") or {}).get("pcr_oi")) if pcr_breakdown else None
 
-    # India VIX: single source of truth from ind_close_all_*.csv when available
-    vix_src = "ind_close_all"
-    vix_info = ((latest_norm or {}).get("indices") or {}).get("India VIX")
-    if vix_info and vix_info.get("close") is not None:
-        vix_val = float(vix_info["close"])
-        vix_pct = vix_info.get("pct_chg")
-    else:
-        vix_src = "fii_dii.json (fallback)"
-        fv = fd_doc.get("india_vix") or {}
-        vix_val = float(fv["last"]) if fv.get("last") is not None else None
-        vix_pct = fv.get("pct_chg")
+    # Nifty 50 daily technicals (3/5/10 EMA, 20 SMA, 50/100/200 EMA, daily Ichimoku 9,26,52)
+    nifty_bars = _fetch_nifty_daily_bars() if fetch_nifty_bars else []
+    technicals = nt.compute_nifty_technicals(nifty_bars, asof_date=(nifty_bars[-1]["date"] if nifty_bars else str(asof))) if nifty_bars else None
+    if spot is None and technicals and technicals.get("close") is not None:
+        spot = float(technicals["close"])
 
-    # Nearest non-expired ATM strike, CE/PE settlement, and Black-76 IV
+    # India VIX: prefer fii_dii.json, fall back to yfinance ^INDIAVIX
+    vix_src = "fii_dii.json"
+    fv = fd_doc.get("india_vix") or {}
+    vix_val = float(fv["last"]) if fv.get("last") is not None else None
+    vix_pct = fv.get("pct_chg")
+    if vix_val is None and fetch_nifty_bars:
+        yf_vix = _fetch_india_vix_yf()
+        if yf_vix.get("last") is not None:
+            vix_val = float(yf_vix["last"])
+            vix_pct = yf_vix.get("pct_chg")
+            vix_src = "yfinance (^INDIAVIX)"
+
+    # Nearest non-expired ATM strike, CE/PE settlement (unavailable without option chain)
     atm_iv = atm_strike = atm_ce_px = atm_pe_px = dte_val = None
-    if nifty_rec and spot:
-        opts = nifty_rec.get("options") or {}
-        try:
-            t_dt = dt.date.fromisoformat(str(asof))
-            future_exps = [(e, (dt.date.fromisoformat(e) - t_dt).days) for e in sorted(opts) if (dt.date.fromisoformat(e) - t_dt).days >= 1]
-        except ValueError:
-            future_exps = []
-        if future_exps:
-            exp, dte_val = future_exps[0]
-            atm_iv = None
-            ordered = sorted((opts.get(exp) or {}).values(), key=lambda s: abs(float(s.get("strike") or 0.0) - spot))
-            if ordered:
-                st = ordered[0]
-                atm_strike = float(st.get("strike") or 0.0)
-                atm_ce_px = float((st.get("CE") or {}).get("settlement") or 0.0) or None
-                atm_pe_px = float((st.get("PE") or {}).get("settlement") or 0.0) or None
-
     outlook = no.compute_nifty_reference_ranges(
         spot=spot,
         atm_iv_pct=atm_iv,
@@ -163,12 +176,6 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
     if oi_hist:
         fii_long_pct = ((oi_hist[-1].get("participants") or {}).get("FII") or {}).get("fut_idx_long_pct")
     fii_cash_5d = sum(float((c.get("fii") or {}).get("net") or 0.0) for c in cash_hist[-5:]) if cash_hist else None
-
-    # Nifty 50 daily technicals (3/5/10 EMA, 20 SMA, 50/100/200 EMA, daily Ichimoku 9,26,52)
-    nifty_bars = _fetch_nifty_daily_bars() if fetch_nifty_bars else []
-    technicals = nt.compute_nifty_technicals(nifty_bars, asof_date=(nifty_bars[-1]["date"] if nifty_bars else str(asof))) if nifty_bars else None
-    if spot is None and technicals and technicals.get("close") is not None:
-        spot = float(technicals["close"])
 
     # Rolling Nifty reference range hit-rate tracker (docs/data/nifty_range_history.json)
     bars_by_date = {b["date"]: b for b in nifty_bars if b.get("date")}
