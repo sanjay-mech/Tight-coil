@@ -1408,7 +1408,7 @@
           <div><span>DryVol:</span> ${r.coil_dry_vol ? "Yes" : "No"}</div>
           <div><span>Conf:</span> ${esc(r.confluence || "-")}</div>
           ${r.rvol_ratio != null ? `<div><span>RVol:</span> ${fmtNum(r.rvol_ratio)}x</div>` : ""}
-          ${(r.failed_rules || []).length ? `<div style="grid-column:1/-1;"><span>Failed:</span> ${esc(r.failed_rules.map(humanRule).join(", "))}</div>` : ""}
+          ${(r.failed_rules || []).length ? `<div style="grid-column:1/-1;"><span>Failed:</span> ${esc(r.failed_rules.map(humanRule).join(", "))}${r.failed_rules.length === 1 && r.failed_rules[0] === "fresh_breakout" ? ' <span class="tag tag-tight" title="Every rule passed except the 5-bar fresh-breakout cooldown — watch as a re-entry candidate">Re-entry (fresh only)</span>' : ""}</div>` : ""}
         `;
         const isStarred = state.starred.has(String(r.symbol).toUpperCase());
         return `
@@ -1682,7 +1682,12 @@
           label: "Failed Rules",
           render: (r) => {
             const f = r.failed_rules || [];
-            return f.length ? f.map((x) => `<span class="rule-chip">${esc(humanRule(x))}</span>`).join(" ") : "-";
+            if (!f.length) return "-";
+            const chips = f.map((x) => `<span class="rule-chip">${esc(humanRule(x))}</span>`).join(" ");
+            if (f.length === 1 && f[0] === "fresh_breakout") {
+              return `${chips} <span class="tag tag-tight" title="Every rule passed except the 5-bar fresh-breakout cooldown — watch as a re-entry candidate">Re-entry</span>`;
+            }
+            return chips;
           },
           sort: (r) => (r.failed_rules || []).length,
         },
@@ -2045,6 +2050,7 @@
       ema_pullback: 0,
       high_tight_flag: 0,
       gap_hold: 0,
+      high_rs_pullback: 0,
     };
     univRows.forEach((r) => {
       if (r.signal_type && Object.prototype.hasOwnProperty.call(counts, r.signal_type)) {
@@ -2069,6 +2075,7 @@
       ["ema_pullback", "10/21 EMA Pullback", counts.ema_pullback || 0],
       ["high_tight_flag", "High Tight Flag", counts.high_tight_flag || 0],
       ["gap_hold", "Gap & Go Hold", counts.gap_hold || 0],
+      ["high_rs_pullback", "High-RS Re-Entry", counts.high_rs_pullback || 0],
     ];
     const activeDesc = activeType === "ALL"
       ? "Companion swing & momentum signals computed on daily OHLCV bars (separate from Tight-Coil rules)."

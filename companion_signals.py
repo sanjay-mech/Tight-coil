@@ -32,6 +32,10 @@ SIGNAL_META = {
         "label": "Gap & Go Hold",
         "desc": ">=4% gap up on >=2x volume within last 5 sessions, holding above gap-day midpoint.",
     },
+    "high_rs_pullback": {
+        "label": "High-RS Re-Entry",
+        "desc": "Leader (RS >= 85) in uptrend (Close > 50 EMA, rising 21 EMA) pulling back near 21 EMA, then reclaiming prior 3-5 day high with strong close (>=0.70) and >=1.2x volume.",
+    },
 }
 
 
@@ -184,6 +188,28 @@ def evaluate_companion_signals_for_bars(
             if c >= mid and c >= lows[idx]:
                 _add("gap_hold", lows[idx], f"+{gap_pct:.1f}% gap on {vols[idx] / v_avg:.1f}x vol, holding mid")
                 break
+
+    # 5. High-RS Pullback / Re-Entry (captures second-leg leaders after shakeout bars)
+    e21_prev5 = ema21[-6] if len(ema21) >= 6 else None
+    if (
+        e21_prev5 is not None
+        and (rs_rating is None or float(rs_rating) >= 85.0)
+        and c > e50
+        and e21 > e50
+        and e21 > e21_prev5
+        and close_pos >= 0.70
+        and rvol >= 1.2
+    ):
+        pb_lows = lows[-6:-1]
+        pb_closes = closes[-6:-1]
+        held_ema21 = (min(pb_lows) <= e21 * 1.035) and (min(pb_closes) >= e21 * 0.97)
+        prior_3b_hi = max(highs[-4:-1])
+        prior_5b_hi = max(highs[-6:-1])
+        reclaimed = c > prior_3b_hi
+        if held_ema21 and reclaimed:
+            sl = min(lows[-4:]) * 0.995
+            tag = "5d high" if c > prior_5b_hi else "3d pullback high"
+            _add("high_rs_pullback", sl, f"RS {rs_rating:.0f} held rising 21 EMA, reclaimed {tag}, Vol {rvol:.2f}x" if rs_rating is not None else f"Held rising 21 EMA, reclaimed {tag}, Vol {rvol:.2f}x")
 
     return results
 
