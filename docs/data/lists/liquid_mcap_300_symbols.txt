@@ -1,4 +1,4 @@
-# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-23 09:51:41 IST
+# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-23 10:21:50 IST
 360ONE
 3BBLACKBIO
 3MINDIA
@@ -387,7 +387,6 @@ ELECON
 ELECTCAST
 ELEVATE
 ELGIEQUIP
-ELIN
 ELITECON
 ELLEN
 EMAMILTD
