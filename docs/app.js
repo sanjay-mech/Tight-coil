@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261218i";
+  const SECTOR_ASSET_VER = "20261223a";
   try {
     if (new URLSearchParams(window.location.search).get("oi_csv") === "1") {
       localStorage.setItem("tightcoil-owner-oi", "1");
@@ -2166,7 +2166,7 @@
     if (!state.altSignals) {
       renderAltSignalsView();
       try {
-        const res = await fetch(`data/companion_signals.json?v=${SECTOR_ASSET_VER}`, { cache: "no-store" });
+        const res = await fetch(`data/companion_signals.json?t=${Date.now()}`, { cache: "no-store" });
         if (res.ok) {
           state.altSignals = await res.json();
           const tabEl = document.getElementById("tabCountAltSignals");

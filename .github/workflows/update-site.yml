@@ -151,6 +151,10 @@ jobs:
           else
             python export_site.py --output-dir docs/data --include-all-nse
           fi
+          git fetch --depth=1 origin data >/dev/null 2>&1 || true
+          git checkout origin/data -- docs/data/sector/rs.json >/dev/null 2>&1 || true
+          git reset -- docs/data/sector/rs.json >/dev/null 2>&1 || true
+          python companion_signals.py || true
 
       - name: Save OHLCV parquet cache (keeps incremental bars across runs)
         if: always() && steps.check_active.outputs.skip != 'true' && inputs.telegram_test != true
@@ -183,6 +187,7 @@ jobs:
             if [ "${{ inputs.telegram_test }}" != "true" ]; then
               rm -rf ../wt_data/docs/data/charts/*
               cp -a docs/data/summary.json ../wt_data/docs/data/summary.json
+              [ -f docs/data/companion_signals.json ] && cp -a docs/data/companion_signals.json ../wt_data/docs/data/companion_signals.json || true
               cp -a docs/data/charts/. ../wt_data/docs/data/charts/
               cp -a docs/data/lists/. ../wt_data/docs/data/lists/
               cp -a signals_log.csv ../wt_data/
@@ -198,6 +203,7 @@ jobs:
                 git add docs/data/telegram_status.json || true
               else
                 git add docs/data/summary.json docs/data/charts docs/data/lists signals_log.csv
+                [ -f docs/data/companion_signals.json ] && git add docs/data/companion_signals.json || true
                 git add -f docs/data/lists/young_ipo_symbols.txt docs/data/lists/fno_symbols.txt docs/data/lists/liquid_mcap_300_symbols.txt || true
                 [ -f docs/data/telegram_status.json ] && git add docs/data/telegram_status.json
               fi
