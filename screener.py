@@ -151,6 +151,7 @@ CONFIG: Dict[str, Any] = {
     # Adaptive 3..N bar coil lookback minimum & Young IPO bar warmup thresholds.
     "coil_min_bars": 3,
     "min_daily_ipo_bars": 20,  # Allow fresh Young IPOs with >= 20 daily sessions on 1d using adaptive lookback
+    "min_hourly_ipo_bars": 20,  # Allow fresh Young IPOs with >= 20 hourly bars on 1h using adaptive lookback
     "min_weekly_bars": 40,
 }
 
@@ -535,6 +536,10 @@ def evaluate_bar_at(
         min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 20)))
         n_bo = min(tf_n_bo, max(1, idx))
         needed = max(min_bars_req, min_k + 5 + 1, n_rise + 1)
+    elif timeframe == "1h":
+        min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_hourly_ipo_bars", 20)))
+        n_bo = min(tf_n_bo, max(1, idx))
+        needed = max(min_bars_req, min_k + 5 + 1, n_rise + 1)
     elif timeframe == "1w":
         min_bars_req = min(int(cfg["min_bars"]), int(cfg.get("min_weekly_bars", 40)))
         n_bo = tf_n_bo
@@ -564,11 +569,19 @@ def evaluate_bar_at(
     pct_change = (close - float(prev_row["close"])) / float(prev_row["close"]) * 100.0
     ext_ema21_pct = (close - ema21) / ema21 * 100.0
 
-    # 1. Trend (for Young IPOs/shorter histories on 1d/1w < min_bars, validate against EMA50 / EMA21 cleanly)
-    is_ipo_short = timeframe in ("1d", "1w") and (idx + 1 < int(cfg["min_bars"]))
+    # 1. Trend (for Young IPOs/shorter histories on 1d/1w/1h < min_bars, validate against EMA50 / EMA21 cleanly)
+    is_ipo_short = timeframe in ("1d", "1w", "1h") and (idx + 1 < int(cfg["min_bars"]))
     if tf_cfg["trend_mode"] == "ema_stack":
-        trend_ok = ema9 > ema21 > ema50 > ema200
-        trend_detail = f"EMA9={ema9:.2f},21={ema21:.2f},50={ema50:.2f},200={ema200:.2f}"
+        if is_ipo_short:
+            if idx + 1 >= 50:
+                trend_ok = ema9 > ema21 > ema50
+                trend_detail = f"EMA9={ema9:.2f},21={ema21:.2f},50={ema50:.2f} (IPO<{cfg['min_bars']}b)"
+            else:
+                trend_ok = close > ema21
+                trend_detail = f"C={close:.2f},EMA21={ema21:.2f} (young<{cfg['min_bars']}b)"
+        else:
+            trend_ok = ema9 > ema21 > ema50 > ema200
+            trend_detail = f"EMA9={ema9:.2f},21={ema21:.2f},50={ema50:.2f},200={ema200:.2f}"
     elif is_ipo_short:
         if idx + 1 >= 50:
             trend_ok = close > ema50
@@ -676,7 +689,7 @@ def evaluate_bar_at(
     max_coil_pct = float(tf_cfg["coil_max_range_pct"])
     max_contraction = float(cfg["contraction_ratio_max"])
     metric_col = "atr14" if cfg["contraction_metric"] == "atr" else "bar_range"
-    max_valid_k = min(coil_k, max(min_k, idx - 5) if timeframe == "1d" and idx < base_bars + min_k else (idx - base_bars))
+    max_valid_k = min(coil_k, max(min_k, idx - 5) if timeframe in ("1d", "1h") and idx < base_bars + min_k else (idx - base_bars))
     fallback_k = max(min_k, max_valid_k)
 
     def _eval_coil_window(k: int) -> Tuple[pd.DataFrame, pd.DataFrame, float, float, float, float, float, bool, bool]:
@@ -887,6 +900,8 @@ def evaluate_latest_bar(
     work = drop_open_bar(df, timeframe, now=now, cfg=cfg) if closed_only else df
     if timeframe == "1d":
         min_req = min(int(cfg["min_bars"]), int(cfg.get("min_daily_ipo_bars", 20)))
+    elif timeframe == "1h":
+        min_req = min(int(cfg["min_bars"]), int(cfg.get("min_hourly_ipo_bars", 20)))
     elif timeframe == "1w":
         min_req = min(int(cfg["min_bars"]), int(cfg.get("min_weekly_bars", 40)))
     else:
