@@ -510,6 +510,11 @@ def eval_to_dict(
             row["early_entry_tfs"] = ee_list
     if h52 is not None and compact_summary:
         row["high_52w"] = _safe_float(h52, 2)
+    trend_detail = str((ev.rule_details or {}).get("trend") or "")
+    if "(young<" in trend_detail:
+        row["short_history_tag"] = "EMA21"
+    elif "(IPO<" in trend_detail:
+        row["short_history_tag"] = "EMA50"
     if include_rule_details:
         row["rule_details"] = dict(ev.rule_details)
     return row

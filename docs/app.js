@@ -48,6 +48,7 @@
     multiTfOnly: false,
     closestOnly: false,
     fromCoilOnly: false,
+    reentryOnly: false,
     visualGrid: false,
     altSignals: null,
     altSignalType: "ALL",
@@ -912,6 +913,15 @@
     return `<span class="tag tag-fno">${esc(u || "NSE")}</span>`;
   }
 
+  function shortHistBadge(r) {
+    const tag = r && r.short_history_tag;
+    if (!tag) return "";
+    const tip = tag === "EMA21"
+      ? "Short-history Young IPO (<50 bars): evaluated with Close > EMA21 fallback"
+      : "Short-history Young IPO (<210 bars): evaluated with EMA50 fallback (no EMA200 yet)";
+    return ` <span class="tag tag-ipo" title="${esc(tip)}">${esc(tag)}</span>`;
+  }
+
   function coilBadge(r) {
     return r.is_tight_coil
       ? '<span class="tag tag-tight">TIGHT</span>'
@@ -1393,7 +1403,7 @@
           : `<div class="m-kv"><span>Dist%</span>${fmtNum(r.dist_to_breakout_pct)}%</div>`;
         const indTag = rowIndustryBadgeHtml(r);
         const tags = [
-          univBadge(r.universe),
+          univBadge(r.universe) + shortHistBadge(r),
           coilBadge(r),
           indTag,
           r.readiness_score != null ? `<span class="tag tag-fno">Ready ${esc(r.readiness_score)}/4</span>` : "",
@@ -1585,7 +1595,7 @@
     const rsCol = { label: "RS Nifty", render: (r) => (r.rs_nifty_pct != null ? fmtPct(r.rs_nifty_pct) : "-"), sort: n("rs_nifty_pct") };
     const rsiCol = { label: "RSI(14)", render: (r) => fmtNum(r.rsi14, 1), sort: n("rsi14") };
     const targetCol = { label: "2R Target", render: (r) => fmtNum(r.target_2r), sort: n("target_2r") };
-    const univCol = { label: "Univ", render: (r) => `${univBadge(r.universe)}`, sort: str("universe") };
+    const univCol = { label: "Univ", render: (r) => `${univBadge(r.universe)}${shortHistBadge(r)}`, sort: str("universe") };
     const coilCol = {
       label: "Coil",
       render: (r) => {
@@ -1666,10 +1676,16 @@
     renderMobileCards("watchlistMobileCards", "watchlist", state.renderedRows.watchlist, "No coiling setups match your filters", emptyWlHint);
     renderFnoCoilingRadar();
 
+    const nmRows = state.reentryOnly
+      ? nearMisses.filter((r) => {
+          const f = r.failed_rules || [];
+          return f.length === 1 && f[0] === "fresh_breakout";
+        })
+      : nearMisses;
     renderTable(
       "nearMissTable",
       "near_misses",
-      nearMisses,
+      nmRows,
       [
         symCol,
         univCol,
@@ -4003,12 +4019,18 @@
       syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
       syncChipBtn("closestOnlyToggle", state.closestOnly);
       syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
+      syncChipBtn("reentryOnlyToggle", state.reentryOnly);
       const bestBtn = document.getElementById("bestSetupsBtn");
       if (bestBtn) {
         bestBtn.classList.toggle("active", state.bestSetups);
         bestBtn.setAttribute("aria-pressed", state.bestSetups ? "true" : "false");
       }
     }
+    document.getElementById("reentryOnlyToggle")?.addEventListener("click", () => {
+      state.reentryOnly = !state.reentryOnly;
+      syncChipBtn("reentryOnlyToggle", state.reentryOnly);
+      renderTables();
+    });
     document.getElementById("presetALeadersBtn")?.addEventListener("click", async () => {
       state.tightOnly = true;
       state.dryVolOnly = true;

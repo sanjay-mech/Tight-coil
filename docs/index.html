@@ -239,6 +239,7 @@
           <button type="button" class="press icon-sq" id="mobileHeaderSearchBtn" aria-label="Search symbols" aria-expanded="false" aria-controls="mobileSearchBar">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
           </button>
+          <span id="authMobSlot" class="tc-auth-mob-slot"></span>
           <button type="button" class="press icon-sq" id="themeToggleMob" aria-label="Switch theme">&#9788;</button>
         </div>
       </header>
@@ -283,6 +284,7 @@
             <button type="button" class="press bar-btn" id="notifyToggle" aria-pressed="false" title="Browser notification on new breakouts">
               <span id="notifyLabel">Notify: Off</span>
             </button>
+            <span id="authBarSlot" class="tc-auth-bar-slot"></span>
             <button type="button" class="press icon-sq" id="themeToggle" aria-label="Switch color theme" title="Toggle Dark / Light theme">
               <span id="themeIcon" aria-hidden="true">&#9788;</span>
               <span id="themeLabel" class="sr-only">Light</span>
@@ -525,6 +527,7 @@
                     <span class="label-mono">listed</span>
                   </div>
                   <div class="card-actions">
+                    <button type="button" class="press btn-sm filter-chip-btn" id="reentryOnlyToggle" aria-pressed="false" title="Show only setups that passed every rule except the 5-bar fresh-breakout cooldown">Re-entry only</button>
                     <button type="button" class="press btn-sm" data-copy="near_misses">Copy symbols</button>
                     <button type="button" class="press btn-sm" data-copy-tv="near_misses">Copy for TradingView</button>
                     <button type="button" class="press btn-sm" data-dl-tv="near_misses">Download .txt for TradingView</button>
@@ -871,7 +874,8 @@
   </div>
 
   <script src="formatters.js?v=20261212f"></script>
-  <script src="config.js?v=20261218c"></script>
+  <script src="config.js?v=20261222a"></script>
+  <script src="auth.js?v=20261222a"></script>
   <script src="alerts.js?v=20261219a"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
