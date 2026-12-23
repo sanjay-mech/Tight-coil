@@ -198,6 +198,7 @@ jobs:
                 git add docs/data/telegram_status.json || true
               else
                 git add docs/data/summary.json docs/data/charts docs/data/lists signals_log.csv
+                git add -f docs/data/lists/young_ipo_symbols.txt docs/data/lists/fno_symbols.txt docs/data/lists/liquid_mcap_300_symbols.txt || true
                 [ -f docs/data/telegram_status.json ] && git add docs/data/telegram_status.json
               fi
               if git diff --cached --quiet; then
