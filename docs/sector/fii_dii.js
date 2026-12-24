@@ -911,11 +911,32 @@
     const fStTxt = fSt ? `${Math.abs(fSt)}d ${fSt > 0 ? "Buy" : "Sell"}` : "Flat";
     const dStTxt = dSt ? `${Math.abs(dSt)}d ${dSt > 0 ? "Buy" : "Sell"}` : "Flat";
 
+    const oiHist = Array.isArray(data?.oi_history) ? data.oi_history : [];
+    let prevFiiLp = null;
+    if (oiHist.length >= 2) {
+      let prevOi = oiHist[oiHist.length - 2] || {};
+      if (prevOi.date && lo?.date && prevOi.date === lo.date && oiHist.length >= 3) {
+        prevOi = oiHist[oiHist.length - 3] || {};
+      }
+      const pv = prevOi?.participants?.FII?.fut_idx_long_pct;
+      if (pv != null && Number.isFinite(Number(pv))) prevFiiLp = Number(pv);
+    }
+    let lpChgTxt = "";
+    if (prevFiiLp != null) {
+      const lpDiff = fiiIdxLp - prevFiiLp;
+      if (Math.abs(lpDiff) >= 0.05) {
+        const dir = lpDiff > 0 ? "added" : "reduced";
+        lpChgTxt = `, ${dir} ${lpDiff > 0 ? "+" : ""}${lpDiff.toFixed(1)}% vs yday`;
+      } else {
+        lpChgTxt = ", unchanged vs yday";
+      }
+    }
+
     const bottomLine = score >= 60
-      ? "🟢 Institutional positioning leans bullish."
+      ? `🟢 Institutional positioning leans bullish (${fiiIdxLp.toFixed(1)}% long${lpChgTxt}).`
       : score >= 45
-        ? "⚪ Mixed signals. No clear directional bias."
-        : `🔴 FII index futures short-heavy (${fiiIdxLp.toFixed(1)}% long). Cautious bias.`;
+        ? `⚪ Mixed signals (${fiiIdxLp.toFixed(1)}% long${lpChgTxt}). No clear directional bias.`
+        : `🔴 FII index futures short-heavy (${fiiIdxLp.toFixed(1)}% long${lpChgTxt}). Cautious bias.`;
 
     return [
       `📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · F&O Positioning`,

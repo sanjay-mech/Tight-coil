@@ -259,12 +259,27 @@ def build_fii_dii_telegram_message(payload: Dict[str, Any]) -> str:
     dii_fi_dot = "🟢" if dii_fi_net >= 0 else "🔴"
     dii_fs_dot = "🟢" if dii_fs_net >= 0 else "🔴"
 
+    oi_hist = list(payload.get("oi_history") or [])
+    prev_fii_lp = None
+    if len(oi_hist) >= 2:
+        prev_oi = oi_hist[-2] or {}
+        if prev_oi.get("date") == oi.get("date") and len(oi_hist) >= 3:
+            prev_oi = oi_hist[-3] or {}
+        prev_val = ((prev_oi.get("participants") or {}).get("FII") or {}).get("fut_idx_long_pct")
+        if prev_val is not None:
+            prev_fii_lp = float(prev_val)
+    lp_chg_txt = ""
+    if prev_fii_lp is not None:
+        lp_diff = fii_idx_lp - prev_fii_lp
+        lp_dir = "added" if lp_diff > 0 else ("reduced" if lp_diff < 0 else "unchanged")
+        lp_chg_txt = f", {lp_dir} {lp_diff:+.1f}% vs yday" if lp_diff != 0 else ", unchanged vs yday"
+
     if score >= 60:
-        bottom_line = "🟢 Institutional positioning leans bullish."
+        bottom_line = f"🟢 Institutional positioning leans bullish ({fii_idx_lp:.1f}% long{lp_chg_txt})."
     elif score >= 45:
-        bottom_line = "⚪ Mixed signals. No clear directional bias."
+        bottom_line = f"⚪ Mixed signals ({fii_idx_lp:.1f}% long{lp_chg_txt}). No clear directional bias."
     else:
-        bottom_line = f"🔴 FII index futures short-heavy ({fii_idx_lp:.1f}% long). Cautious bias."
+        bottom_line = f"🔴 FII index futures short-heavy ({fii_idx_lp:.1f}% long{lp_chg_txt}). Cautious bias."
 
     lines = [
         "📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · F&O Positioning",
