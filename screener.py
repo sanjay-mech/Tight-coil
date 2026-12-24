@@ -593,13 +593,17 @@ def evaluate_bar_at(
         trend_ok = close > ema50 > ema200
         trend_detail = f"C={close:.2f},EMA50={ema50:.2f},EMA200={ema200:.2f}"
 
-    # 2. EMAs rising
+    # 2. EMAs rising (for very young IPOs < 50 bars, EMA50 isn't warmed up yet so check EMA21 slope only)
     ema21_prev = float(df_ind["ema21"].iloc[idx - n_rise])
     ema50_prev = float(df_ind["ema50"].iloc[idx - n_rise])
-    emas_rising_ok = (ema21 > ema21_prev) and (ema50 > ema50_prev)
-    rising_detail = (
-        f"EMA21 {ema21_prev:.2f}->{ema21:.2f}, EMA50 {ema50_prev:.2f}->{ema50:.2f} ({n_rise}b)"
-    )
+    if is_ipo_short and idx + 1 < 50:
+        emas_rising_ok = ema21 > ema21_prev
+        rising_detail = f"EMA21 {ema21_prev:.2f}->{ema21:.2f} ({n_rise}b, young<50b)"
+    else:
+        emas_rising_ok = (ema21 > ema21_prev) and (ema50 > ema50_prev)
+        rising_detail = (
+            f"EMA21 {ema21_prev:.2f}->{ema21:.2f}, EMA50 {ema50_prev:.2f}->{ema50:.2f} ({n_rise}b)"
+        )
 
     # 3. Breakout: horizontal N-bar high and/or descending wedge/flag upper trendline
     horiz_level = float(df_ind["high"].iloc[idx - n_bo : idx].max())
