@@ -4080,7 +4080,10 @@
       state.multiTfOnly = false;
       state.closestOnly = false;
       state.fromCoilOnly = false;
+      state.reentryOnly = false;
       state.bestSetups = false;
+      state.sectorFilter = "ALL";
+      state.industryFilter = "ALL";
       syncAllFilterChips();
       setSearchQuery("");
       announce("Reset scanner filters");
