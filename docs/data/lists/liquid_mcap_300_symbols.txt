@@ -1,4 +1,4 @@
-# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-23 19:51:08 IST
+# Liquid NSE EQ/BE symbols (MCap > Rs 300 Cr, 30d avg turnover >= Rs 1.0 Cr) refreshed at 2026-12-24 09:21:44 IST
 360ONE
 3BBLACKBIO
 3MINDIA
@@ -779,6 +779,7 @@ KPRMILL
 KRBL
 KRISHANA
 KRISHNADEF
+KRISHNAGVK
 KRN
 KROSS
 KRSNAA
