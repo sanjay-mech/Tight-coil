@@ -932,11 +932,17 @@
       }
     }
 
+    const lpDiffVal = prevFiiLp != null ? (fiiIdxLp - prevFiiLp) : 0;
+    const shortTone = lpDiffVal >= 0.05
+      ? "Cautious bias, slightly improving."
+      : lpDiffVal <= -0.05
+        ? "Cautious bias, weakening further."
+        : "Cautious bias.";
     const bottomLine = score >= 60
       ? `🟢 Institutional positioning leans bullish (${fiiIdxLp.toFixed(1)}% long${lpChgTxt}).`
       : score >= 45
         ? `⚪ Mixed signals (${fiiIdxLp.toFixed(1)}% long${lpChgTxt}). No clear directional bias.`
-        : `🔴 FII index futures short-heavy (${fiiIdxLp.toFixed(1)}% long${lpChgTxt}). Cautious bias.`;
+        : `🔴 FII index futures short-heavy (${fiiIdxLp.toFixed(1)}% long${lpChgTxt}). ${shortTone}`;
 
     return [
       `📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · F&O Positioning`,

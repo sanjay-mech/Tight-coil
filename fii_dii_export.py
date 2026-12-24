@@ -279,7 +279,13 @@ def build_fii_dii_telegram_message(payload: Dict[str, Any]) -> str:
     elif score >= 45:
         bottom_line = f"⚪ Mixed signals ({fii_idx_lp:.1f}% long{lp_chg_txt}). No clear directional bias."
     else:
-        bottom_line = f"🔴 FII index futures short-heavy ({fii_idx_lp:.1f}% long{lp_chg_txt}). Cautious bias."
+        if prev_fii_lp is not None and (fii_idx_lp - prev_fii_lp) > 0:
+            tone = "Cautious bias, slightly improving."
+        elif prev_fii_lp is not None and (fii_idx_lp - prev_fii_lp) < 0:
+            tone = "Cautious bias, weakening further."
+        else:
+            tone = "Cautious bias."
+        bottom_line = f"🔴 FII index futures short-heavy ({fii_idx_lp:.1f}% long{lp_chg_txt}). {tone}"
 
     lines = [
         "📊 𝗙𝗜𝗜 & 𝗗𝗜𝗜 𝗗𝗮𝘁𝗮 · F&O Positioning",
