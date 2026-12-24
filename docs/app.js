@@ -3572,6 +3572,7 @@
     const isScannerFamily = isScanner || view === "signals" || view === "outcomes" || view === "alt_signals";
     document.getElementById("scannerHeroSection")?.classList.toggle("hidden", !isScanner);
     document.getElementById("sectorStrip")?.classList.toggle("hidden", !isScanner);
+    document.getElementById("sectorBurstStrip")?.classList.toggle("hidden", !isScanner || !(state.sectorBursts && state.sectorBursts.bursts && state.sectorBursts.bursts.length));
     document.getElementById("viewTabs")?.classList.toggle("hidden", !isScannerFamily);
     document.querySelector(".mobile-filters")?.classList.toggle("hidden", !isScanner);
     document.getElementById("statusPills")?.classList.toggle("hidden", isScanner);
@@ -5402,11 +5403,56 @@
     await loadSummary(false);
     ensureAltSignalsLoadedAndRender();
     loadSectorMetaLight();
+    loadAndRenderSectorBursts();
     initQuotesStrip();
     setInterval(() => loadSummary(true), 5 * 60 * 1000);
     document.getElementById("dataCheckFooter")?.addEventListener("toggle", (e) => {
       if (e.target && e.target.open) renderDataCheckFooter(true);
     });
+  }
+
+  async function loadAndRenderSectorBursts() {
+    const host = document.getElementById("sectorBurstStrip");
+    if (!host) return;
+    try {
+      const res = await fetch(`data/sector_burst.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const doc = await res.json();
+      const bursts = doc && Array.isArray(doc.bursts) ? doc.bursts : [];
+      state.sectorBursts = doc;
+      if (!bursts.length || state.activeView !== "scanner") {
+        host.classList.add("hidden");
+        return;
+      }
+      const badgeTxt = doc.state === "FINAL" ? "FINAL" : "DELAYED";
+      host.innerHTML = `
+        <details class="card-frame" style="padding:8px 12px;" open>
+          <summary style="cursor:pointer;font-size:12.5px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span>&#128293; Group Movers &amp; Sector Bursts (${bursts.length}) <span class="hint" style="font-weight:500;">&middot; &ge;${esc(doc.min_up_count || 3)} stocks up &ge;+${esc(doc.min_pct_chg || 2)}%</span></span>
+            <span class="hint" style="font-size:11px;font-weight:600;">${esc(badgeTxt)} &middot; ${esc(doc.generated_at_ist || "")}</span>
+          </summary>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-top:8px;">
+            ${bursts.slice(0, 6).map((b) => `
+              <div style="border:1.5px solid var(--border,#141413);border-radius:8px;padding:7px 9px;background:var(--surface,#fff);font-size:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                  <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.industry)}</strong>
+                  <span class="pos" style="font-size:11.5px;white-space:nowrap;">avg ${Number(b.avg_chg_pct) >= 0 ? "+" : ""}${Number(b.avg_chg_pct).toFixed(2)}%</span>
+                </div>
+                <div class="hint" style="font-size:11px;margin-bottom:5px;">${b.up_2pct_count} up &ge;+${esc(doc.min_pct_chg || 2)}% &middot; ${b.up_count}/${b.total_tracked} green (${b.breadth_pct}%)</div>
+                <div style="display:flex;flex-wrap:wrap;gap:4px;">
+                  ${(b.leaders || []).slice(0, 5).map((l) => `<button type="button" class="press btn-sm" data-burst-sym="${esc(l.symbol)}" style="padding:2px 6px;font-size:11px;">${esc(l.symbol)} <span class="pos">+${Number(l.pct_chg).toFixed(1)}%</span></button>`).join("")}
+                </div>
+              </div>`).join("")}
+          </div>
+        </details>`;
+      host.classList.remove("hidden");
+      host.querySelectorAll("[data-burst-sym]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const sym = btn.getAttribute("data-burst-sym");
+          if (sym) selectSymbol(sym, "1d", true);
+        });
+      });
+    } catch (e) {}
   }
 
   function renderDataCheckFooter(fetchMissingSector) {
