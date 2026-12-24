@@ -8826,3 +8826,182 @@ a.sd-more-item {
   }
 }
 
+/* Google Account Login & Cloud Sync (docs/auth.js) */
+.tc-auth-bar-slot, .tc-auth-mob-slot { display: inline-flex; align-items: center; }
+.tc-auth-signin-btn, .tc-auth-chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.tc-g-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: #4285f4; color: #fff; font-weight: 800; font-size: 11px; line-height: 1;
+  border: 1px solid rgba(0, 0, 0, 0.25); flex-shrink: 0;
+}
+.tc-auth-avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%; overflow: hidden;
+  background: #facc15; color: #141413; font-weight: 800; font-size: 10px;
+  border: 1px solid var(--border, #141413); flex-shrink: 0;
+}
+.tc-auth-avatar img, .tc-auth-avatar-lg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tc-auth-avatar-lg {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
+  background: #facc15; color: #141413; font-weight: 800; font-size: 16px;
+  border: 2px solid var(--border, #141413); flex-shrink: 0;
+}
+.tc-auth-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; display: inline-block; flex-shrink: 0; }
+.tc-auth-dot.ok { background: #16a34a; }
+.tc-auth-dot.warn { background: #d97706; }
+.tc-auth-backdrop {
+  position: fixed; inset: 0; z-index: 1250;
+  background: rgba(0, 0, 0, 0.58);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.tc-auth-modal-card { max-width: 440px; width: 100%; padding: 16px; background: var(--surface, #fff); color: var(--text, #141413); }
+.tc-auth-intro { font-size: 13px; line-height: 1.45; margin: 0 0 12px 0; }
+.tc-auth-preview-note {
+  font-size: 12px; line-height: 1.4; padding: 9px 10px; border-radius: 8px;
+  border: 1.5px solid #f59e0b; background: rgba(251, 191, 36, 0.16); margin-bottom: 12px;
+}
+.tc-auth-form { display: grid; gap: 10px; }
+.tc-auth-field { display: grid; gap: 4px; font-size: 12px; font-weight: 700; }
+.tc-auth-field input {
+  padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border, #141413);
+  background: var(--surface, #fff); color: var(--text, #141413); font-size: 13px;
+}
+.tc-auth-profile { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.tc-auth-name { font-weight: 800; font-size: 15px; }
+.tc-auth-email { font-size: 12px; opacity: 0.78; word-break: break-all; }
+.tc-auth-sync-line { display: flex; align-items: center; gap: 6px; font-size: 11.5px; opacity: 0.85; margin-top: 3px; }
+.tc-auth-summary {
+  display: grid; gap: 4px; font-size: 12px; padding: 10px; border-radius: 8px;
+  border: 1.5px solid var(--border, rgba(0,0,0,0.18)); margin-bottom: 12px;
+}
+.tc-auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tc-auth-primary { background: #fde047 !important; color: #141413 !important; }
+.tc-auth-danger { color: #dc2626 !important; }
+.tc-auth-feedback { font-size: 12px; padding: 7px 10px; border-radius: 6px; background: rgba(22, 163, 74, 0.14); color: #15803d; margin-bottom: 10px; }
+.tc-auth-feedback.err { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
+.tc-gis-host { display: flex; justify-content: center; padding: 10px 0; min-height: 48px; }
+.tc-auth-privacy { font-size: 11px; opacity: 0.72; margin: 12px 0 0 0; line-height: 1.4; }
+.tc-auth-chip-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .tc-auth-mob-btn { padding: 0; }
+}
+
+/* ============================================================================
+   UI Motion System (snappy, GPU-composited, reduced-motion aware)
+   ============================================================================ */
+@keyframes tcViewEnter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes tcCardPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes tcSoftSlide {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Smooth view transitions when switching navigation tabs */
+.sections-stack:not(.hidden),
+.sec-block:not(.hidden),
+#sectorBurstStrip:not(.hidden) {
+  animation: tcViewEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Staggered card entrance inside hero bento & group movers */
+.bento-cell,
+#sectorBurstStrip details > div > div,
+.m-card {
+  animation: tcCardPop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bento-cell:nth-child(2),
+#sectorBurstStrip details > div > div:nth-child(2) { animation-delay: 40ms; }
+.bento-cell:nth-child(3),
+#sectorBurstStrip details > div > div:nth-child(3) { animation-delay: 80ms; }
+.bento-cell:nth-child(4),
+#sectorBurstStrip details > div > div:nth-child(4) { animation-delay: 120ms; }
+#sectorBurstStrip details > div > div:nth-child(5) { animation-delay: 160ms; }
+#sectorBurstStrip details > div > div:nth-child(6) { animation-delay: 200ms; }
+
+/* Tactile hover lift & active press on interactive buttons/chips/cards */
+.press,
+.filter-chip-btn,
+.view-tab,
+.seg-btn,
+.nav-item {
+  transition:
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+@media (hover: hover) {
+  .press:hover:not(:disabled),
+  .filter-chip-btn:hover:not(:disabled),
+  .view-tab:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .bento-cell:hover,
+  .m-card:hover {
+    transform: translateY(-2px);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.press:active:not(:disabled),
+.filter-chip-btn:active:not(:disabled),
+.view-tab:active:not(:disabled),
+.seg-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Smooth table row hover response */
+.data-table tbody tr {
+  transition: background-color 0.14s ease, transform 0.14s ease;
+}
+
+/* Smooth reveal when expanding <details> panels */
+details[open] > :not(summary) {
+  animation: tcSoftSlide 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Crisp modal/drawer entrance */
+#shortcutsModal:not(.hidden),
+#tcAuthModal:not(.hidden) {
+  animation: tcViewEnter 0.18s ease-out both;
+}
+
+/* Respect user accessibility preference */
+@media (prefers-reduced-motion: reduce) {
+  .sections-stack:not(.hidden),
+  .sec-block:not(.hidden),
+  #sectorBurstStrip:not(.hidden),
+  .bento-cell,
+  #sectorBurstStrip details > div > div,
+  .m-card,
+  details[open] > :not(summary),
+  #shortcutsModal:not(.hidden),
+  #tcAuthModal:not(.hidden) {
+    animation: none !important;
+  }
+  .press,
+  .filter-chip-btn,
+  .view-tab,
+  .seg-btn,
+  .nav-item,
+  .bento-cell,
+  .m-card,
+  .data-table tbody tr {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+
