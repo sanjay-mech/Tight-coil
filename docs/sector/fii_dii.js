@@ -926,9 +926,9 @@
       const lpDiff = fiiIdxLp - prevFiiLp;
       if (Math.abs(lpDiff) >= 0.05) {
         const dir = lpDiff > 0 ? "added" : "reduced";
-        lpChgTxt = `, ${dir} ${lpDiff > 0 ? "+" : ""}${lpDiff.toFixed(1)}% vs yday`;
+        lpChgTxt = `, ${dir} ${lpDiff > 0 ? "+" : ""}${lpDiff.toFixed(1)}% long vs yday`;
       } else {
-        lpChgTxt = ", unchanged vs yday";
+        lpChgTxt = ", long% unchanged vs yday";
       }
     }
 

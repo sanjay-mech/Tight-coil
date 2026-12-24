@@ -272,7 +272,7 @@ def build_fii_dii_telegram_message(payload: Dict[str, Any]) -> str:
     if prev_fii_lp is not None:
         lp_diff = fii_idx_lp - prev_fii_lp
         lp_dir = "added" if lp_diff > 0 else ("reduced" if lp_diff < 0 else "unchanged")
-        lp_chg_txt = f", {lp_dir} {lp_diff:+.1f}% vs yday" if lp_diff != 0 else ", unchanged vs yday"
+        lp_chg_txt = f", {lp_dir} {lp_diff:+.1f}% long vs yday" if lp_diff != 0 else ", long% unchanged vs yday"
 
     if score >= 60:
         bottom_line = f"🟢 Institutional positioning leans bullish ({fii_idx_lp:.1f}% long{lp_chg_txt})."
