@@ -1,0 +1,266 @@
+"""Tests for IPO Base Setup scanner, risk calculator, backtest, and Molbio real-data check."""
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import ipo_base
+
+
+def _make_bars(rows):
+    return [
+        {
+            "date": f"2026-10-{i + 1:02d}",
+            "open": r[0],
+            "high": r[1],
+            "low": r[2],
+            "close": r[3],
+            "volume": r[4],
+        }
+        for i, r in enumerate(rows)
+    ]
+
+
+def test_not_enough_data_status():
+    cfg = ipo_base.load_config()
+    bars = _make_bars([(100, 102, 99, 101, 10000), (101, 103, 100, 102, 9000)])
+    row, _, sigs = ipo_base.scan_symbol("SHORT", bars, cfg=cfg)
+    assert row["status"] == "Watching"
+    assert row["day_badge"] == "Day 2"
+    assert row["is_fresh_ipo"] is True
+    assert row["risk_label"] == "Short history - higher risk"
+    assert sigs == []
+
+    row_empty, _, _ = ipo_base.scan_symbol("EMPTY", [], cfg=cfg)
+    assert row_empty["status"] == "Not enough data"
+
+
+def test_fresh_ipo_days_4_5_6_10_21_22_and_point_in_time():
+    cfg = ipo_base.load_config()
+    # 25 sessions: early days high vol, then gradual contraction
+    rows = []
+    for d in range(25):
+        vol = 10000 - d * 250 if d < 20 else 5000 - (d - 20) * 100
+        rows.append((100, 106, 98, 102, max(vol, 500)))
+    bars = _make_bars(rows)
+
+    for day in (4, 5, 6, 10, 21):
+        sub = bars[:day]
+        row, _, _ = ipo_base.scan_symbol(f"DAY{day}", sub, cfg=cfg)
+        assert row["trading_day_num"] == day
+        assert row["day_badge"] == f"Day {day}"
+        assert row["is_fresh_ipo"] is True
+        assert row["risk_label"] == "Short history - higher risk"
+        assert row["recommended_trail"] == "prev_low"
+        # Point-in-time check: eval at day-1 using prefix matches full array
+        ev_prefix = ipo_base.evaluate_bar_rules(sub, day - 1, cfg)
+        ev_full = ipo_base.evaluate_bar_rules(bars, day - 1, cfg)
+        assert ev_prefix == ev_full
+
+    # Day 22 transitions out of Fresh IPO rules
+    row22, _, _ = ipo_base.scan_symbol("DAY22", bars[:22], cfg=cfg)
+    assert row22["trading_day_num"] == 22
+    assert row22["day_badge"] == "Day 22"
+    assert row22["is_fresh_ipo"] is False
+    assert row22["risk_label"] is None
+    assert row22["recommended_trail"] == "ema21"
+
+
+def test_fresh_ipo_priority_sort_order():
+    rows = [
+        {"symbol": "OLD_READY", "status": "Ready", "is_fresh_ipo": False, "trading_day_num": 50, "quiet_window": 9, "base_drop_pct": 5.0},
+        {"symbol": "FRESH_FAIL", "status": "Failed", "is_fresh_ipo": True, "trading_day_num": 6, "quiet_window": 5, "base_drop_pct": 28.0},
+        {"symbol": "FRESH_FORM_10", "status": "Forming", "is_fresh_ipo": True, "trading_day_num": 10, "quiet_window": 0, "base_drop_pct": 8.0},
+        {"symbol": "FRESH_FORM_5", "status": "Forming", "is_fresh_ipo": True, "trading_day_num": 5, "quiet_window": 0, "base_drop_pct": 9.0},
+        {"symbol": "FRESH_RDY_12", "status": "Ready", "is_fresh_ipo": True, "trading_day_num": 12, "quiet_window": 8, "base_drop_pct": 7.0},
+        {"symbol": "FRESH_RDY_7", "status": "Ready", "is_fresh_ipo": True, "trading_day_num": 7, "quiet_window": 6, "base_drop_pct": 6.0},
+        {"symbol": "FRESH_BO_15", "status": "Triggered", "is_fresh_ipo": True, "trading_day_num": 15, "quiet_window": 7, "base_drop_pct": 3.0},
+        {"symbol": "FRESH_BO_8", "status": "Triggered", "is_fresh_ipo": True, "trading_day_num": 8, "quiet_window": 5, "base_drop_pct": 4.0},
+        {"symbol": "OLD_FAIL", "status": "Failed", "is_fresh_ipo": False, "trading_day_num": 90, "quiet_window": 0, "base_drop_pct": 30.0},
+    ]
+    sorted_syms = [r["symbol"] for r in ipo_base.sort_rows_priority(rows)]
+    assert sorted_syms == [
+        "FRESH_BO_8",
+        "FRESH_BO_15",
+        "FRESH_RDY_7",
+        "FRESH_RDY_12",
+        "FRESH_FORM_5",
+        "FRESH_FORM_10",
+        "OLD_READY",
+        "FRESH_FAIL",
+        "OLD_FAIL",
+    ]
+
+
+def test_1h_and_1d_molbio_both_supported():
+    pq_1h = Path("cache/yfinance/MOLBIO_1h.parquet")
+    if not pq_1h.exists():
+        pytest.skip("Real MOLBIO 1h parquet not present")
+    cfg = ipo_base.load_config()
+    bars_1h = ipo_base.normalize_intraday_df(pd.read_parquet(pq_1h))
+    assert len(bars_1h) > 10
+    row_1h, chart_1h, _ = ipo_base.scan_symbol("MOLBIO", bars_1h, cfg=cfg, timeframe="1h")
+    assert row_1h["timeframe"] == "1h"
+    assert row_1h["trading_day_num"] >= 1
+    assert row_1h["day_badge"] == f"Day {row_1h['trading_day_num']}"
+    assert chart_1h["timeframe"] == "1h"
+
+
+def test_flexible_quiet_window_and_longest_match():
+    cfg = ipo_base.load_config()
+    # 7 days with decreasing volume on day 6 (idx 6) -> 7-day low volume
+    bars = _make_bars([
+        (100, 110, 99, 108, 1000),
+        (108, 112, 104, 106, 950),
+        (106, 110, 102, 105, 900),
+        (105, 109, 101, 104, 850),
+        (104, 108, 100, 103, 800),
+        (103, 107, 100, 102, 700),
+        (102, 103, 101, 102, 300),  # quiet day: tight range + lowest vol in 7d
+    ])
+    ev = ipo_base.evaluate_bar_rules(bars, 6, cfg)
+    assert ev["shallow_base_ok"] is True
+    assert ev["vol_contraction_ok"] is True
+    assert ev["quiet_ok"] is True
+    assert ev["quiet_window"] == 7
+    assert ev["quiet_label"] == "7-day low volume"
+    assert ev["tight_range_ok"] is True
+    assert ev["is_quiet_day"] is True
+
+
+def test_3day_low_volume_qualifies_without_requiring_10():
+    cfg = ipo_base.load_config()
+    # Vol drops below previous 2 sessions (3-day window), but NOT below day 0 (so window is < 10)
+    bars = _make_bars([
+        (100, 110, 98, 106, 100),   # lowest overall (prevents 6-day window)
+        (106, 112, 102, 105, 900),
+        (105, 110, 100, 104, 850),
+        (104, 109, 100, 103, 800),
+        (103, 108, 100, 102, 700),
+        (102, 103, 101, 102, 300),  # lowest of last 5 days (idx 1..5), not 6
+    ])
+    ev = ipo_base.evaluate_bar_rules(bars, 5, cfg)
+    assert ev["quiet_ok"] is True
+    assert ev["quiet_window"] == 5
+    assert ev["quiet_label"] == "5-day low volume"
+
+
+def test_shallow_base_25_pct_limit():
+    cfg = ipo_base.load_config()
+    bars = _make_bars([
+        (100, 100, 95, 98, 1000),
+        (95, 96, 80, 82, 900),
+        (82, 83, 74, 75, 800),
+        (75, 76, 70, 72, 700),  # 28% drop from 100 high -> fails 25% limit
+        (72, 73, 70, 71, 300),
+    ])
+    ev = ipo_base.evaluate_bar_rules(bars, 4, cfg)
+    assert ev["shallow_base_ok"] is False
+    assert ev["base_drop_pct"] > 25.0
+    assert ev["is_quiet_day"] is False
+
+
+def test_breakout_volume_confirmed_and_chase_warning():
+    cfg = ipo_base.load_config()
+    bars = _make_bars([
+        (100, 110, 99, 108, 1000),
+        (108, 112, 104, 106, 950),
+        (106, 110, 102, 105, 900),
+        (105, 109, 101, 104, 850),
+        (104, 108, 100, 103, 800),
+        (103, 104, 102, 103, 200),  # quiet day, high=104
+        (104, 115, 103, 112, 3000), # breakout: >104, vol > 2x avg, close +7.7% > 5% chase
+    ])
+    row, _, sigs = ipo_base.scan_symbol("BRK", bars, cfg=cfg)
+    assert row["status"] == "Triggered"
+    assert row["entry"] == 104.0
+    assert row["volume_confirmed"] is True
+    assert row["breakout_vol_ratio"] >= 2.0
+    assert row["chase_warning"] is True
+    assert len(sigs) == 1
+    assert sigs[0]["volume_confirmed"] is True
+
+
+def test_failed_status_when_stop_hit_after_entry():
+    cfg = ipo_base.load_config()
+    bars = _make_bars([
+        (100, 110, 99, 108, 1000),
+        (108, 112, 104, 106, 950),
+        (106, 110, 102, 105, 900),
+        (105, 109, 101, 104, 850),
+        (104, 108, 100, 103, 800),
+        (103, 104, 102, 103, 200),   # quiet day, high=104
+        (104, 106, 103, 105, 2500),  # trigger entry=104, stop=98.80
+        (104, 104, 97, 98, 2200),    # hits stop 98.80 -> Failed
+    ])
+    row, _, sigs = ipo_base.scan_symbol("FAIL", bars, cfg=cfg)
+    assert row["status"] == "Failed"
+    assert len(sigs) == 1
+    assert sigs[0]["outcome"] == "Failed"
+    assert sigs[0]["r_multiple"] == -1.0
+
+
+def test_risk_calculator_basic_and_caps():
+    cfg = ipo_base.load_config()
+    # Normal: capital 100k, entry 100, stop 5% (stop=95, risk/sh=5), risk 1% (=1000) -> 200 sh
+    res = ipo_base.calculate_risk_position(100000, 100, stop_pct=5.0, risk_pct=1.0, cfg=cfg)
+    assert res["valid"] is True
+    assert res["stop_price"] == 95.0
+    assert res["quantity"] == 200
+    assert res["amount_invested"] == 20000.0
+    assert res["planned_loss"] == 1000.0
+    assert res["capped_by_position"] is False
+
+    # Tight stop 2% -> risk qty would be 500 sh (50k = 50%), capped to 20% = 200 sh
+    res_cap = ipo_base.calculate_risk_position(100000, 100, stop_pct=2.0, risk_pct=1.0, cfg=cfg)
+    assert res_cap["valid"] is True
+    assert res_cap["quantity"] == 200
+    assert res_cap["capped_by_position"] is True
+    assert res_cap["position_pct"] == 20.0
+
+    # Stop > 6% rejected
+    res_bad = ipo_base.calculate_risk_position(100000, 100, stop_pct=7.0, risk_pct=1.0, cfg=cfg)
+    assert res_bad["valid"] is False
+    assert "6.00%" in res_bad["error"]
+
+
+def test_backtest_is_point_in_time_no_lookahead():
+    cfg = ipo_base.load_config()
+    bars = _make_bars([
+        (100, 110, 99, 108, 1000),
+        (108, 112, 104, 106, 950),
+        (106, 110, 102, 105, 900),
+        (105, 109, 101, 104, 850),
+        (104, 108, 100, 103, 800),
+        (103, 104, 102, 103, 200),
+        (104, 112, 103, 110, 2500),
+    ])
+    ev_prefix = ipo_base.evaluate_bar_rules(bars[:6], 5, cfg)
+    ev_full = ipo_base.evaluate_bar_rules(bars, 5, cfg)
+    assert ev_prefix == ev_full
+
+
+def test_molbio_diagnostics_sep_2026_real_data():
+    pq = Path("cache/yfinance/MOLBIO_1d.parquet")
+    if not pq.exists():
+        pytest.skip("Real MOLBIO cached daily parquet not present")
+    cfg = ipo_base.load_config()
+    bars = ipo_base.normalize_daily_df(pd.read_parquet(pq))
+    idx_8 = next((i for i, b in enumerate(bars) if b["date"] == "2026-09-08"), None)
+    idx_9 = next((i for i, b in enumerate(bars) if b["date"] == "2026-09-09"), None)
+    assert idx_8 is not None and idx_9 is not None
+
+    ev_8 = ipo_base.evaluate_bar_rules(bars, idx_8, cfg)
+    assert ev_8["is_quiet_day"] is True, f"2026-09-08 failed: {ev_8['failed_rules']}"
+    assert ev_8["quiet_window"] == 10
+    assert ev_8["quiet_label"] == "10-day low volume"
+
+    _, chart, sigs = ipo_base.scan_symbol("MOLBIO", bars, cfg=cfg)
+    sep9_sigs = [s for s in sigs if s["quiet_date"] == "2026-09-08" and s["breakout_date"] == "2026-09-09"]
+    assert len(sep9_sigs) == 1
+    assert sep9_sigs[0]["volume_confirmed"] is True
+    assert sep9_sigs[0]["breakout_vol_ratio"] >= 2.0
+
+    # Verify the heavy-volume red candle on 2026-09-11 is flagged as Caution
+    caution_dates = [m["date"] for m in chart["markers"] if m["type"] == "caution"]
+    assert "2026-09-11" in caution_dates

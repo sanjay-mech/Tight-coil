@@ -1,0 +1,1024 @@
+"""
+IPO Base Setup scanner, risk calculator, exit flags, and point-in-time backtester.
+
+Reads editable thresholds from ``ipo_base_config.json`` and evaluates real daily
+OHLCV data for NSE stocks listed in the last 12 months (Young IPOs).
+
+No fake data and no hard-coded ticker rules.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+DEFAULT_CONFIG_PATH = ROOT / "ipo_base_config.json"
+DEFAULT_LIST_PATH = ROOT / "docs" / "data" / "lists" / "young_ipo_symbols.txt"
+DEFAULT_META_PATH = ROOT / "docs" / "data" / "lists" / "young_ipo_meta.json"
+DEFAULT_CACHE_DIR = ROOT / "cache" / "yfinance"
+DEFAULT_OUT_SUMMARY = ROOT / "docs" / "data" / "ipo_base_summary.json"
+DEFAULT_OUT_CHARTS_DIR = ROOT / "docs" / "data" / "ipo_base"
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
+def load_config(path: Optional[Path] = None) -> Dict[str, Any]:
+    cfg_path = Path(path) if path else DEFAULT_CONFIG_PATH
+    with cfg_path.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _round2(val: Optional[float]) -> Optional[float]:
+    if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
+        return None
+    return round(float(val), 2)
+
+
+def _ema_series(closes: List[float], period: int) -> List[Optional[float]]:
+    n = len(closes)
+    out: List[Optional[float]] = [None] * n
+    if period <= 0 or n < period:
+        return out
+    sma = sum(closes[:period]) / period
+    out[period - 1] = sma
+    k = 2.0 / (period + 1)
+    prev = sma
+    for i in range(period, n):
+        prev = closes[i] * k + prev * (1.0 - k)
+        out[i] = prev
+    return out
+
+
+def normalize_daily_df(df: pd.DataFrame) -> List[Dict[str, Any]]:
+    """Convert a daily OHLCV DataFrame into chronologically sorted bar dicts."""
+    if df is None or df.empty:
+        return []
+    work = df.copy()
+    col_map = {str(c).strip().lower(): c for c in work.columns}
+    needed = ("open", "high", "low", "close", "volume")
+    if not all(k in col_map for k in needed):
+        return []
+    work = work.sort_index()
+    bars: List[Dict[str, Any]] = []
+    seen_dates = set()
+    for idx, row in work.iterrows():
+        if isinstance(idx, (pd.Timestamp, dt.datetime, dt.date)):
+            date_str = pd.Timestamp(idx).strftime("%Y-%m-%d")
+        else:
+            date_str = str(idx)[:10]
+        if date_str in seen_dates:
+            continue
+        try:
+            o = float(row[col_map["open"]])
+            h = float(row[col_map["high"]])
+            l = float(row[col_map["low"]])
+            c = float(row[col_map["close"]])
+            v = float(row[col_map["volume"]] or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if any(math.isnan(x) or math.isinf(x) for x in (o, h, l, c, v)):
+            continue
+        if c <= 0 or h <= 0 or l <= 0:
+            continue
+        seen_dates.add(date_str)
+        bars.append(
+            {
+                "date": date_str,
+                "open": round(o, 2),
+                "high": round(h, 2),
+                "low": round(l, 2),
+                "close": round(c, 2),
+                "volume": int(round(max(v, 0.0))),
+            }
+        )
+    return bars
+
+
+def normalize_intraday_df(df: pd.DataFrame) -> List[Dict[str, Any]]:
+    """Convert an hourly (1h) OHLCV DataFrame into chronologically sorted bar dicts."""
+    if df is None or df.empty:
+        return []
+    work = df.copy()
+    col_map = {str(c).strip().lower(): c for c in work.columns}
+    needed = ("open", "high", "low", "close", "volume")
+    if not all(k in col_map for k in needed):
+        return []
+    work = work.sort_index()
+    bars: List[Dict[str, Any]] = []
+    seen_ts = set()
+    for idx, row in work.iterrows():
+        if isinstance(idx, (pd.Timestamp, dt.datetime)):
+            ts = pd.Timestamp(idx)
+            if ts.tzinfo is None:
+                ts = ts.tz_localize(IST)
+            else:
+                ts = ts.tz_convert(IST)
+            date_str = ts.strftime("%Y-%m-%d %H:%M")
+            session_date = ts.strftime("%Y-%m-%d")
+            unix_ts = int(ts.timestamp())
+        else:
+            date_str = str(idx)[:16]
+            session_date = str(idx)[:10]
+            unix_ts = 0
+        if date_str in seen_ts:
+            continue
+        try:
+            o = float(row[col_map["open"]])
+            h = float(row[col_map["high"]])
+            l = float(row[col_map["low"]])
+            c = float(row[col_map["close"]])
+            v = float(row[col_map["volume"]] or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if any(math.isnan(x) or math.isinf(x) for x in (o, h, l, c, v)):
+            continue
+        if c <= 0 or h <= 0 or l <= 0:
+            continue
+        seen_ts.add(date_str)
+        bars.append(
+            {
+                "date": date_str,
+                "session_date": session_date,
+                "time": unix_ts if unix_ts > 0 else date_str,
+                "open": round(o, 2),
+                "high": round(h, 2),
+                "low": round(l, 2),
+                "close": round(c, 2),
+                "volume": int(round(max(v, 0.0))),
+            }
+        )
+    return bars
+
+
+def evaluate_bar_rules(
+    bars: List[Dict[str, Any]],
+    idx: int,
+    cfg: Dict[str, Any],
+    trading_day_override: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Evaluate all IPO Base scanner rules at bar ``idx`` using ONLY bars ``0..idx``."""
+    b = bars[idx]
+    max_drop_pct = float(cfg.get("max_base_drop_pct", 25.0))
+    vol_short_w = int(cfg.get("vol_short_window", 5))
+    vol_long_w = int(cfg.get("vol_long_window", 20))
+    quiet_min = int(cfg.get("quiet_min_lookback", 3))
+    quiet_max = int(cfg.get("quiet_max_lookback", 10))
+    range_w = int(cfg.get("tight_range_lookback", 10))
+    fresh_max_day = int(cfg.get("fresh_ipo_max_day", 21))
+    fresh_vol_short_w = int(cfg.get("fresh_ipo_vol_short_window", 3))
+
+    trading_day_num = trading_day_override if trading_day_override is not None else (idx + 1)
+    is_fresh_ipo = trading_day_num <= fresh_max_day
+
+    # 1. Shallow base: drawdown from highest high since listing (up to idx)
+    highest_high = max(x["high"] for x in bars[: idx + 1])
+    base_drop_pct = ((highest_high - b["close"]) / highest_high * 100.0) if highest_high > 0 else 0.0
+    shallow_base_ok = base_drop_pct <= max_drop_pct
+
+    # 2. Volume contraction
+    if is_fresh_ipo:
+        # Fresh IPO rule: avg volume of last 3 sessions < avg of all earlier sessions since listing
+        s_start = max(0, idx - fresh_vol_short_w + 1)
+        vol_short = sum(x["volume"] for x in bars[s_start : idx + 1]) / (idx - s_start + 1)
+        earlier = bars[:s_start]
+        if earlier:
+            vol_long = sum(x["volume"] for x in earlier) / len(earlier)
+            vol_contraction_ok = vol_short < vol_long
+        else:
+            vol_long = sum(x["volume"] for x in bars[: idx + 1]) / (idx + 1)
+            vol_contraction_ok = False
+    else:
+        s_start = max(0, idx - vol_short_w + 1)
+        l_start = max(0, idx - vol_long_w + 1)
+        vol_short = sum(x["volume"] for x in bars[s_start : idx + 1]) / (idx - s_start + 1)
+        vol_long = sum(x["volume"] for x in bars[l_start : idx + 1]) / (idx - l_start + 1)
+        vol_contraction_ok = vol_short < vol_long
+
+    # 3. Quiet day: lowest volume in flexible lookback 3..10 sessions (inclusive)
+    max_avail_w = min(quiet_max, idx + 1)
+    quiet_window = 0
+    for w in range(max_avail_w, quiet_min - 1, -1):
+        win_vols = [x["volume"] for x in bars[idx - w + 1 : idx + 1]]
+        if b["volume"] <= min(win_vols):
+            quiet_window = w
+            break
+    quiet_ok = quiet_window >= quiet_min
+    quiet_label = f"{quiet_window}-day low volume" if quiet_ok else None
+
+    # 4. Tight range: day's range (% of close) < avg of previous 10 sessions (or available)
+    range_pct = ((b["high"] - b["low"]) / b["close"] * 100.0) if b["close"] > 0 else 0.0
+    prev_start = max(0, idx - range_w)
+    prev_bars = bars[prev_start:idx]
+    if prev_bars:
+        avg_prev_range_pct = sum(
+            ((x["high"] - x["low"]) / x["close"] * 100.0) for x in prev_bars if x["close"] > 0
+        ) / len(prev_bars)
+        tight_range_ok = range_pct < avg_prev_range_pct
+    else:
+        avg_prev_range_pct = None
+        tight_range_ok = False
+
+    # Previous 20-day avg volume (excluding current bar) for breakout / caution checks
+    pvol_start = max(0, idx - vol_long_w)
+    prev_vol_bars = bars[pvol_start:idx]
+    prev_vol_avg = (
+        sum(x["volume"] for x in prev_vol_bars) / len(prev_vol_bars) if prev_vol_bars else None
+    )
+    vol_vs_prev20 = (b["volume"] / prev_vol_avg) if (prev_vol_avg and prev_vol_avg > 0) else None
+
+    # Sharp rally / parabolic check (prior N bars up to idx-1 vs idx)
+    parabolic_bars = int(cfg.get("parabolic_lookback_bars", 5))
+    parabolic_pct = float(cfg.get("parabolic_rally_pct", 15.0))
+    caution_bars = int(cfg.get("caution_rally_lookback_bars", 5))
+    caution_pct = float(cfg.get("caution_rally_pct", 15.0))
+    caution_mult = float(cfg.get("caution_vol_mult", 2.0))
+
+    def _rally_pct(lookback: int) -> Optional[float]:
+        if idx < 1:
+            return None
+        start = max(0, idx - lookback)
+        base_low = min(x["low"] for x in bars[start:idx])
+        if base_low <= 0:
+            return None
+        ref_price = max(b["high"], b["close"])
+        return (ref_price - base_low) / base_low * 100.0
+
+    rally_para = _rally_pct(parabolic_bars)
+    is_parabolic = bool(rally_para is not None and rally_para >= parabolic_pct and b["close"] >= bars[idx - 1]["close"])
+
+    rally_caut = _rally_pct(caution_bars)
+    is_red = b["close"] < b["open"]
+    is_caution = bool(
+        is_red
+        and vol_vs_prev20 is not None
+        and vol_vs_prev20 >= caution_mult
+        and rally_caut is not None
+        and rally_caut >= caution_pct
+    )
+
+    is_quiet_day = bool(shallow_base_ok and vol_contraction_ok and quiet_ok and tight_range_ok)
+
+    failed_rules: List[str] = []
+    if not shallow_base_ok:
+        failed_rules.append(f"Base drop {base_drop_pct:.1f}% > {max_drop_pct:.1f}%")
+    if not vol_contraction_ok:
+        if is_fresh_ipo:
+            failed_rules.append(f"3d vol {vol_short:,.0f} >= earlier avg {vol_long:,.0f}")
+        else:
+            failed_rules.append(f"5d vol {vol_short:,.0f} >= 20d vol {vol_long:,.0f}")
+    if not quiet_ok:
+        failed_rules.append(f"Volume not lowest in {quiet_min}-{quiet_max}d")
+    if not tight_range_ok:
+        if avg_prev_range_pct is None:
+            failed_rules.append("No prior sessions for range average")
+        else:
+            failed_rules.append(f"Range {range_pct:.2f}% >= avg {avg_prev_range_pct:.2f}%")
+
+    return {
+        "date": b["date"],
+        "close": b["close"],
+        "high": b["high"],
+        "low": b["low"],
+        "open": b["open"],
+        "volume": b["volume"],
+        "highest_high": _round2(highest_high),
+        "base_drop_pct": _round2(base_drop_pct),
+        "shallow_base_ok": shallow_base_ok,
+        "vol_short": int(round(vol_short)),
+        "vol_long": int(round(vol_long)),
+        "vol_contraction_ratio": _round2(vol_short / vol_long) if vol_long > 0 else None,
+        "vol_contraction_ok": vol_contraction_ok,
+        "quiet_window": quiet_window,
+        "quiet_ok": quiet_ok,
+        "quiet_label": quiet_label,
+        "range_pct": _round2(range_pct),
+        "avg_prev_range_pct": _round2(avg_prev_range_pct),
+        "tight_range_ok": tight_range_ok,
+        "prev_vol_avg": int(round(prev_vol_avg)) if prev_vol_avg is not None else None,
+        "vol_vs_prev20": _round2(vol_vs_prev20),
+        "is_quiet_day": is_quiet_day,
+        "is_parabolic": is_parabolic,
+        "is_caution": is_caution,
+        "trading_day_num": trading_day_num,
+        "is_fresh_ipo": is_fresh_ipo,
+        "failed_rules": failed_rules,
+    }
+
+
+def calculate_risk_position(
+    capital: float,
+    entry: float,
+    stop_pct: Optional[float] = None,
+    risk_pct: Optional[float] = None,
+    cfg: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Calculate position size honoring max stop %, risk %, and 20% position cap."""
+    c = cfg or load_config()
+    eff_stop_pct = float(c.get("stop_default_pct", 5.0) if stop_pct is None else stop_pct)
+    eff_risk_pct = float(c.get("risk_default_pct", 1.0) if risk_pct is None else risk_pct)
+    stop_max = float(c.get("stop_max_pct", 6.0))
+    cap_pct = float(c.get("position_cap_pct", 20.0))
+    preplaced_range = c.get("stop_preplaced_range_pct", [3.0, 4.0])
+    partial_r = float(c.get("partial_exit_r", 2.0))
+
+    if capital <= 0 or entry <= 0 or eff_stop_pct <= 0 or eff_risk_pct <= 0:
+        return {"valid": False, "error": "Capital, entry, stop %, and risk % must be positive."}
+    if eff_stop_pct > stop_max:
+        return {
+            "valid": False,
+            "error": f"Stop {eff_stop_pct:.2f}% exceeds maximum allowed {stop_max:.2f}%.",
+            "stop_max_pct": stop_max,
+        }
+
+    stop_price = round(entry * (1.0 - eff_stop_pct / 100.0), 2)
+    risk_per_share = entry - stop_price
+    if risk_per_share <= 0:
+        return {"valid": False, "error": "Stop price must be below entry price."}
+
+    risk_budget = capital * (eff_risk_pct / 100.0)
+    cap_amount = capital * (cap_pct / 100.0)
+    qty_by_risk = math.floor(risk_budget / risk_per_share)
+    qty_by_cap = math.floor(cap_amount / entry)
+    quantity = max(0, min(qty_by_risk, qty_by_cap))
+    amount_invested = round(quantity * entry, 2)
+    planned_loss = round(quantity * risk_per_share, 2)
+    target_price = round(entry + partial_r * risk_per_share, 2)
+
+    return {
+        "valid": True,
+        "capital": round(capital, 2),
+        "entry": round(entry, 2),
+        "stop_pct": round(eff_stop_pct, 2),
+        "risk_pct": round(eff_risk_pct, 2),
+        "stop_price": stop_price,
+        "risk_per_share": round(risk_per_share, 2),
+        "quantity": quantity,
+        "amount_invested": amount_invested,
+        "position_pct": round((amount_invested / capital * 100.0), 2) if capital > 0 else 0.0,
+        "planned_loss": planned_loss,
+        "actual_risk_pct": round((planned_loss / capital * 100.0), 2) if capital > 0 else 0.0,
+        "capped_by_position": qty_by_cap < qty_by_risk,
+        "position_cap_pct": cap_pct,
+        "partial_exit_r": partial_r,
+        "partial_exit_target": target_price,
+        "preplaced_stop_suggestion": f"{preplaced_range[0]:g}-{preplaced_range[1]:g}%",
+    }
+
+
+def sort_rows_priority(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Default priority order:
+      1. Fresh IPOs breaking out (Triggered)
+      2. Fresh IPOs Ready
+      3. Fresh IPOs Forming
+      4. Older IPO bases (> fresh_ipo_max_day)
+      5. Watching / Not enough data
+      6. Failed setups at the bottom
+    Within each group: fewest listing days first, then longest quiet window.
+    """
+    def _group(r: Dict[str, Any]) -> int:
+        st = r.get("status")
+        is_fresh = bool(r.get("is_fresh_ipo"))
+        if st == "Failed":
+            return 5
+        if st in ("Watching", "Not enough data"):
+            return 4
+        if is_fresh:
+            if st == "Triggered":
+                return 0
+            if st == "Ready":
+                return 1
+            if st == "Forming":
+                return 2
+        return 3
+
+    return sorted(
+        rows,
+        key=lambda r: (
+            _group(r),
+            r.get("trading_day_num") if r.get("trading_day_num") is not None else 99999,
+            -(r.get("quiet_window") or 0),
+            r.get("base_drop_pct") if r.get("base_drop_pct") is not None else 999.0,
+            str(r.get("symbol") or ""),
+        ),
+    )
+
+
+def scan_symbol(
+    symbol: str,
+    bars: List[Dict[str, Any]],
+    cfg: Optional[Dict[str, Any]] = None,
+    listing_date: Optional[str] = None,
+    timeframe: str = "1d",
+    session_day_map: Optional[Dict[str, int]] = None,
+) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]]]:
+    """
+    Scan a single symbol's daily (or 1h) bars point-in-time.
+
+    Returns ``(summary_row, chart_payload, backtest_signals)``.
+    """
+    c = cfg or load_config()
+    fresh_max_day = int(c.get("fresh_ipo_max_day", 21))
+    scan_start_day = int(c.get("fresh_ipo_scan_start_day", 3))
+    max_drop_pct = float(c.get("max_base_drop_pct", 25.0))
+    breakout_mult = float(c.get("breakout_vol_mult", 2.0))
+    chase_warn_pct = float(c.get("chase_warn_pct", 5.0))
+    stop_default_pct = float(c.get("stop_default_pct", 5.0))
+    partial_r = float(c.get("partial_exit_r", 2.0))
+    max_ready_age = int(c.get("max_ready_age_bars", 10))
+    max_triggered_age = int(c.get("max_triggered_age_bars", 15))
+    bt_forward = int(c.get("backtest_forward_bars", 20))
+    ema_periods = [int(p) for p in c.get("ema_periods", [9, 21, 50])]
+
+    # Compute session day number (1-indexed trading day since listing/first bar)
+    if session_day_map:
+        bar_days = [session_day_map.get(b.get("session_date") or b["date"][:10], 0) for b in bars]
+        # Fallback if a date is missing from map
+        distinct_seen: Dict[str, int] = {}
+        fallback_count = 0
+        for idx_b, b in enumerate(bars):
+            sd = b.get("session_date") or b["date"][:10]
+            if sd not in distinct_seen:
+                fallback_count += 1
+                distinct_seen[sd] = fallback_count
+            if bar_days[idx_b] <= 0:
+                bar_days[idx_b] = distinct_seen[sd]
+    else:
+        distinct_seen = {}
+        bar_days = []
+        count = 0
+        for b in bars:
+            sd = b.get("session_date") or b["date"][:10]
+            if sd not in distinct_seen:
+                count += 1
+                distinct_seen[sd] = count
+            bar_days.append(distinct_seen[sd])
+
+    last_day_num = bar_days[-1] if bar_days else 0
+    is_fresh_ipo = bool(0 < last_day_num <= fresh_max_day)
+    day_badge = f"Day {last_day_num}" if last_day_num > 0 else None
+    risk_label = "Short history - higher risk" if is_fresh_ipo else None
+    recommended_trail = "prev_low" if is_fresh_ipo else "ema21"
+
+    if not bars:
+        row = {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "status": "Not enough data",
+            "bars": 0,
+            "trading_day_num": 0,
+            "day_badge": None,
+            "is_fresh_ipo": False,
+            "risk_label": None,
+            "recommended_trail": "ema21",
+            "listing_date": listing_date,
+            "listing_date_source": "nse" if listing_date else "none",
+            "last_date": None,
+            "close": None,
+            "base_drop_pct": None,
+            "highest_high": None,
+            "quiet_window": 0,
+            "quiet_label": None,
+            "quiet_date": None,
+            "entry": None,
+            "stop": None,
+            "target_2r": None,
+            "volume_confirmed": False,
+            "breakout_vol_ratio": None,
+            "chase_pct": None,
+            "chase_warning": False,
+            "vol_contraction_ratio": None,
+            "range_pct": None,
+            "caution": False,
+            "parabolic": False,
+            "status_reason": f"No {timeframe} bars available.",
+        }
+        chart = {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "listing_date": row["listing_date"],
+            "listing_date_source": row["listing_date_source"],
+            "bars": [],
+            "emas": {},
+            "markers": [],
+            "levels": {},
+            "eval": [],
+            "row": row,
+        }
+        return row, chart, []
+
+    if last_day_num < scan_start_day:
+        last_bar = bars[-1]
+        prev_bar = bars[-2] if len(bars) >= 2 else None
+        row = {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "status": "Watching",
+            "bars": len(bars),
+            "trading_day_num": last_day_num,
+            "day_badge": day_badge,
+            "is_fresh_ipo": is_fresh_ipo,
+            "risk_label": risk_label,
+            "recommended_trail": recommended_trail,
+            "listing_date": listing_date or bars[0]["date"][:10],
+            "listing_date_source": "nse" if listing_date else "first_bar",
+            "last_date": last_bar["date"],
+            "close": last_bar["close"],
+            "prev_day_low": prev_bar["low"] if prev_bar else None,
+            "base_drop_pct": None,
+            "highest_high": max(x["high"] for x in bars),
+            "quiet_window": 0,
+            "quiet_label": None,
+            "quiet_date": None,
+            "entry": None,
+            "stop": None,
+            "target_2r": None,
+            "volume_confirmed": False,
+            "breakout_vol_ratio": None,
+            "chase_pct": None,
+            "chase_warning": False,
+            "vol_contraction_ratio": None,
+            "range_pct": None,
+            "caution": False,
+            "parabolic": False,
+            "status_reason": f"Day {last_day_num} — Watching (scans begin on Day {scan_start_day}).",
+        }
+        chart = {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "listing_date": row["listing_date"],
+            "listing_date_source": row["listing_date_source"],
+            "status": "Watching",
+            "status_reason": row["status_reason"],
+            "bars": bars,
+            "emas": {},
+            "markers": [],
+            "levels": {"base_high": row["highest_high"]},
+            "backtest_signals": [],
+            "row": row,
+        }
+        return row, chart, []
+
+    closes = [x["close"] for x in bars]
+    emas = {f"ema{p}": [_round2(v) for v in _ema_series(closes, p)] for p in ema_periods}
+
+    evals = [
+        evaluate_bar_rules(bars, i, c, trading_day_override=bar_days[i])
+        for i in range(len(bars))
+    ]
+
+    # Walk forward state machine (strictly causal at each step i)
+    status = "Forming"
+    status_reason = ""
+    active_q_idx: Optional[int] = None
+    active_trig_idx: Optional[int] = None
+    entry_price: Optional[float] = None
+    stop_price: Optional[float] = None
+    target_price: Optional[float] = None
+    breakout_vol_ratio: Optional[float] = None
+    volume_confirmed = False
+    markers: List[Dict[str, Any]] = []
+    signals: List[Dict[str, Any]] = []
+    open_signal: Optional[Dict[str, Any]] = None
+
+    for i, ev in enumerate(evals):
+        b = bars[i]
+        if bar_days[i] < scan_start_day:
+            continue
+
+        if ev["is_caution"]:
+            markers.append(
+                {
+                    "date": b["date"],
+                    "type": "caution",
+                    "label": "Caution",
+                    "detail": f"Heavy-vol red candle ({ev['vol_vs_prev20']:.1f}x avg vol)",
+                }
+            )
+
+        # Update open backtest signal outcome strictly on subsequent bars
+        if open_signal is not None:
+            age = i - open_signal["_trig_idx"]
+            if b["high"] > open_signal["max_high"]:
+                open_signal["max_high"] = b["high"]
+                open_signal["max_gain_pct"] = _round2(
+                    (b["high"] - open_signal["entry"]) / open_signal["entry"] * 100.0
+                )
+            if not open_signal["_closed"]:
+                if b["low"] <= open_signal["stop"]:
+                    open_signal["outcome"] = "Failed"
+                    open_signal["exit_date"] = b["date"]
+                    open_signal["exit_price"] = open_signal["stop"]
+                    open_signal["r_multiple"] = -1.0
+                    open_signal["_closed"] = True
+                elif open_signal.get("target_2r") and b["high"] >= open_signal["target_2r"]:
+                    open_signal["outcome"] = "Target Hit"
+                    open_signal["exit_date"] = b["date"]
+                    open_signal["exit_price"] = open_signal["target_2r"]
+                    open_signal["r_multiple"] = round(partial_r, 2)
+                    open_signal["_closed"] = True
+                elif age >= bt_forward:
+                    risk_ps = open_signal["entry"] - open_signal["stop"]
+                    open_signal["outcome"] = "Open/Time Exit"
+                    open_signal["exit_date"] = b["date"]
+                    open_signal["exit_price"] = b["close"]
+                    open_signal["r_multiple"] = _round2((b["close"] - open_signal["entry"]) / risk_ps) if risk_ps > 0 else None
+                    open_signal["_closed"] = True
+
+        # State transitions
+        if status == "Ready" and active_q_idx is not None:
+            q_ev = evals[active_q_idx]
+            if b["high"] > bars[active_q_idx]["high"]:
+                # Breakout triggered!
+                entry_price = round(bars[active_q_idx]["high"], 2)
+                stop_price = round(entry_price * (1.0 - stop_default_pct / 100.0), 2)
+                risk_ps = entry_price - stop_price
+                target_price = round(entry_price + partial_r * risk_ps, 2)
+                breakout_vol_ratio = ev["vol_vs_prev20"]
+                volume_confirmed = bool(
+                    breakout_vol_ratio is not None and breakout_vol_ratio >= breakout_mult
+                )
+                active_trig_idx = i
+                status = "Triggered"
+                status_reason = (
+                    f"Broke quiet-day high {entry_price:.2f} on {b['date']}"
+                    + (" (Volume confirmed)" if volume_confirmed else "")
+                )
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "breakout",
+                        "label": "BO ✓" if volume_confirmed else "BO",
+                        "detail": status_reason,
+                    }
+                )
+                sig = {
+                    "symbol": symbol,
+                    "quiet_date": bars[active_q_idx]["date"],
+                    "quiet_window": q_ev["quiet_window"],
+                    "quiet_label": q_ev["quiet_label"],
+                    "breakout_date": b["date"],
+                    "entry": entry_price,
+                    "stop": stop_price,
+                    "target_2r": target_price,
+                    "breakout_vol_ratio": breakout_vol_ratio,
+                    "volume_confirmed": volume_confirmed,
+                    "max_high": b["high"],
+                    "max_gain_pct": _round2((b["high"] - entry_price) / entry_price * 100.0),
+                    "outcome": "Open",
+                    "exit_date": None,
+                    "exit_price": None,
+                    "r_multiple": None,
+                    "_trig_idx": i,
+                    "_closed": False,
+                }
+                signals.append(sig)
+                open_signal = sig
+            elif ev["base_drop_pct"] is not None and ev["base_drop_pct"] > max_drop_pct:
+                status = "Failed"
+                status_reason = f"Base broke {max_drop_pct:.0f}% limit ({ev['base_drop_pct']:.1f}%)"
+                active_q_idx = None
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "failed",
+                        "label": "Failed",
+                        "detail": status_reason,
+                    }
+                )
+            elif ev["is_quiet_day"]:
+                active_q_idx = i
+                entry_price = round(b["high"], 2)
+                stop_price = round(entry_price * (1.0 - stop_default_pct / 100.0), 2)
+                target_price = round(entry_price + partial_r * (entry_price - stop_price), 2)
+                status = "Ready"
+                status_reason = f"Quiet day: {ev['quiet_label']} + tight range"
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "quiet",
+                        "label": f"Q{ev['quiet_window']}",
+                        "detail": status_reason,
+                    }
+                )
+            elif i - active_q_idx > max_ready_age:
+                status = "Forming"
+                status_reason = "Prior quiet setup expired; monitoring base"
+                active_q_idx = None
+
+        elif status == "Triggered" and active_trig_idx is not None:
+            if stop_price is not None and b["low"] <= stop_price:
+                status = "Failed"
+                status_reason = f"Hit stop {stop_price:.2f} after entry on {b['date']}"
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "failed",
+                        "label": "Stop",
+                        "detail": status_reason,
+                    }
+                )
+            elif ev["base_drop_pct"] is not None and ev["base_drop_pct"] > max_drop_pct:
+                status = "Failed"
+                status_reason = f"Base broke {max_drop_pct:.0f}% limit ({ev['base_drop_pct']:.1f}%)"
+            elif ev["is_quiet_day"]:
+                active_q_idx = i
+                active_trig_idx = None
+                entry_price = round(b["high"], 2)
+                stop_price = round(entry_price * (1.0 - stop_default_pct / 100.0), 2)
+                target_price = round(entry_price + partial_r * (entry_price - stop_price), 2)
+                breakout_vol_ratio = None
+                volume_confirmed = False
+                status = "Ready"
+                status_reason = f"New quiet day: {ev['quiet_label']} + tight range"
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "quiet",
+                        "label": f"Q{ev['quiet_window']}",
+                        "detail": status_reason,
+                    }
+                )
+        else:
+            if ev["is_quiet_day"]:
+                active_q_idx = i
+                active_trig_idx = None
+                entry_price = round(b["high"], 2)
+                stop_price = round(entry_price * (1.0 - stop_default_pct / 100.0), 2)
+                target_price = round(entry_price + partial_r * (entry_price - stop_price), 2)
+                breakout_vol_ratio = None
+                volume_confirmed = False
+                status = "Ready"
+                status_reason = f"Quiet day: {ev['quiet_label']} + tight range"
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "quiet",
+                        "label": f"Q{ev['quiet_window']}",
+                        "detail": status_reason,
+                    }
+                )
+            elif not ev["shallow_base_ok"]:
+                status = "Failed" if status == "Failed" else "Forming"
+                status_reason = f"Base drop {ev['base_drop_pct']:.1f}% > {max_drop_pct:.0f}% limit"
+            else:
+                status = "Forming"
+                status_reason = "Inside shallow base; waiting for quiet day"
+
+    # Strip internal fields from backtest signals
+    clean_signals: List[Dict[str, Any]] = []
+    for s in signals:
+        out = {k: v for k, v in s.items() if not k.startswith("_")}
+        if out["outcome"] == "Open":
+            risk_ps = out["entry"] - out["stop"]
+            out["current_r"] = _round2((bars[-1]["close"] - out["entry"]) / risk_ps) if risk_ps > 0 else None
+        clean_signals.append(out)
+
+    last_ev = evals[-1]
+    last_bar = bars[-1]
+    prev_bar = bars[-2] if len(bars) >= 2 else None
+    q_idx_for_row = active_q_idx
+    quiet_date = bars[q_idx_for_row]["date"] if q_idx_for_row is not None else None
+    quiet_window = evals[q_idx_for_row]["quiet_window"] if q_idx_for_row is not None else last_ev["quiet_window"]
+    quiet_label = evals[q_idx_for_row]["quiet_label"] if q_idx_for_row is not None else last_ev["quiet_label"]
+
+    chase_pct = (
+        _round2((last_bar["close"] - entry_price) / entry_price * 100.0)
+        if (entry_price and entry_price > 0 and status == "Triggered")
+        else None
+    )
+    chase_warning = bool(chase_pct is not None and chase_pct > chase_warn_pct)
+
+    row = {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "status": status,
+        "status_reason": status_reason,
+        "bars": len(bars),
+        "trading_day_num": last_day_num,
+        "day_badge": day_badge,
+        "is_fresh_ipo": is_fresh_ipo,
+        "risk_label": risk_label,
+        "recommended_trail": recommended_trail,
+        "listing_date": listing_date or bars[0]["date"][:10],
+        "listing_date_source": "nse" if listing_date else "first_bar",
+        "last_date": last_bar["date"],
+        "close": last_bar["close"],
+        "prev_day_low": prev_bar["low"] if prev_bar else None,
+        "highest_high": last_ev["highest_high"],
+        "base_drop_pct": last_ev["base_drop_pct"],
+        "quiet_window": quiet_window,
+        "quiet_label": quiet_label,
+        "quiet_date": quiet_date,
+        "entry": entry_price,
+        "stop": stop_price,
+        "target_2r": target_price,
+        "breakout_date": bars[active_trig_idx]["date"] if active_trig_idx is not None else None,
+        "breakout_vol_ratio": breakout_vol_ratio,
+        "volume_confirmed": volume_confirmed,
+        "chase_pct": chase_pct,
+        "chase_warning": chase_warning,
+        "vol_contraction_ratio": last_ev["vol_contraction_ratio"],
+        "range_pct": last_ev["range_pct"],
+        "avg_prev_range_pct": last_ev["avg_prev_range_pct"],
+        "caution": last_ev["is_caution"],
+        "parabolic": last_ev["is_parabolic"],
+        "ema9": emas.get("ema9", [None])[-1] if emas.get("ema9") else None,
+        "ema21": emas.get("ema21", [None])[-1] if emas.get("ema21") else None,
+        "ema50": emas.get("ema50", [None])[-1] if emas.get("ema50") else None,
+        "signal_count": len(clean_signals),
+    }
+
+    levels = {
+        "base_high": last_ev["highest_high"],
+        "quiet_date": quiet_date,
+        "entry": entry_price,
+        "stop": stop_price,
+        "target_2r": target_price,
+        "breakout_date": row["breakout_date"],
+        "prev_day_low": prev_bar["low"] if prev_bar else None,
+    }
+
+    chart_payload = {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "listing_date": row["listing_date"],
+        "listing_date_source": row["listing_date_source"],
+        "status": status,
+        "status_reason": status_reason,
+        "bars": bars,
+        "emas": emas,
+        "markers": markers,
+        "levels": levels,
+        "backtest_signals": clean_signals,
+        "row": row,
+    }
+    return row, chart_payload, clean_signals
+
+
+def _load_symbols(list_path: Path) -> List[str]:
+    if not list_path.exists():
+        return []
+    syms: List[str] = []
+    seen = set()
+    for line in list_path.read_text(encoding="utf-8").splitlines():
+        s = line.strip().upper()
+        if not s or s.startswith("#") or s in seen:
+            continue
+        seen.add(s)
+        syms.append(s)
+    return syms
+
+
+def _load_listing_dates(meta_path: Path) -> Dict[str, str]:
+    if not meta_path.exists():
+        return {}
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        return dict(data.get("listing_dates") or {})
+    except Exception:
+        return {}
+
+
+def export_ipo_base(
+    config_path: Path = DEFAULT_CONFIG_PATH,
+    list_path: Path = DEFAULT_LIST_PATH,
+    meta_path: Path = DEFAULT_META_PATH,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    out_summary: Path = DEFAULT_OUT_SUMMARY,
+    out_charts_dir: Path = DEFAULT_OUT_CHARTS_DIR,
+) -> Dict[str, Any]:
+    """Scan all cached Young IPO daily parquets and write summary + chart JSONs."""
+    cfg = load_config(config_path)
+    symbols = _load_symbols(list_path)
+    listing_dates = _load_listing_dates(meta_path)
+    max_trading_days = int(cfg.get("max_trading_days", 42))
+
+    out_charts_dir.mkdir(parents=True, exist_ok=True)
+    out_summary.parent.mkdir(parents=True, exist_ok=True)
+
+    rows: List[Dict[str, Any]] = []
+    rows_1h: List[Dict[str, Any]] = []
+    all_signals: List[Dict[str, Any]] = []
+    missing_cache = 0
+    skipped_older = 0
+
+    for sym in symbols:
+        pq = cache_dir / f"{sym}_1d.parquet"
+        pq_1h = cache_dir / f"{sym}_1h.parquet"
+        bars_1d: List[Dict[str, Any]] = []
+        session_day_map: Dict[str, int] = {}
+
+        if not pq.exists():
+            missing_cache += 1
+            continue
+        try:
+            df = pd.read_parquet(pq)
+            bars_1d = normalize_daily_df(df)
+            session_day_map = {b["date"]: idx_d + 1 for idx_d, b in enumerate(bars_1d)}
+        except Exception:
+            continue
+
+        if not bars_1d:
+            continue
+        if max_trading_days > 0 and len(bars_1d) > max_trading_days:
+            skipped_older += 1
+            continue
+
+        row, chart_payload, sigs = scan_symbol(
+            sym, bars_1d, cfg=cfg, listing_date=listing_dates.get(sym), timeframe="1d", session_day_map=session_day_map
+        )
+        rows.append(row)
+        all_signals.extend(sigs)
+
+        # Evaluate 1h timeframe using daily session_day_map when available
+        bars_1h: List[Dict[str, Any]] = []
+        if pq_1h.exists():
+            try:
+                df_1h = pd.read_parquet(pq_1h)
+                bars_1h = normalize_intraday_df(df_1h)
+            except Exception:
+                bars_1h = []
+        row_1h, chart_1h, _ = scan_symbol(
+            sym, bars_1h, cfg=cfg, listing_date=listing_dates.get(sym), timeframe="1h", session_day_map=session_day_map or None
+        )
+        rows_1h.append(row_1h)
+
+        # Attach compact 1h payload onto the same symbol JSON (backward-compatible)
+        chart_payload["row_1h"] = row_1h
+        chart_payload["bars_1h"] = bars_1h[-250:]
+        chart_payload["emas_1h"] = {k: v[-250:] for k, v in (chart_1h.get("emas") or {}).items()}
+        chart_payload["markers_1h"] = chart_1h.get("markers") or []
+        chart_payload["levels_1h"] = chart_1h.get("levels") or {}
+        (out_charts_dir / f"{sym}.json").write_text(
+            json.dumps(chart_payload, separators=(",", ":")), encoding="utf-8"
+        )
+
+    rows = sort_rows_priority(rows)
+    rows_1h = sort_rows_priority(rows_1h)
+    all_signals.sort(key=lambda s: (s.get("breakout_date") or "", s.get("symbol") or ""), reverse=True)
+
+    counts: Dict[str, int] = {}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    counts_1h: Dict[str, int] = {}
+    for r in rows_1h:
+        counts_1h[r["status"]] = counts_1h.get(r["status"], 0) + 1
+
+    fresh_rows = [r for r in rows if r.get("is_fresh_ipo") and r.get("status") in ("Triggered", "Ready", "Forming")]
+    fresh_rows_1h = [r for r in rows_1h if r.get("is_fresh_ipo") and r.get("status") in ("Triggered", "Ready", "Forming")]
+
+    now_ist = dt.datetime.now(IST)
+    summary = {
+        "generated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
+        "data_source": "yfinance 1d + 1h OHLCV cache",
+        "universe_count": len(rows),
+        "skipped_older_count": skipped_older,
+        "missing_cache_count": missing_cache,
+        "max_trading_days": max_trading_days,
+        "listing_dates_source": "nse_meta" if listing_dates else "first_bar_fallback",
+        "counts": counts,
+        "counts_1h": counts_1h,
+        "fresh_priority_count": len(fresh_rows),
+        "fresh_priority_count_1h": len(fresh_rows_1h),
+        "config": cfg,
+        "rows": rows,
+        "rows_1h": rows_1h,
+        "backtest_signals": all_signals,
+    }
+    out_summary.write_text(json.dumps(summary, separators=(",", ":")), encoding="utf-8")
+    return summary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export IPO Base Setup scanner & backtest JSON.")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--list", type=Path, default=DEFAULT_LIST_PATH)
+    parser.add_argument("--meta", type=Path, default=DEFAULT_META_PATH)
+    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
+    parser.add_argument("--out-summary", type=Path, default=DEFAULT_OUT_SUMMARY)
+    parser.add_argument("--out-charts-dir", type=Path, default=DEFAULT_OUT_CHARTS_DIR)
+    args = parser.parse_args()
+
+    summary = export_ipo_base(
+        config_path=args.config,
+        list_path=args.list,
+        meta_path=args.meta,
+        cache_dir=args.cache_dir,
+        out_summary=args.out_summary,
+        out_charts_dir=args.out_charts_dir,
+    )
+    print(
+        f"Exported IPO Base Setup: {summary['universe_count']} symbols | "
+        f"counts={summary['counts']} | backtest_signals={len(summary['backtest_signals'])}"
+    )
+
+
+if __name__ == "__main__":
+    main()

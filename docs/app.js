@@ -20,10 +20,10 @@
     }
   } catch (e) {}
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "ipo_base", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "journal", "tools", "faq", "learn"]);
+  const MORE_SHEET_NAVS = new Set(["ipo_base", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "journal", "tools", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -3563,6 +3563,7 @@
       fii_dii: "fiiDiiView",
       faq: "faqView",
       learn: "learnView",
+      ipo_base: "ipoBaseView",
     };
     Object.entries(viewIds).forEach(([k, id]) => {
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
@@ -3599,6 +3600,7 @@
         tools: "Trading",
         faq: "Help",
         learn: "Help",
+        ipo_base: "Scanner",
       };
       const labelMap = {
         scanner: "Breakouts",
@@ -3617,6 +3619,7 @@
         tools: "Tools",
         faq: "FAQ",
         learn: "Learning Library",
+        ipo_base: "IPO Base Setup",
       };
       const key = scrollTargetId || view;
       if (crumbGroup) crumbGroup.textContent = groupMap[key] || "Scanner";
@@ -3637,6 +3640,13 @@
 
     if (view === "learn") {
       ensureLearnLoadedAndRender();
+    }
+
+    if (view === "ipo_base") {
+      const targetEl = document.getElementById("ipoBaseView");
+      if (targetEl && window.TightCoilIpoBase && typeof window.TightCoilIpoBase.render === "function") {
+        window.TightCoilIpoBase.render(targetEl);
+      }
     }
 
     if (ANALYTICS_TOOL_VIEWS.has(view)) {
@@ -3720,6 +3730,7 @@
     else if (nav === "alt_signals") switchView("alt_signals", null, navOpts);
     else if (nav === "faq") switchView("faq", null, navOpts);
     else if (nav === "learn") switchView("learn", null, navOpts);
+    else if (nav === "ipo_base") switchView("ipo_base", null, navOpts);
     else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
     else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }

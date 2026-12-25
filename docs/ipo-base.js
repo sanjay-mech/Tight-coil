@@ -1,0 +1,943 @@
+(function () {
+  "use strict";
+
+  const state = {
+    summary: null,
+    loading: false,
+    error: null,
+    activeTab: "scanner",
+    timeframe: "1d",
+    ageFilter: "ALL",
+    search: "",
+    statusFilter: "ALL",
+    volConfirmedOnly: false,
+    cautionOnly: false,
+    sortKey: "rank",
+    sortDir: "asc",
+    selectedSymbol: null,
+    detailPayload: null,
+    detailLoading: false,
+    showEma50: false,
+    btFilter: "ALL",
+    btSearch: "",
+    btVolConfirmedOnly: false,
+    chartInstance: null,
+    resizeHandler: null,
+    calc: {
+      capital: 100000,
+      entry: 0,
+      stopPct: 5.0,
+      riskPct: 1.0,
+      partialR: 2.0,
+      trailMode: "ema21",
+    },
+  };
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtNum(v, d = 2) {
+    if (v == null || Number.isNaN(Number(v))) return "—";
+    return Number(v).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+
+  function fmtInr(v) {
+    if (v == null || Number.isNaN(Number(v))) return "—";
+    return "₹" + Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function statusPill(status) {
+    const s = String(status || "");
+    if (s === "Ready") return `<span class="ipob-pill ipob-pill-ready">Ready</span>`;
+    if (s === "Triggered") return `<span class="ipob-pill ipob-pill-triggered">Triggered</span>`;
+    if (s === "Forming") return `<span class="ipob-pill ipob-pill-forming">Forming</span>`;
+    if (s === "Failed") return `<span class="ipob-pill ipob-pill-failed">Failed</span>`;
+    if (s === "Watching") return `<span class="ipob-pill ipob-pill-watching">Watching</span>`;
+    return `<span class="ipob-pill ipob-pill-nodata">Not enough data</span>`;
+  }
+
+  function freshStatusLabel(status) {
+    if (status === "Triggered") return "Breaking Out";
+    if (status === "Ready") return "Ready";
+    if (status === "Forming") return "Forming";
+    return status || "";
+  }
+
+  function getActiveRows() {
+    if (!state.summary) return [];
+    return state.timeframe === "1h" ? (state.summary.rows_1h || []) : (state.summary.rows || []);
+  }
+
+  function getActiveCounts() {
+    if (!state.summary) return {};
+    return state.timeframe === "1h" ? (state.summary.counts_1h || {}) : (state.summary.counts || {});
+  }
+
+  function priorityGroup(r) {
+    const st = r.status;
+    if (st === "Failed") return 5;
+    if (st === "Watching" || st === "Not enough data") return 4;
+    if (r.is_fresh_ipo) {
+      if (st === "Triggered") return 0;
+      if (st === "Ready") return 1;
+      if (st === "Forming") return 2;
+    }
+    return 3;
+  }
+
+  function sortPriority(list) {
+    return list.slice().sort((a, b) => {
+      const ga = priorityGroup(a);
+      const gb = priorityGroup(b);
+      if (ga !== gb) return ga - gb;
+      const da = a.trading_day_num ?? 99999;
+      const db = b.trading_day_num ?? 99999;
+      if (da !== db) return da - db;
+      const qa = a.quiet_window || 0;
+      const qb = b.quiet_window || 0;
+      if (qa !== qb) return qb - qa;
+      const ba = a.base_drop_pct ?? 999;
+      const bb = b.base_drop_pct ?? 999;
+      if (ba !== bb) return ba - bb;
+      return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+    });
+  }
+
+  function destroyChart() {
+    if (state.resizeHandler) {
+      window.removeEventListener("resize", state.resizeHandler);
+      state.resizeHandler = null;
+    }
+    if (state.chartInstance) {
+      try { state.chartInstance.remove(); } catch (e) {}
+      state.chartInstance = null;
+    }
+  }
+
+  async function ensureSummaryLoaded(container) {
+    if (state.summary) return;
+    if (state.loading) return;
+    state.loading = true;
+    state.error = null;
+    renderLoading(container);
+    try {
+      const resp = await fetch("data/ipo_base_summary.json", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      state.summary = await resp.json();
+      const cfg = state.summary.config || {};
+      state.calc.stopPct = Number(cfg.stop_default_pct ?? 5.0);
+      state.calc.riskPct = Number(cfg.risk_default_pct ?? 1.0);
+      state.calc.partialR = Number(cfg.partial_exit_r ?? 2.0);
+    } catch (err) {
+      state.error = err.message || "Failed to load IPO Base data.";
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  function renderLoading(container) {
+    container.innerHTML = `<div class="ipob-wrap"><div class="ipob-card">Loading IPO Base Setup scanner...</div></div>`;
+  }
+
+  function getFilteredRows() {
+    const rows = getActiveRows();
+    const q = state.search.trim().toUpperCase();
+    const out = rows.filter((r) => {
+      if (q && !String(r.symbol || "").toUpperCase().includes(q)) return false;
+      if (state.statusFilter !== "ALL" && r.status !== state.statusFilter) return false;
+      if (state.ageFilter === "5-10" && !((r.trading_day_num || 0) >= 5 && (r.trading_day_num || 0) <= 10)) return false;
+      if (state.ageFilter === "11-21" && !((r.trading_day_num || 0) >= 11 && (r.trading_day_num || 0) <= 21)) return false;
+      if (state.volConfirmedOnly && !r.volume_confirmed) return false;
+      if (state.cautionOnly && !r.caution) return false;
+      return true;
+    });
+
+    if (state.sortKey === "rank") {
+      return state.sortDir === "desc" ? sortPriority(out).reverse() : sortPriority(out);
+    }
+    const dir = state.sortDir === "desc" ? -1 : 1;
+    out.sort((a, b) => {
+      const k = state.sortKey;
+      if (k === "symbol" || k === "status") {
+        return String(a[k] || "").localeCompare(String(b[k] || "")) * dir;
+      }
+      const av = a[k] == null ? -Infinity : Number(a[k]);
+      const bv = b[k] == null ? -Infinity : Number(b[k]);
+      return (av - bv) * dir;
+    });
+    return out;
+  }
+
+  function computeCalc() {
+    const cfg = (state.summary && state.summary.config) || {};
+    const stopMax = Number(cfg.stop_max_pct ?? 6.0);
+    const capPct = Number(cfg.position_cap_pct ?? 20.0);
+    const capital = Number(state.calc.capital);
+    const entry = Number(state.calc.entry);
+    const stopPct = Number(state.calc.stopPct);
+    const riskPct = Number(state.calc.riskPct);
+    const partialR = Number(state.calc.partialR || cfg.partial_exit_r || 2.0);
+
+    if (!(capital > 0 && entry > 0 && stopPct > 0 && riskPct > 0)) {
+      return { valid: false, error: "Enter positive values for capital, entry, stop %, and risk %." };
+    }
+    if (stopPct > stopMax) {
+      return { valid: false, error: `Stop ${stopPct.toFixed(2)}% exceeds maximum allowed ${stopMax.toFixed(2)}%.` };
+    }
+    const stopPrice = Math.round(entry * (1 - stopPct / 100) * 100) / 100;
+    const riskPerShare = entry - stopPrice;
+    if (riskPerShare <= 0) return { valid: false, error: "Stop price must be below entry." };
+
+    const qtyByRisk = Math.floor((capital * (riskPct / 100)) / riskPerShare);
+    const qtyByCap = Math.floor((capital * (capPct / 100)) / entry);
+    const qty = Math.max(0, Math.min(qtyByRisk, qtyByCap));
+    const invested = qty * entry;
+    const plannedLoss = qty * riskPerShare;
+    const targetPrice = entry + partialR * riskPerShare;
+
+    return {
+      valid: true,
+      stopPrice,
+      riskPerShare,
+      qty,
+      invested,
+      posPct: capital > 0 ? (invested / capital) * 100 : 0,
+      plannedLoss,
+      actualRiskPct: capital > 0 ? (plannedLoss / capital) * 100 : 0,
+      capped: qtyByCap < qtyByRisk,
+      capPct,
+      partialR,
+      targetPrice,
+    };
+  }
+
+  function renderCalcOutputs(container) {
+    const outEl = container.querySelector("#ipobCalcOut");
+    if (!outEl) return;
+    const res = computeCalc();
+    if (!res.valid) {
+      outEl.innerHTML = `<div class="ipob-err">${esc(res.error)}</div>`;
+      return;
+    }
+    const sellQty = Math.floor(res.qty / 2);
+    outEl.innerHTML = `
+      <div class="ipob-calc-out">
+        <div class="ipob-out-box"><div class="ipob-out-label">Quantity</div><div class="ipob-out-val">${res.qty.toLocaleString("en-IN")}</div></div>
+        <div class="ipob-out-box"><div class="ipob-out-label">Amount Invested (${res.posPct.toFixed(1)}%)</div><div class="ipob-out-val">${fmtInr(res.invested)}</div></div>
+        <div class="ipob-out-box"><div class="ipob-out-label">Stop Price</div><div class="ipob-out-val">${fmtInr(res.stopPrice)}</div></div>
+        <div class="ipob-out-box"><div class="ipob-out-label">Planned Loss (${res.actualRiskPct.toFixed(2)}%)</div><div class="ipob-out-val">${fmtInr(res.plannedLoss)}</div></div>
+      </div>
+      <div class="ipob-note">
+        ${res.capped ? `<strong>Capped at ${res.capPct}% of capital.</strong> ` : ""}
+        50% partial exit (${sellQty} sh) at ${res.partialR}R: <strong class="ipob-mono">${fmtInr(res.targetPrice)}</strong>.
+        Pre-placed stop orders: suggest <strong>3–4%</strong> (max 6%).
+      </div>
+    `;
+  }
+
+  async function selectSymbol(container, sym) {
+    state.selectedSymbol = sym;
+    state.detailLoading = true;
+    state.detailPayload = null;
+    renderAll(container);
+    try {
+      const resp = await fetch(`data/ipo_base/${encodeURIComponent(sym)}.json`, { cache: "no-store" });
+      if (!resp.ok) throw new Error(`No daily chart data (${resp.status})`);
+      state.detailPayload = await resp.json();
+      const row = state.timeframe === "1h" ? (state.detailPayload.row_1h || state.detailPayload.row || {}) : (state.detailPayload.row || {});
+      state.calc.entry = Number(row.entry || row.close || 0);
+      if (row.is_fresh_ipo || row.parabolic) state.calc.trailMode = "prev_low";
+      else if (state.calc.trailMode === "prev_low") state.calc.trailMode = "ema21";
+    } catch (err) {
+      state.detailPayload = { error: err.message };
+    } finally {
+      state.detailLoading = false;
+      renderAll(container);
+      const detailEl = container.querySelector("#ipobDetailCard");
+      if (detailEl) detailEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+
+  function mountChart(container) {
+    destroyChart();
+    const chartEl = container.querySelector("#ipobChartBox");
+    const payload = state.detailPayload;
+    const is1h = state.timeframe === "1h";
+    const bars = payload ? (is1h ? payload.bars_1h : payload.bars) : null;
+    if (!chartEl || !payload || !bars || !bars.length) return;
+    if (typeof LightweightCharts === "undefined" || typeof LightweightCharts.createChart !== "function") {
+      chartEl.innerHTML = `<div style="padding:16px;color:var(--ink-3);">Chart library unavailable.</div>`;
+      return;
+    }
+
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    const bg = isLight ? "#F7F2E6" : "#181713";
+    const text = isLight ? "#2D2A23" : "#DDD6C5";
+    const grid = isLight ? "#E4DECC" : "#2E2C25";
+
+    const chart = LightweightCharts.createChart(chartEl, {
+      width: chartEl.clientWidth || 640,
+      height: chartEl.clientHeight || 340,
+      layout: { background: { color: bg }, textColor: text, fontFamily: "JetBrains Mono, monospace", fontSize: 11 },
+      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+      crosshair: { mode: 1 },
+      rightPriceScale: { borderColor: grid },
+      timeScale: { borderColor: grid, timeVisible: is1h },
+    });
+    state.chartInstance = chart;
+
+    const candles = chart.addCandlestickSeries({
+      upColor: "#34C759",
+      downColor: "#F87171",
+      borderVisible: false,
+      wickUpColor: "#34C759",
+      wickDownColor: "#F87171",
+    });
+    const tsOf = (b) => (is1h ? (b.time || b.date) : b.date);
+    candles.setData(bars.map((b) => ({ time: tsOf(b), open: b.open, high: b.high, low: b.low, close: b.close })));
+
+    const volSeries = chart.addHistogramSeries({
+      priceFormat: { type: "volume" },
+      priceScaleId: "",
+      scaleMargins: { top: 0.78, bottom: 0 },
+    });
+    volSeries.setData(
+      bars.map((b) => ({
+        time: tsOf(b),
+        value: b.volume,
+        color: b.close >= b.open ? "rgba(52, 199, 89, 0.38)" : "rgba(248, 113, 113, 0.38)",
+      }))
+    );
+
+    const emas = (is1h ? payload.emas_1h : payload.emas) || {};
+    function addEma(key, color, width) {
+      const arr = emas[key];
+      if (!arr || !arr.length) return;
+      const pts = [];
+      for (let i = 0; i < bars.length; i++) {
+        if (arr[i] != null) pts.push({ time: tsOf(bars[i]), value: arr[i] });
+      }
+      if (!pts.length) return;
+      const s = chart.addLineSeries({ color, lineWidth: width, priceLineVisible: false, lastValueVisible: false });
+      s.setData(pts);
+    }
+    addEma("ema9", "#FFD23F", 1.5);
+    addEma("ema21", "#60A5FA", 1.8);
+    if (state.showEma50) addEma("ema50", "#C084FC", 1.8);
+
+    const levels = (is1h ? payload.levels_1h : payload.levels) || {};
+    if (levels.base_high) {
+      candles.createPriceLine({ price: levels.base_high, color: "#9E9787", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Base High" });
+    }
+    if (levels.entry) {
+      candles.createPriceLine({ price: levels.entry, color: "#FFD23F", lineWidth: 1.5, lineStyle: 0, axisLabelVisible: true, title: "Entry" });
+    }
+    if (levels.stop) {
+      candles.createPriceLine({ price: levels.stop, color: "#F87171", lineWidth: 1.5, lineStyle: 2, axisLabelVisible: true, title: "Stop" });
+    }
+    if (levels.target_2r) {
+      candles.createPriceLine({ price: levels.target_2r, color: "#5CE89C", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "2R Target" });
+    }
+
+    const barTimeByDate = {};
+    bars.forEach((b) => { barTimeByDate[b.date] = tsOf(b); });
+    const rawMarkers = (is1h ? payload.markers_1h : payload.markers) || [];
+    const markers = rawMarkers
+      .filter((m) => barTimeByDate[m.date] != null)
+      .map((m) => {
+        const t = barTimeByDate[m.date];
+        if (m.type === "quiet") return { time: t, position: "belowBar", color: "#FFD23F", shape: "circle", text: m.label || "Q" };
+        if (m.type === "breakout") return { time: t, position: "belowBar", color: "#34C759", shape: "arrowUp", text: m.label || "BO" };
+        if (m.type === "caution") return { time: t, position: "aboveBar", color: "#F87171", shape: "arrowDown", text: "Caution" };
+        return { time: t, position: "aboveBar", color: "#F87171", shape: "square", text: m.label || "Failed" };
+      })
+      .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+    candles.setMarkers(markers);
+
+    chart.timeScale().fitContent();
+
+    state.resizeHandler = () => {
+      if (state.chartInstance && chartEl) {
+        state.chartInstance.applyOptions({ width: chartEl.clientWidth || 640 });
+      }
+    };
+    window.addEventListener("resize", state.resizeHandler);
+  }
+
+  function renderDetailHtml() {
+    if (!state.selectedSymbol) return "";
+    if (state.detailLoading) {
+      return `<div class="ipob-card" id="ipobDetailCard">Loading chart for <strong>${esc(state.selectedSymbol)}</strong>...</div>`;
+    }
+    const p = state.detailPayload;
+    if (!p || p.error) {
+      return `<div class="ipob-card" id="ipobDetailCard">Not enough data for <strong>${esc(state.selectedSymbol)}</strong>${p && p.error ? `: ${esc(p.error)}` : ""}.</div>`;
+    }
+    const row = (state.timeframe === "1h" ? (p.row_1h || p.row) : p.row) || {};
+    const signals = p.backtest_signals || [];
+    const trailRef =
+      state.calc.trailMode === "ema9"
+        ? row.ema9
+        : state.calc.trailMode === "prev_low"
+          ? row.prev_day_low
+          : row.ema21;
+    const trailLabel =
+      state.calc.trailMode === "ema9"
+        ? "Close below EMA 9"
+        : state.calc.trailMode === "prev_low"
+          ? "Previous day's low"
+          : "Close below EMA 21";
+
+    return `
+      <div class="ipob-card" id="ipobDetailCard">
+        <div class="ipob-detail-head">
+          <div class="ipob-detail-title">
+            <h3>${esc(row.symbol)}</h3>
+            <span class="ipob-pill ipob-pill-forming">${state.timeframe.toUpperCase()}</span>
+            ${row.day_badge ? `<span class="ipob-pill ipob-pill-day">${esc(row.day_badge)}</span>` : ""}
+            ${statusPill(row.status)}
+            ${row.risk_label ? `<span class="ipob-pill ipob-pill-risk">${esc(row.risk_label)}</span>` : ""}
+            ${row.quiet_label ? `<span class="ipob-pill ipob-pill-mint">${esc(row.quiet_label)}</span>` : ""}
+            ${row.volume_confirmed ? `<span class="ipob-pill ipob-pill-ready">Volume confirmed</span>` : ""}
+            ${row.chase_warning ? `<span class="ipob-pill ipob-pill-warn">Don't chase (+${fmtNum(row.chase_pct, 1)}%)</span>` : ""}
+            ${row.caution ? `<span class="ipob-pill ipob-pill-failed">Caution: heavy-vol red</span>` : ""}
+            ${row.parabolic ? `<span class="ipob-pill ipob-pill-warn">Parabolic move</span>` : ""}
+          </div>
+          <button type="button" class="ipob-close-btn" id="ipobCloseDetailBtn">Close &times;</button>
+        </div>
+        <div class="ipob-note" style="margin-top:0;margin-bottom:10px;">
+          ${esc(row.status_reason || "")} &middot; Listing date: <strong class="ipob-mono">${esc(row.listing_date || "—")}</strong>
+          (${row.listing_date_source === "nse" ? "NSE EQUITY_L" : "first cached bar"}) &middot; ${row.bars || 0} sessions
+        </div>
+
+        <div class="ipob-chart-controls">
+          <label class="ipob-check"><input type="checkbox" id="ipobToggleEma50" ${state.showEma50 ? "checked" : ""} /> Show EMA 50</label>
+          <span class="ipob-mono" style="color:var(--ink-3);">
+            Close: <strong>${fmtInr(row.close)}</strong> &middot;
+            Base drop: <strong>${row.base_drop_pct != null ? fmtNum(row.base_drop_pct, 1) + "%" : "—"}</strong> &middot;
+            EMA9: <strong>${fmtNum(row.ema9)}</strong> &middot;
+            EMA21: <strong>${fmtNum(row.ema21)}</strong>
+          </span>
+        </div>
+
+        <div class="ipob-chart-box" id="ipobChartBox"></div>
+        <div class="ipob-legend">
+          <span><span class="ipob-dot" style="background:#FFD23F"></span>EMA 9 / Quiet Day</span>
+          <span><span class="ipob-dot" style="background:#60A5FA"></span>EMA 21</span>
+          ${state.showEma50 ? `<span><span class="ipob-dot" style="background:#C084FC"></span>EMA 50</span>` : ""}
+          <span><span class="ipob-dot" style="background:#34C759"></span>Breakout</span>
+          <span><span class="ipob-dot" style="background:#F87171"></span>Stop / Caution</span>
+        </div>
+
+        <div class="ipob-grid-2">
+          <div class="ipob-panel">
+            <h4>Risk Calculator</h4>
+            <div class="ipob-form-grid">
+              <label class="ipob-field">Capital (₹)<input type="number" id="ipobCalcCap" value="${esc(state.calc.capital)}" min="1000" step="1000" /></label>
+              <label class="ipob-field">Entry (₹)<input type="number" id="ipobCalcEntry" value="${esc(state.calc.entry)}" min="0.05" step="0.05" /></label>
+              <label class="ipob-field">Stop % (default 5, max 6)<input type="number" id="ipobCalcStop" value="${esc(state.calc.stopPct)}" min="0.5" max="10" step="0.25" /></label>
+              <label class="ipob-field">Risk per trade %<input type="number" id="ipobCalcRisk" value="${esc(state.calc.riskPct)}" min="0.1" max="5" step="0.1" /></label>
+            </div>
+            <div id="ipobCalcOut"></div>
+          </div>
+
+          <div class="ipob-panel">
+            <h4>Exit Plan</h4>
+            <div class="ipob-form-grid">
+              <label class="ipob-field">Sell 50% at (R multiple)<input type="number" id="ipobPartialR" value="${esc(state.calc.partialR)}" min="1" max="10" step="0.25" /></label>
+              <label class="ipob-field">Trail remainder with
+                <select id="ipobTrailMode">
+                  <option value="ema9" ${state.calc.trailMode === "ema9" ? "selected" : ""}>Close below EMA 9</option>
+                  <option value="ema21" ${state.calc.trailMode === "ema21" ? "selected" : ""}>Close below EMA 21</option>
+                  <option value="prev_low" ${state.calc.trailMode === "prev_low" ? "selected" : ""}>Previous day's low (parabolic)</option>
+                </select>
+              </label>
+            </div>
+            <div class="ipob-out-box" style="margin-top:10px;">
+              <div class="ipob-out-label">Active trailing reference (${esc(trailLabel)})</div>
+              <div class="ipob-out-val">${fmtInr(trailRef)}</div>
+            </div>
+            <div class="ipob-note">
+              ${row.parabolic ? `<strong>Parabolic move detected:</strong> previous day's low (${fmtInr(row.prev_day_low)}) is offered to lock in gains faster.<br/>` : ""}
+              ${row.caution ? `<strong>Caution flag:</strong> heavy-volume red candle after a sharp rally.` : "Watch for heavy-volume red candles after sharp rallies as exhaustion warnings."}
+            </div>
+          </div>
+        </div>
+
+        ${signals.length ? `
+          <div style="margin-top:14px;">
+            <h4 style="margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-3);">Past Signals on ${esc(row.symbol)} (${signals.length})</h4>
+            <div class="ipob-table-wrap">
+              <table class="ipob-table" style="min-width:600px;">
+                <thead><tr><th>Quiet Day</th><th>Breakout</th><th class="ipob-num">Entry</th><th class="ipob-num">Stop</th><th class="ipob-num">Vol Ratio</th><th>Outcome</th><th class="ipob-num">Max Gain%</th><th class="ipob-num">R</th></tr></thead>
+                <tbody>
+                  ${signals.slice().reverse().map((s) => `
+                    <tr>
+                      <td class="ipob-mono">${esc(s.quiet_date)} (${esc(s.quiet_window)}d)</td>
+                      <td class="ipob-mono">${esc(s.breakout_date)}</td>
+                      <td class="ipob-mono ipob-num">${fmtNum(s.entry)}</td>
+                      <td class="ipob-mono ipob-num">${fmtNum(s.stop)}</td>
+                      <td class="ipob-mono ipob-num">${s.breakout_vol_ratio != null ? fmtNum(s.breakout_vol_ratio, 2) + "x" : "—"}${s.volume_confirmed ? " ✓" : ""}</td>
+                      <td>${esc(s.outcome)}</td>
+                      <td class="ipob-mono ipob-num">${s.max_gain_pct != null ? fmtNum(s.max_gain_pct, 1) + "%" : "—"}</td>
+                      <td class="ipob-mono ipob-num">${s.r_multiple != null ? (s.r_multiple > 0 ? "+" : "") + fmtNum(s.r_multiple, 2) : (s.current_r != null ? fmtNum(s.current_r, 2) + "*" : "—")}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderHighPrioritySection() {
+    const rows = getActiveRows();
+    const fresh = sortPriority(
+      rows.filter((r) => r.is_fresh_ipo && (r.status === "Triggered" || r.status === "Ready" || r.status === "Forming"))
+    );
+    const filtered = fresh.filter((r) => {
+      if (state.ageFilter === "5-10") return (r.trading_day_num || 0) >= 5 && (r.trading_day_num || 0) <= 10;
+      if (state.ageFilter === "11-21") return (r.trading_day_num || 0) >= 11 && (r.trading_day_num || 0) <= 21;
+      return true;
+    });
+    return `
+      <div class="ipob-hp-section">
+        <div class="ipob-hp-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h3>High Priority: Recent IPOs (${state.timeframe.toUpperCase()})</h3>
+            <span class="ipob-pill ipob-pill-risk">Short history - higher risk</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${[["ALL", "All"], ["5-10", "Day 5-10"], ["11-21", "Day 11-21"]].map(([k, lbl]) => `
+              <button type="button" class="ipob-close-btn ${state.ageFilter === k ? "ipob-tf-btn active" : ""}" data-age-filter="${k}">${lbl}</button>
+            `).join("")}
+          </div>
+        </div>
+        ${filtered.length ? `
+          <div class="ipob-hp-grid">
+            ${filtered.map((r) => {
+              const cls = r.status === "Triggered" ? "hp-triggered" : r.status === "Ready" ? "hp-ready" : "hp-forming";
+              const lbl = freshStatusLabel(r.status);
+              return `
+                <button type="button" class="ipob-hp-card ${cls}" data-sym="${esc(r.symbol)}">
+                  <div class="ipob-hp-top">
+                    <strong>${esc(r.symbol)}</strong>
+                    ${r.day_badge ? `<span class="ipob-pill ipob-pill-day">${esc(r.day_badge)}</span>` : ""}
+                  </div>
+                  <div class="ipob-hp-meta">
+                    <span class="ipob-pill ${r.status === "Triggered" ? "ipob-pill-triggered" : r.status === "Ready" ? "ipob-pill-ready" : "ipob-pill-day"}">${esc(lbl)}</span>
+                    <span class="ipob-mono">Close ${fmtNum(r.close)}</span>
+                    ${r.base_drop_pct != null ? `<span class="ipob-mono">Base -${fmtNum(r.base_drop_pct, 1)}%</span>` : ""}
+                  </div>
+                </button>`;
+            }).join("")}
+          </div>
+        ` : `<div style="font-size:13px;color:var(--ink-3);padding:6px 2px;">No fresh IPO setups today</div>`}
+      </div>
+    `;
+  }
+
+  function renderScannerTab() {
+    const rows = getFilteredRows();
+    const sortArrow = (k) => (state.sortKey === k ? (state.sortDir === "asc" ? " ▲" : " ▼") : "");
+    return `
+      ${renderHighPrioritySection()}
+      ${renderDetailHtml()}
+      <div class="ipob-card">
+        <div class="ipob-filters">
+          <input type="search" class="ipob-input" id="ipobSearch" placeholder="Search symbol (e.g. MOLBIO)..." value="${esc(state.search)}" />
+          <select class="ipob-select" id="ipobAgeSel" aria-label="Filter by listing age">
+            <option value="ALL" ${state.ageFilter === "ALL" ? "selected" : ""}>All ages</option>
+            <option value="5-10" ${state.ageFilter === "5-10" ? "selected" : ""}>Day 5-10</option>
+            <option value="11-21" ${state.ageFilter === "11-21" ? "selected" : ""}>Day 11-21</option>
+          </select>
+          <select class="ipob-select" id="ipobStatusSel" aria-label="Filter by status">
+            <option value="ALL" ${state.statusFilter === "ALL" ? "selected" : ""}>All statuses</option>
+            <option value="Ready" ${state.statusFilter === "Ready" ? "selected" : ""}>Ready</option>
+            <option value="Triggered" ${state.statusFilter === "Triggered" ? "selected" : ""}>Triggered</option>
+            <option value="Forming" ${state.statusFilter === "Forming" ? "selected" : ""}>Forming</option>
+            <option value="Watching" ${state.statusFilter === "Watching" ? "selected" : ""}>Watching</option>
+            <option value="Failed" ${state.statusFilter === "Failed" ? "selected" : ""}>Failed</option>
+            <option value="Not enough data" ${state.statusFilter === "Not enough data" ? "selected" : ""}>Not enough data</option>
+          </select>
+          <label class="ipob-check"><input type="checkbox" id="ipobVolOnly" ${state.volConfirmedOnly ? "checked" : ""} /> Volume confirmed</label>
+          <label class="ipob-check"><input type="checkbox" id="ipobCautionOnly" ${state.cautionOnly ? "checked" : ""} /> Caution only</label>
+          <span class="ipob-mono" style="margin-left:auto;font-size:12px;color:var(--ink-3);">${rows.length} stocks</span>
+        </div>
+
+        <div class="ipob-table-wrap">
+          <table class="ipob-table">
+            <thead>
+              <tr>
+                <th data-sort="symbol">Symbol${sortArrow("symbol")}</th>
+                <th data-sort="trading_day_num">Age${sortArrow("trading_day_num")}</th>
+                <th data-sort="status">Status${sortArrow("status")}</th>
+                <th data-sort="quiet_window">Quiet Window${sortArrow("quiet_window")}</th>
+                <th class="ipob-num" data-sort="base_drop_pct">Base Drop%${sortArrow("base_drop_pct")}</th>
+                <th class="ipob-num" data-sort="close">Close${sortArrow("close")}</th>
+                <th class="ipob-num" data-sort="entry">Entry${sortArrow("entry")}</th>
+                <th class="ipob-num" data-sort="stop">Stop${sortArrow("stop")}</th>
+                <th class="ipob-num" data-sort="breakout_vol_ratio">BO Vol${sortArrow("breakout_vol_ratio")}</th>
+                <th>Flags</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.length ? rows.map((r) => `
+                <tr data-sym="${esc(r.symbol)}" class="${state.selectedSymbol === r.symbol ? "selected" : ""}">
+                  <td><strong>${esc(r.symbol)}</strong><div style="font-size:11px;color:var(--ink-4);">${r.bars || 0} bars</div></td>
+                  <td>${r.day_badge ? `<span class="ipob-pill ${r.is_fresh_ipo ? "ipob-pill-day" : "ipob-pill-forming"}">${esc(r.day_badge)}</span>` : "—"}</td>
+                  <td>${statusPill(r.status)}</td>
+                  <td>${r.quiet_label ? `<span class="ipob-pill ipob-pill-mint">${esc(r.quiet_label)}</span>` : "—"}</td>
+                  <td class="ipob-mono ipob-num">${r.base_drop_pct != null ? fmtNum(r.base_drop_pct, 1) + "%" : "—"}</td>
+                  <td class="ipob-mono ipob-num">${fmtNum(r.close)}</td>
+                  <td class="ipob-mono ipob-num">${fmtNum(r.entry)}</td>
+                  <td class="ipob-mono ipob-num">${fmtNum(r.stop)}</td>
+                  <td class="ipob-mono ipob-num">${r.breakout_vol_ratio != null ? fmtNum(r.breakout_vol_ratio, 2) + "x" : "—"}</td>
+                  <td>
+                    ${r.risk_label ? `<span class="ipob-pill ipob-pill-risk">Short history</span> ` : ""}
+                    ${r.volume_confirmed ? `<span class="ipob-pill ipob-pill-ready">Vol ✓</span> ` : ""}
+                    ${r.chase_warning ? `<span class="ipob-pill ipob-pill-warn">Chase +${fmtNum(r.chase_pct, 1)}%</span> ` : ""}
+                    ${r.caution ? `<span class="ipob-pill ipob-pill-failed">Caution</span>` : ""}
+                  </td>
+                </tr>`).join("") : `<tr><td colspan="10" style="text-align:center;color:var(--ink-3);padding:20px;">No stocks match your filters.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderBacktestTab() {
+    const all = (state.summary && state.summary.backtest_signals) || [];
+    const q = state.btSearch.trim().toUpperCase();
+    const filtered = all.filter((s) => {
+      if (q && !String(s.symbol || "").toUpperCase().includes(q)) return false;
+      if (state.btFilter !== "ALL" && s.outcome !== state.btFilter) return false;
+      if (state.btVolConfirmedOnly && !s.volume_confirmed) return false;
+      return true;
+    });
+    const closed = filtered.filter((s) => s.r_multiple != null);
+    const avgR = closed.length ? closed.reduce((acc, s) => acc + Number(s.r_multiple), 0) / closed.length : null;
+    const wins = filtered.filter((s) => s.outcome === "Target Hit").length;
+    const fails = filtered.filter((s) => s.outcome === "Failed").length;
+
+    return `
+      <div class="ipob-card">
+        <div class="ipob-filters">
+          <input type="search" class="ipob-input" id="ipobBtSearch" placeholder="Filter symbol..." value="${esc(state.btSearch)}" />
+          <select class="ipob-select" id="ipobBtFilter">
+            <option value="ALL" ${state.btFilter === "ALL" ? "selected" : ""}>All outcomes</option>
+            <option value="Target Hit" ${state.btFilter === "Target Hit" ? "selected" : ""}>Target Hit</option>
+            <option value="Failed" ${state.btFilter === "Failed" ? "selected" : ""}>Failed</option>
+            <option value="Open" ${state.btFilter === "Open" ? "selected" : ""}>Open</option>
+            <option value="Open/Time Exit" ${state.btFilter === "Open/Time Exit" ? "selected" : ""}>Time Exit</option>
+          </select>
+          <label class="ipob-check"><input type="checkbox" id="ipobBtVolOnly" ${state.btVolConfirmedOnly ? "checked" : ""} /> Volume confirmed</label>
+          <span class="ipob-mono" style="margin-left:auto;font-size:12px;color:var(--ink-3);">
+            ${filtered.length} signals &middot; Wins: ${wins} &middot; Failed: ${fails} &middot; Avg R: ${avgR != null ? fmtNum(avgR, 2) : "—"}
+          </span>
+        </div>
+        <div class="ipob-table-wrap">
+          <table class="ipob-table">
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Quiet Day</th>
+                <th>Breakout</th>
+                <th class="ipob-num">Entry</th>
+                <th class="ipob-num">Stop</th>
+                <th class="ipob-num">Vol Ratio</th>
+                <th>Outcome</th>
+                <th class="ipob-num">Max Gain%</th>
+                <th class="ipob-num">R</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.slice(0, 200).map((s) => `
+                <tr data-sym="${esc(s.symbol)}">
+                  <td><strong>${esc(s.symbol)}</strong></td>
+                  <td class="ipob-mono">${esc(s.quiet_date)} (${esc(s.quiet_window)}d)</td>
+                  <td class="ipob-mono">${esc(s.breakout_date)}</td>
+                  <td class="ipob-mono ipob-num">${fmtNum(s.entry)}</td>
+                  <td class="ipob-mono ipob-num">${fmtNum(s.stop)}</td>
+                  <td class="ipob-mono ipob-num">${s.breakout_vol_ratio != null ? fmtNum(s.breakout_vol_ratio, 2) + "x" : "—"}${s.volume_confirmed ? " ✓" : ""}</td>
+                  <td>${s.outcome === "Failed" ? `<span class="ipob-pill ipob-pill-failed">Failed</span>` : s.outcome === "Target Hit" ? `<span class="ipob-pill ipob-pill-ready">Target Hit</span>` : esc(s.outcome)}</td>
+                  <td class="ipob-mono ipob-num">${s.max_gain_pct != null ? fmtNum(s.max_gain_pct, 1) + "%" : "—"}</td>
+                  <td class="ipob-mono ipob-num">${s.r_multiple != null ? (s.r_multiple > 0 ? "+" : "") + fmtNum(s.r_multiple, 2) : (s.current_r != null ? fmtNum(s.current_r, 2) + "*" : "—")}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+        ${filtered.length > 200 ? `<div class="ipob-note">Showing most recent 200 of ${filtered.length} signals. Filter by symbol to inspect older history.</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderHowItWorksTab() {
+    const cfg = (state.summary && state.summary.config) || {};
+    return `
+      <div class="ipob-card">
+        <div class="ipob-rules-list">
+          <div class="ipob-rule-box">
+            <h4>1. Scanner Rules</h4>
+            <ul>
+              <li>Universe: NSE stocks listed in the last <strong>${cfg.max_age_days ?? 60} days</strong> (&le; <strong>${cfg.max_trading_days ?? 42}</strong> trading sessions). Older IPOs live in the Young IPOs (&lt; 1Y) section.</li>
+              <li>Shallow base: max <strong>${cfg.max_base_drop_pct ?? 25}%</strong> drop from highest high since listing.</li>
+              <li>Volume contraction: <strong>${cfg.vol_short_window ?? 5}d</strong> avg vol &lt; <strong>${cfg.vol_long_window ?? 20}d</strong> avg (or available days).</li>
+              <li>Quiet day: lowest vol in flexible <strong>${cfg.quiet_min_lookback ?? 3}–${cfg.quiet_max_lookback ?? 10}</strong> sessions; longer windows rank higher.</li>
+              <li>Tight range: day's range % below avg of previous <strong>${cfg.tight_range_lookback ?? 10}</strong> sessions.</li>
+            </ul>
+          </div>
+          <div class="ipob-rule-box">
+            <h4>2. Entry &amp; Risk</h4>
+            <ul>
+              <li>Trigger when price crosses above the quiet day's high.</li>
+              <li><strong>Volume confirmed</strong> if breakout volume &ge; <strong>${cfg.breakout_vol_mult ?? 2}x</strong> prior 20d avg.</li>
+              <li><strong>Don't chase</strong> warning if price is &gt; <strong>${cfg.chase_warn_pct ?? 5}%</strong> above entry.</li>
+              <li>Risk default <strong>${cfg.risk_default_pct ?? 1}%</strong>; stop default <strong>${cfg.stop_default_pct ?? 5}%</strong>, max <strong>${cfg.stop_max_pct ?? 6}%</strong> (3–4% suggested for pre-placed orders); position capped at <strong>${cfg.position_cap_pct ?? 20}%</strong> of capital.</li>
+            </ul>
+          </div>
+          <div class="ipob-rule-box">
+            <h4>3. Exit &amp; Caution</h4>
+            <ul>
+              <li>Sell <strong>50%</strong> into strength (default <strong>${cfg.partial_exit_r ?? 2}R</strong>, editable).</li>
+              <li>Trail remainder on close below <strong>EMA 9</strong> or <strong>EMA 21</strong> (your choice).</li>
+              <li>In parabolic moves, <strong>previous day's low</strong> is offered as trailing stop.</li>
+              <li>Heavy-volume red candle (&ge; ${cfg.caution_vol_mult ?? 2}x vol after sharp rally) is flagged <strong>Caution</strong>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindEvents(container) {
+    container.querySelectorAll(".ipob-kpi").forEach((el) => {
+      el.addEventListener("click", () => {
+        const st = el.getAttribute("data-status");
+        state.statusFilter = st;
+        state.activeTab = "scanner";
+        renderAll(container);
+      });
+    });
+
+    container.querySelectorAll(".ipob-subtab").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.activeTab = el.getAttribute("data-tab");
+        renderAll(container);
+      });
+    });
+
+    const search = container.querySelector("#ipobSearch");
+    if (search) {
+      search.addEventListener("input", (e) => {
+        state.search = e.target.value;
+        const pos = e.target.selectionStart;
+        renderAll(container);
+        const next = container.querySelector("#ipobSearch");
+        if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_) {} }
+      });
+    }
+
+    container.querySelectorAll("[data-tf-btn]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.timeframe = el.getAttribute("data-tf-btn");
+        if (state.detailPayload) {
+          const row = state.timeframe === "1h" ? (state.detailPayload.row_1h || state.detailPayload.row || {}) : (state.detailPayload.row || {});
+          state.calc.entry = Number(row.entry || row.close || 0);
+          if (row.is_fresh_ipo || row.parabolic) state.calc.trailMode = "prev_low";
+        }
+        renderAll(container);
+      });
+    });
+
+    container.querySelectorAll("[data-age-filter]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.ageFilter = el.getAttribute("data-age-filter");
+        renderAll(container);
+      });
+    });
+
+    container.querySelectorAll(".ipob-hp-card[data-sym]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const sym = el.getAttribute("data-sym");
+        state.activeTab = "scanner";
+        selectSymbol(container, sym);
+      });
+    });
+
+    container.querySelector("#ipobAgeSel")?.addEventListener("change", (e) => {
+      state.ageFilter = e.target.value;
+      renderAll(container);
+    });
+
+    container.querySelector("#ipobStatusSel")?.addEventListener("change", (e) => {
+      state.statusFilter = e.target.value;
+      renderAll(container);
+    });
+    container.querySelector("#ipobVolOnly")?.addEventListener("change", (e) => {
+      state.volConfirmedOnly = e.target.checked;
+      renderAll(container);
+    });
+    container.querySelector("#ipobCautionOnly")?.addEventListener("change", (e) => {
+      state.cautionOnly = e.target.checked;
+      renderAll(container);
+    });
+
+    container.querySelectorAll(".ipob-table th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.getAttribute("data-sort");
+        if (state.sortKey === k) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+        else { state.sortKey = k; state.sortDir = k === "symbol" || k === "status" ? "asc" : "desc"; }
+        renderAll(container);
+      });
+    });
+
+    container.querySelectorAll(".ipob-table tbody tr[data-sym]").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const sym = tr.getAttribute("data-sym");
+        state.activeTab = "scanner";
+        selectSymbol(container, sym);
+      });
+    });
+
+    container.querySelector("#ipobCloseDetailBtn")?.addEventListener("click", () => {
+      destroyChart();
+      state.selectedSymbol = null;
+      state.detailPayload = null;
+      renderAll(container);
+    });
+
+    container.querySelector("#ipobToggleEma50")?.addEventListener("change", (e) => {
+      state.showEma50 = e.target.checked;
+      renderAll(container);
+    });
+
+    // Risk calculator inputs (live update without full re-render)
+    const bindNum = (id, key) => {
+      container.querySelector(id)?.addEventListener("input", (e) => {
+        state.calc[key] = e.target.value;
+        renderCalcOutputs(container);
+      });
+    };
+    bindNum("#ipobCalcCap", "capital");
+    bindNum("#ipobCalcEntry", "entry");
+    bindNum("#ipobCalcStop", "stopPct");
+    bindNum("#ipobCalcRisk", "riskPct");
+    bindNum("#ipobPartialR", "partialR");
+
+    container.querySelector("#ipobTrailMode")?.addEventListener("change", (e) => {
+      state.calc.trailMode = e.target.value;
+      renderAll(container);
+    });
+
+    // Backtest filters
+    const btSearch = container.querySelector("#ipobBtSearch");
+    if (btSearch) {
+      btSearch.addEventListener("input", (e) => {
+        state.btSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderAll(container);
+        const next = container.querySelector("#ipobBtSearch");
+        if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_) {} }
+      });
+    }
+    container.querySelector("#ipobBtFilter")?.addEventListener("change", (e) => {
+      state.btFilter = e.target.value;
+      renderAll(container);
+    });
+    container.querySelector("#ipobBtVolOnly")?.addEventListener("change", (e) => {
+      state.btVolConfirmedOnly = e.target.checked;
+      renderAll(container);
+    });
+  }
+
+  function renderAll(container) {
+    if (!container) return;
+    if (state.error) {
+      container.innerHTML = `<div class="ipob-wrap"><div class="ipob-card">Could not load IPO Base Setup: ${esc(state.error)}</div></div>`;
+      return;
+    }
+    if (!state.summary) {
+      renderLoading(container);
+      return;
+    }
+    const counts = getActiveCounts();
+    const listingNote =
+      state.summary.listing_dates_source === "nse_meta"
+        ? "Listing dates: NSE EQUITY_L.csv"
+        : "Listing dates: first cached bar (refresh NSE meta for exact listing dates)";
+
+    container.innerHTML = `
+      <div class="ipob-wrap">
+        <div class="ipob-header">
+          <div>
+            <div class="ipob-title-row">
+              <h2 class="ipob-title">IPO Base Setup</h2>
+              <span class="ipob-pill ipob-pill-mint">Recent IPOs &le; 2M</span>
+              <div class="ipob-tf-group" role="group" aria-label="Timeframe">
+                <button type="button" class="ipob-tf-btn ${state.timeframe === "1d" ? "active" : ""}" data-tf-btn="1d">1D</button>
+                <button type="button" class="ipob-tf-btn ${state.timeframe === "1h" ? "active" : ""}" data-tf-btn="1h">1H</button>
+              </div>
+            </div>
+            <p class="ipob-sub">Shallow base, volume contraction, flexible 3–10d quiet day, and breakout tracker on real 1D &amp; 1H OHLCV.</p>
+          </div>
+          <div class="ipob-meta">
+            <div>Updated: ${esc(state.summary.generated_at_ist || "—")}</div>
+            <div>${esc(state.summary.data_source || "")}</div>
+            <div>${esc(listingNote)}</div>
+          </div>
+        </div>
+
+        <div class="ipob-kpis">
+          ${[
+            ["ALL", "Tracked", state.summary.universe_count || 0],
+            ["Ready", "Ready", counts.Ready || 0],
+            ["Triggered", "Triggered", counts.Triggered || 0],
+            ["Forming", "Forming", counts.Forming || 0],
+            ["Failed", "Failed", counts.Failed || 0],
+            ["Not enough data", "No Data", counts["Not enough data"] || 0],
+          ].map(([k, lbl, val]) => `
+            <button type="button" class="ipob-kpi ${state.statusFilter === k ? "active" : ""}" data-status="${esc(k)}">
+              <div class="ipob-kpi-label">${esc(lbl)}</div>
+              <div class="ipob-kpi-val">${val}</div>
+            </button>`).join("")}
+        </div>
+
+        <div class="ipob-subtabs">
+          <button type="button" class="ipob-subtab ${state.activeTab === "scanner" ? "active" : ""}" data-tab="scanner">Scanner</button>
+          <button type="button" class="ipob-subtab ${state.activeTab === "backtest" ? "active" : ""}" data-tab="backtest">Backtest (${(state.summary.backtest_signals || []).length})</button>
+          <button type="button" class="ipob-subtab ${state.activeTab === "how" ? "active" : ""}" data-tab="how">How this works</button>
+        </div>
+
+        <div class="ipob-disclaimer">
+          <strong>Educational only &mdash; not investment advice.</strong> Stop losses are not guaranteed; overnight gaps or fast moves can cause losses larger than the planned stop.
+        </div>
+
+        ${state.activeTab === "scanner" ? renderScannerTab() : state.activeTab === "backtest" ? renderBacktestTab() : renderHowItWorksTab()}
+      </div>
+    `;
+
+    bindEvents(container);
+    if (state.activeTab === "scanner" && state.selectedSymbol && state.detailPayload && !state.detailPayload.error) {
+      renderCalcOutputs(container);
+      mountChart(container);
+    }
+  }
+
+  window.TightCoilIpoBase = {
+    async render(container) {
+      if (!container) return;
+      await ensureSummaryLoaded(container);
+      renderAll(container);
+    },
+    destroy() {
+      destroyChart();
+    },
+  };
+})();

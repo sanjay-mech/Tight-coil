@@ -48,6 +48,7 @@
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
   <script src="market-read.js" defer></script>
+  <link rel="stylesheet" href="ipo-base.css?v=20261225b" />
   <!-- TradingView Lightweight Charts v4.2.1 | Apache-2.0 | vendored locally -->
   <script src="vendor/lightweight-charts.standalone.production.js?v=4.2.1"></script>
 </head>
@@ -115,6 +116,10 @@
           <a href="?view=outcomes" class="nav-item" data-nav="outcomes">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
             <span>Track record</span>
+          </a>
+          <a href="?view=ipo_base" class="nav-item" data-nav="ipo_base">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+            <span>IPO Base</span>
           </a>
         </div>
 
@@ -664,6 +669,7 @@
           <div id="fiiDiiView" class="sections-stack hidden"></div>
           <div id="faqView" class="sections-stack hidden"></div>
           <div id="learnView" class="sections-stack hidden"></div>
+          <div id="ipoBaseView" class="sections-stack hidden"></div>
 
           <!-- 04 CHART INSPECTOR -->
           <section class="sec-block inspector-pane" id="chartInspectorSection" aria-label="Chart inspector">
@@ -880,6 +886,7 @@
   <script src="alerts.js?v=20261219a"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
+  <script src="ipo-base.js?v=20261225c"></script>
   <script src="app.js?v=20261218m"></script>
 </body>
 </html>

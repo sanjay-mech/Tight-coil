@@ -726,12 +726,19 @@ def fetch_nse_young_ipo_symbols(
     output_path: Optional[Path] = None,
     max_age_days: int = 365,
     timeout: int = 25,
+    meta_path: Optional[Path] = None,
 ) -> List[str]:
-    """Fetch NSE EQ equities listed within the last ``max_age_days`` days (Young IPOs)."""
+    """Fetch NSE EQ equities listed within the last ``max_age_days`` days (Young IPOs).
+
+    When ``meta_path`` is provided (or ``output_path`` is provided without overriding
+    ``meta_path``), also persists a JSON mapping of symbol -> ISO listing date from
+    NSE ``EQUITY_L.csv`` so downstream tools like IPO Base Setup can show exact ages.
+    """
     rows = _fetch_nse_equity_rows(timeout=timeout)
     today = now_ist().date()
     cutoff = today - dt.timedelta(days=max_age_days)
     young: List[str] = []
+    listing_dates: Dict[str, str] = {}
     for row in rows[1:]:
         if len(row) < 4:
             continue
@@ -746,6 +753,7 @@ def fetch_nse_young_ipo_symbols(
             continue
         if listed_dt >= cutoff:
             young.append(sym)
+            listing_dates[sym] = listed_dt.isoformat()
     unique_syms = sorted(set(young))
     if not unique_syms:
         raise RuntimeError("Parsed zero Young IPO symbols from NSE EQUITY_L.csv")
@@ -754,6 +762,22 @@ def fetch_nse_young_ipo_symbols(
         f"Young IPO NSE EQ symbols (listed last {max_age_days}d) refreshed from {NSE_EQUITY_CSV_URL}",
         unique_syms,
     )
+    resolved_meta = meta_path
+    if resolved_meta is None and output_path is not None:
+        resolved_meta = Path(output_path).with_name("young_ipo_meta.json")
+    if resolved_meta is not None:
+        try:
+            resolved_meta = Path(resolved_meta)
+            resolved_meta.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "source": NSE_EQUITY_CSV_URL,
+                "max_age_days": max_age_days,
+                "updated_at_ist": now_ist().strftime("%Y-%m-%d %H:%M:%S IST"),
+                "listing_dates": {s: listing_dates[s] for s in unique_syms if s in listing_dates},
+            }
+            resolved_meta.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        except Exception as exc:
+            log.warning("Could not write Young IPO metadata to %s: %s", resolved_meta, exc)
     return unique_syms
 
 
