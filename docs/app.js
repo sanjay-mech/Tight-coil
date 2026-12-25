@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261223a";
+  const SECTOR_ASSET_VER = "20261225f";
   try {
     if (new URLSearchParams(window.location.search).get("oi_csv") === "1") {
       localStorage.setItem("tightcoil-owner-oi", "1");
@@ -76,7 +76,7 @@
     forwardTf: "ALL",
     notifyEnabled: false,
     lastFocusedEl: null,
-    sectorMeta: { read: null, sectors: null, sectorMap: null, indices: null, loaded: false, staleDays: 0 },
+    sectorMeta: { read: null, sectors: null, sectorMap: null, indices: null, rsMap: {}, bandsMap: {}, loaded: false, staleDays: 0 },
     sectorJsonCache: new Map(),
     sectorScriptPromise: null,
     sectorRrgPromise: null,
@@ -671,14 +671,18 @@
 
   async function loadSectorMetaLight(forceReload) {
     try {
-      const [readData, sectorsData, sectorMapData] = await Promise.all([
+      const [readData, sectorsData, sectorMapData, rsData, bandsData] = await Promise.all([
         fetchSectorJson("read", forceReload),
         fetchSectorJson("sectors", forceReload),
         fetchSectorJson("sector_map", forceReload).catch(() => null),
+        fetchSectorJson("rs", forceReload).catch(() => null),
+        fetchSectorJson("price_bands", forceReload).catch(() => null),
       ]);
       state.sectorMeta.read = readData;
       state.sectorMeta.sectors = sectorsData;
       state.sectorMeta.sectorMap = sectorMapData;
+      state.sectorMeta.rsMap = (rsData && rsData.stocks) || {};
+      state.sectorMeta.bandsMap = (bandsData && bandsData.bands) || {};
       state.sectorMeta.loaded = true;
       const asof = (sectorsData && sectorsData.asof) || (readData && readData.asof) || "";
       state.sectorMeta.staleDays = countTradingDaysSince(asof);
@@ -1551,12 +1555,29 @@
       const cls = val >= -5.0 ? "pos" : val >= -15.0 ? "" : "neg";
       return `<span class="${cls}">${val.toFixed(2)}%</span>`;
     };
+    const rsCktBadgesHtml = (sym) => {
+      const up = String(sym || "").toUpperCase();
+      const rsMap = (state.sectorMeta && state.sectorMeta.rsMap) || {};
+      const bandsMap = (state.sectorMeta && state.sectorMeta.bandsMap) || {};
+      const parts = [];
+      const rv = rsMap[up] && rsMap[up].rs != null ? Number(rsMap[up].rs) : null;
+      if (rv != null && Number.isFinite(rv)) {
+        const cls = rv >= 80 ? "tc-rs-hi" : rv >= 60 ? "tc-rs-mid" : "tc-rs-lo";
+        parts.push(`<span class="tc-rs-badge ${cls}">RS ${Math.round(rv)}</span>`);
+      }
+      if (up in bandsMap) {
+        const b = Number(bandsMap[up]);
+        if (b === 0) parts.push(`<span class="tc-ckt-badge tc-ckt-none">No ckt</span>`);
+        else if (Number.isFinite(b) && b > 0) parts.push(`<span class="tc-ckt-badge">Ckt ${b}%</span>`);
+      }
+      return parts.length ? ` ${parts.join(" ")}` : "";
+    };
     const symCol = {
       label: "Symbol",
       render: (r) => {
         const s = esc(r.symbol);
         const on = state.starred.has(String(r.symbol).toUpperCase());
-        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button><strong>${s}</strong>${earningsBadge(r)}</span>`;
+        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button><strong>${s}</strong>${rsCktBadgesHtml(r.symbol)}${earningsBadge(r)}</span>`;
       },
       sort: str("symbol"),
     };
@@ -1565,7 +1586,7 @@
       render: (r) => {
         const s = esc(r.symbol);
         const on = state.starred.has(String(r.symbol).toUpperCase());
-        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button>${alertBellBtnHtml(r.symbol)}<strong>${s}</strong>${earningsBadge(r)}</span>`;
+        return `<span class="sym-cell"><button type="button" class="star-btn${on ? " starred" : ""}" data-star="${s}" aria-pressed="${on ? "true" : "false"}" aria-label="Star ${s}">${on ? "&#9733;" : "&#9734;"}</button>${alertBellBtnHtml(r.symbol)}<strong>${s}</strong>${rsCktBadgesHtml(r.symbol)}${earningsBadge(r)}</span>`;
       },
       sort: str("symbol"),
     };

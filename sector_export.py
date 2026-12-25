@@ -710,6 +710,22 @@ def refresh_sector_data(
                     summary["updated"].append(fn)
 
             # 4c. Live Top 7 Sectors + Daily/Weekly Swing Setups
+            # Auto-map any newly listed IPOs from young_ipo_symbols.txt that are still "Other"
+            try:
+                from tools.rebuild_sector_map import auto_map_new_ipos
+                ipo_map_res = auto_map_new_ipos(
+                    sector_dir.parent.parent.parent,
+                    cache_path=(Path(cache_dir) if cache_dir is not None else Path("cache/sector")) / "ipo_sector_cache.json",
+                    max_lookups=40,
+                )
+                if ipo_map_res.get("mapped", 0) > 0:
+                    sector_map = _read_existing_json(sector_dir / "sector_map.json")
+                    log.info("Auto-mapped %d newly listed IPO(s) into sector_map.json", ipo_map_res["mapped"])
+            except Exception as ipo_map_exc:
+                log.warning("Auto IPO sector mapping skipped (%s)", ipo_map_exc)
+
+            hist_path = sector_dir / "sector_history.json"
+            hist_old = _read_existing_json(hist_path)
             tmap = {s: v.get("turnover_cr") for s, v in bhav_map.items() if v.get("turnover_cr") is not None}
             sectors_live, setups_daily_live, setups_weekly_live = compute_live_sectors_and_setups(
                 close_df=close_df,
@@ -719,20 +735,32 @@ def refresh_sector_data(
                 asof_ymd=data_asof,
                 liquid_symbols=liq_syms,
                 turnover_map=tmap,
+                sector_history=hist_old,
             )
             _atomic_write_json(sector_dir / "sectors.json", sectors_live, compact=True)
             _atomic_write_json(sector_dir / "setups-daily.json", setups_daily_live, compact=True)
             _atomic_write_json(sector_dir / "setups-weekly.json", setups_weekly_live, compact=True)
+            try:
+                sub_live = compute_subsectors_payload(
+                    close_df=close_df,
+                    sector_map=sector_map,
+                    rs_stocks=rs_stocks,
+                    sectors_data=sectors_live,
+                    asof_ymd=data_asof,
+                )
+                if sub_live and sub_live.get("sectors"):
+                    _atomic_write_json(sector_dir / "subsectors.json", sub_live, compact=True)
+                    summary["updated"].append("subsectors.json")
+            except Exception as sub_exc:
+                log.warning("Sub-sectors build skipped (%s)", sub_exc)
 
             # Persist versioned Top-N sector rank history (up to 60 sessions)
-            hist_path = sector_dir / "sector_history.json"
-            hist_old = _read_existing_json(hist_path)
             entries = [e for e in (hist_old.get("entries") or []) if isinstance(e, dict) and e.get("date") != data_asof]
             entries.append({
                 "date": data_asof,
                 "score_version": sectors_live.get("score_version", "v2"),
                 "top_n": [
-                    {"sector": s.get("sector"), "rank": s.get("rank"), "score": s.get("score")}
+                    {"sector": s.get("sector"), "rank": s.get("rank"), "score": s.get("score"), "leaders_passed": s.get("leaders_passed")}
                     for s in (sectors_live.get("top_sectors") or [])
                 ],
             })
@@ -1676,6 +1704,55 @@ SECTOR_SCORE_CONFIG: Dict[str, Any] = {
     "v2": {"liquid_only": True, "min_group_size": 5, "weights": (0.45, 0.30, 0.25)},
 }
 
+# Consolidate overlapping / tiny sub-industry labels into clean Sector Desk-style buckets (used for v2 Top 7)
+SECTOR_CANONICAL_MAP: Dict[str, str] = {
+    "pharma": "Pharma & Healthcare",
+    "pharma & health": "Pharma & Healthcare",
+    "pharma & healthcare": "Pharma & Healthcare",
+    "healthcare": "Pharma & Healthcare",
+    "hospitals": "Pharma & Healthcare",
+    "medical care facilities": "Pharma & Healthcare",
+    "diagnostics": "Pharma & Healthcare",
+    "defence": "Defence & Aerospace",
+    "aerospace & defence": "Defence & Aerospace",
+    "defence & aerospace": "Defence & Aerospace",
+    "textiles": "Textiles & Apparel",
+    "textiles & apparel": "Textiles & Apparel",
+    "auto": "Auto & Auto Parts",
+    "auto & auto parts": "Auto & Auto Parts",
+    "automobiles & auto components": "Auto & Auto Parts",
+    "chemicals": "Chemicals",
+    "chemicals & specialty": "Chemicals",
+    "specialty chemicals": "Chemicals",
+    "metal fabrication": "Industrial Products & Machinery",
+    "metal fabrication & engineering": "Industrial Products & Machinery",
+    "capital goods": "Industrial Products & Machinery",
+    "capital goods & machinery": "Industrial Products & Machinery",
+    "industrial products & machinery": "Industrial Products & Machinery",
+    "diversified industrials": "Industrial Products & Machinery",
+    "electronics": "Electronics & EMS",
+    "electronics & ems": "Electronics & EMS",
+    "ems": "Electronics & EMS",
+    "consumer": "Consumer & Retail",
+    "consumer durables & lifestyle": "Consumer & Retail",
+    "consumer retail & services": "Consumer & Retail",
+    "it": "IT & Software",
+    "it & software services": "IT & Software",
+    "financial services & capital markets": "Financials & Capital Markets",
+    "capital markets": "Financials & Capital Markets",
+    "nbfcs & lenders": "NBFCs & Lenders",
+    "electrical equipment & cables": "Electrical Equipment & Cables",
+    "hospitals & diagnostics": "Hospitals & Diagnostics",
+    "banks": "Banks",
+    "banking": "Banks",
+}
+
+
+def canonicalize_sector_bucket(raw_ind: str) -> str:
+    """Map fine or overlapping industry labels to clean, non-overlapping buckets."""
+    key = " ".join(str(raw_ind or "").strip().lower().split())
+    return SECTOR_CANONICAL_MAP.get(key, str(raw_ind or "").strip())
+
 
 def compute_live_sectors_and_setups(
     close_df: "pd.DataFrame",
@@ -1686,6 +1763,7 @@ def compute_live_sectors_and_setups(
     liquid_symbols: Optional[Set[str]] = None,
     score_version: Optional[str] = None,
     turnover_map: Optional[Dict[str, Optional[float]]] = None,
+    sector_history: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """Compute live Top 7 industries (sectors.json) and Daily/Weekly Swing Setups from 250d closes."""
     import os
@@ -1729,19 +1807,38 @@ def compute_live_sectors_and_setups(
         r1w = _ret_pct(vals, 5) or 0.0
         r2w = _ret_pct(vals, 10) or 0.0
         r1m = _ret_pct(vals, 21) or 0.0
+        sma20 = sum(vals[-20:]) / len(vals[-20:]) if len(vals) >= 20 else sum(vals) / len(vals)
         sma50 = sum(vals[-50:]) / len(vals[-50:]) if len(vals) >= 50 else sum(vals) / len(vals)
         above50 = cur > sma50
+        dist20_pct = (cur / sma20 - 1.0) * 100.0 if sma20 > 0 else 0.0
         hi52 = max(vals[-252:])
         from52 = (cur / hi52 - 1.0) * 100.0 if hi52 > 0 else -50.0
+        box10 = vals[-10:] if len(vals) >= 10 else vals
+        rng10 = (max(box10) - min(box10)) / cur * 100.0 if cur > 0 else 99.0
         rs_raw = (rs_stocks.get(sym) or {}).get("rs")
         rs_val = int(rs_raw) if rs_raw is not None else None
 
-        ind_members.setdefault(raw_ind, []).append({
+        # Sector Desk-style leader setup tag
+        if len(vals) >= 40 and rng10 <= 7.5 and from52 >= -12.0 and above50:
+            setup_tag = "tight"
+        elif len(vals) >= 40 and above50 and -15.0 <= from52 <= -3.0 and -5.0 <= dist20_pct <= 3.0:
+            setup_tag = "pullback"
+        elif dist20_pct >= 10.0:
+            setup_tag = "extended"
+        else:
+            setup_tag = ""
+
+        bucket_name = canonicalize_sector_bucket(raw_ind) if active_ver == "v2" else raw_ind
+        if bucket_name not in ind_parents and raw_sec and raw_sec.lower() != "other":
+            ind_parents[bucket_name] = raw_sec
+
+        ind_members.setdefault(bucket_name, []).append({
             "sym": sym,
             "rs": rs_val,
             "above50": above50,
             "up5_2w": r2w >= 5.0,
-            "near52": from52 >= -10.0,
+            "near52": from52 >= (-15.0 if active_ver == "v2" else -10.0),
+            "setup_tag": setup_tag,
             "ret_1d_pct": round(r1d, 2),
             "ret_1w_pct": round(r1w, 2),
             "ret_1m_pct": round(r1m, 2),
@@ -1750,10 +1847,8 @@ def compute_live_sectors_and_setups(
 
         # Daily tight base near highs
         if rs_val is not None and len(vals) >= 60 and rs_val >= 65 and above50 and from52 >= -12.0:
-            box10 = vals[-10:]
-            rng10 = (max(box10) - min(box10)) / cur * 100.0 if cur > 0 else 99.0
             if rng10 <= 7.5:
-                daily_hits.append((sym, raw_ind, rs_val, f"Tight {rng10:.1f}% 10d base"))
+                daily_hits.append((sym, bucket_name, rs_val, f"Tight {rng10:.1f}% 10d base"))
 
         # Weekly tight base near highs
         if sym in df_wk.columns:
@@ -1764,7 +1859,7 @@ def compute_live_sectors_and_setups(
                     box4w = w_vals[-4:]
                     rng4w = (max(box4w) - min(box4w)) / w_vals[-1] * 100.0
                     if rng4w <= 9.0:
-                        weekly_hits.append((sym, raw_ind, rs_val))
+                        weekly_hits.append((sym, bucket_name, rs_val))
 
     prev_ranks = {
         str(x.get("sector") or "").lower(): x
@@ -1783,7 +1878,12 @@ def compute_live_sectors_and_setups(
         tot = len(scoring_members)
         rated_rs = [m["rs"] for m in scoring_members if m["rs"] is not None]
         rs_avg = (sum(rated_rs) / len(rated_rs)) if rated_rs else 50.0
-        leaders_passed = sum(1 for m in scoring_members if m["rs"] is not None and m["rs"] >= 70 and m["above50"])
+        if active_ver == "v2":
+            leaders_passed = sum(1 for m in scoring_members if m["rs"] is not None and m["rs"] >= 80 and m["above50"] and m["near52"])
+            in_setup_cnt = sum(1 for m in scoring_members if m.get("setup_tag") in ("tight", "pullback"))
+        else:
+            leaders_passed = sum(1 for m in scoring_members if m["rs"] is not None and m["rs"] >= 70 and m["above50"])
+            in_setup_cnt = daily_by_ind_count.get(ind, 0)
         near_cnt = sum(1 for m in scoring_members if m["near52"])
         above50_pct = sum(1 for m in scoring_members if m["above50"]) / tot * 100.0
         r1d_avg = round(sum(m["ret_1d_pct"] for m in scoring_members) / tot, 2)
@@ -1797,7 +1897,7 @@ def compute_live_sectors_and_setups(
         elif above50_pct >= 40:
             sup_lvl, sup_txt = "some", "part of the group is in an uptrend"
         else:
-            sup_lvl, sup_txt = "weak", "few stocks in an uptrend"
+            sup_lvl, sup_txt = ("thin", "only the leaders are moving") if active_ver == "v2" else ("weak", "few stocks in an uptrend")
 
         # Strongest leaders: prefer liquid stocks (turnover >= 10 Cr when known) within 15% of 52W high, sorted by 1W return
         tmap = turnover_map or {}
@@ -1818,7 +1918,7 @@ def compute_live_sectors_and_setups(
             "leaders_total": tot,
             "near_52w_count": near_cnt,
             "near_52w_total": tot,
-            "in_setup_count": daily_by_ind_count.get(ind, 0),
+            "in_setup_count": in_setup_cnt,
             "ret_1d_pct": r1d_avg,
             "ret_1w_pct": r1w_avg,
             "ret_1m_pct": r1m_avg,
@@ -1831,6 +1931,7 @@ def compute_live_sectors_and_setups(
                     "ret_1w_pct": m["ret_1w_pct"],
                     "from_high_pct": m["from_high_pct"],
                     "turnover_cr": (turnover_map or {}).get(m["sym"]),
+                    **({"tag": m["setup_tag"]} if m.get("setup_tag") else {}),
                 }
                 for m in top_stocks
             ],
@@ -1862,7 +1963,32 @@ def compute_live_sectors_and_setups(
         r.pop("_lshr", None)
         r.pop("_u2w", None)
 
-    scored_inds.sort(key=lambda r: (-r["score"], -r["ret_1m_pct"], -r["ret_1w_pct"], r["sector"].lower()))
+    if active_ver == "v2":
+        # Sector Desk tier priority: 3+ leaders first, then 2 leaders, then <2 leaders
+        scored_inds.sort(
+            key=lambda r: (
+                -(2 if r["leaders_passed"] >= 3 else (1 if r["leaders_passed"] >= 2 else 0)),
+                -r["score"],
+                -r["ret_1m_pct"],
+                -r["ret_1w_pct"],
+                r["sector"].lower(),
+            )
+        )
+    else:
+        scored_inds.sort(key=lambda r: (-r["score"], -r["ret_1m_pct"], -r["ret_1w_pct"], r["sector"].lower()))
+
+    # Build multi-day history lookup from sector_history.json (newest prior date first)
+    hist_entries = [
+        e for e in ((sector_history or {}).get("entries") or [])
+        if isinstance(e, dict) and str(e.get("date") or "") < asof_ymd
+    ]
+    hist_entries.sort(key=lambda e: str(e.get("date") or ""), reverse=True)
+    hist_prev_map = {
+        str(x.get("sector") or "").lower(): x
+        for x in (hist_entries[0].get("top_n") or [])
+        if isinstance(x, dict)
+    } if hist_entries else {}
+
     top7: List[Dict[str, Any]] = []
     top7_names: Set[str] = set()
     rank_lookup: Dict[str, int] = {}
@@ -1873,14 +1999,28 @@ def compute_live_sectors_and_setups(
         score_lookup[row["sector"]] = row["score"]
         if idx <= 7:
             top7_names.add(row["sector"])
-            prev = prev_ranks.get(row["sector"].lower())
+            sec_lc = row["sector"].lower()
+            prev = hist_prev_map.get(sec_lc) or prev_ranks.get(sec_lc)
             was_rank = prev.get("rank") if prev else None
             rank_delta = (was_rank - idx) if was_rank else 0
+            if hist_entries:
+                streak_weeks = 1
+                for he in hist_entries:
+                    seen_names = {str(x.get("sector") or "").lower() for x in (he.get("top_n") or []) if isinstance(x, dict)}
+                    if sec_lc in seen_names:
+                        streak_weeks += 1
+                    else:
+                        break
+            elif prev:
+                prev_weeks = prev.get("streak_weeks")
+                streak_weeks = (prev_weeks + 1) if isinstance(prev_weeks, int) and prev_weeks >= 1 else (3 if "3+" in str(prev.get("streak") or "") else 2)
+            else:
+                streak_weeks = 1
             streak = (
                 "3+ weeks in the Top 7"
-                if prev and "3+" in str(prev.get("streak") or "")
+                if streak_weeks >= 3
                 else "2nd week in the Top 7"
-                if prev
+                if streak_weeks == 2
                 else "New in the Top 7 this week"
             )
             top7.append({
@@ -1888,6 +2028,7 @@ def compute_live_sectors_and_setups(
                 "rank_delta": rank_delta,
                 "was_rank": was_rank,
                 "streak": streak,
+                "streak_weeks": streak_weeks,
                 **row,
             })
 
@@ -1907,7 +2048,7 @@ def compute_live_sectors_and_setups(
             }
 
     formula_str = (
-        f"40% leader count + 30% leader share + 30% 2W >=5% share ({'liquid' if use_liq else 'all'}, min {min_sz})"
+        f"Percentile rank: 40% leader count + 30% leader share + 30% 2W >=5% share; 3+ leaders first; leaders = RS>=80, >50DMA, within 15% of 52W high ({'liquid' if use_liq else 'all'}, min {min_sz})"
         if active_ver == "v2"
         else f"{w_rs:.2f}*RS + {w_50:.2f}*>50DMA + {w_52:.2f}*Near52W ({'liquid' if use_liq else 'all'}, min {min_sz})"
     )
@@ -1957,6 +2098,92 @@ def compute_live_sectors_and_setups(
     return sectors_out, setups_daily_out, setups_weekly_out
 
 
+def compute_subsectors_payload(
+    close_df: "pd.DataFrame",
+    sector_map: Dict[str, Any],
+    rs_stocks: Dict[str, Any],
+    sectors_data: Dict[str, Any],
+    asof_ymd: str,
+    max_parts: int = 3,
+    max_stocks: int = 3,
+) -> Dict[str, Any]:
+    """Build Top 3 strongest sub-sectors for each Top 7 sector using real closes and RS."""
+    import statistics
+
+    sym_meta = sector_map.get("symbols") or {}
+    top_sectors = sectors_data.get("top_sectors") or []
+    out_sectors: List[Dict[str, Any]] = []
+
+    for sec in top_sectors:
+        sec_name = str(sec.get("sector") or "").strip()
+        if not sec_name:
+            continue
+        sec_rank = int(sec.get("rank") or len(out_sectors) + 1)
+
+        # Group stocks belonging to this canonical Top 7 sector by sub_industry
+        parts_map: Dict[str, List[Dict[str, Any]]] = {}
+        for sym, meta in sym_meta.items():
+            raw_ind = str((meta or {}).get("industry") or "").strip()
+            if not raw_ind or raw_ind == "Other":
+                continue
+            if canonicalize_sector_bucket(raw_ind) != sec_name:
+                continue
+            if sym not in close_df.columns:
+                continue
+            vals = [float(x) for x in close_df[sym].dropna().tolist() if x is not None and float(x) > 0]
+            if len(vals) < 22:
+                continue
+            cur = vals[-1]
+            r1m = _ret_pct(vals, 21)
+            sma50 = sum(vals[-50:]) / len(vals[-50:]) if len(vals) >= 50 else sum(vals) / len(vals)
+            rs_raw = (rs_stocks.get(sym) or {}).get("rs")
+            rs_val = int(rs_raw) if rs_raw is not None else None
+            sub_name = str((meta or {}).get("sub_industry") or raw_ind).strip() or raw_ind
+            if sub_name == "Other":
+                continue
+            parts_map.setdefault(sub_name, []).append({
+                "sym": sym,
+                "rs": rs_val,
+                "r1m": r1m,
+                "above50": cur > sma50,
+            })
+
+        scored_parts: List[Dict[str, Any]] = []
+        for sub_name, members in parts_map.items():
+            if len(members) < 2:
+                continue
+            r1m_vals = [float(m["r1m"]) for m in members if m["r1m"] is not None]
+            med_1m = round(statistics.median(r1m_vals), 1) if r1m_vals else 0.0
+            rs_vals = [int(m["rs"]) for m in members if m["rs"] is not None]
+            rs_avg = (sum(rs_vals) / len(rs_vals)) if rs_vals else 50.0
+            abv50_pct = sum(1 for m in members if m["above50"]) / len(members) * 100.0
+            # Blend RS strength (50%), breadth >50DMA (30%), and 1M move (20%) scaled 1..99
+            m_norm = max(0.0, min(100.0, (med_1m + 10.0) * 3.5))
+            sc = int(round(max(1, min(99, 0.50 * rs_avg + 0.30 * abv50_pct + 0.20 * m_norm))))
+            top_st = sorted(members, key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -(m["r1m"] if m["r1m"] is not None else -999)))[:max_stocks]
+            scored_parts.append({
+                "name": sub_name,
+                "score": sc,
+                "median_1m_pct": med_1m,
+                "count": len(members),
+                "stocks": [{"sym": m["sym"], "rs": m["rs"]} for m in top_st],
+            })
+
+        scored_parts.sort(key=lambda p: (-p["score"], -p["median_1m_pct"], p["name"].lower()))
+        chosen = scored_parts[:max_parts]
+        for idx_p, p in enumerate(chosen, start=1):
+            p["rank"] = idx_p
+
+        out_sectors.append({
+            "rank": sec_rank,
+            "sector": sec_name,
+            "single_part": len(scored_parts) <= 1,
+            "parts": chosen,
+        })
+
+    return {"asof": asof_ymd, "count": len(out_sectors), "sectors": out_sectors}
+
+
 INDEX_FAMILIES: Dict[str, Set[str]] = {
     "health": {"healthcare", "midsmall healthcare", "pharma", "hospitals"},
     "capmkt": {"capital markets", "midsmall financial services"},
@@ -1972,11 +2199,49 @@ INDEX_FAMILIES: Dict[str, Set[str]] = {
 }
 
 
+INDEX_SKIP_WORDS = (
+    "EQUAL WEIGHT", "EQL WGT", "ESG", "SHARIAH", "LIQUID", "GROUP",
+    "25/50", "EX-", "LOW VOL", "QUALITY", "ALPHA", "VALUE", "MOMENTUM",
+    "DIVIDEND", "GROWTH", "TOTAL MARKET", "CORPORATE", "SME",
+    "MULTICAP", ":", "NIFTY100 ", "NIFTY200 ", "NIFTY500 ", "NIFTY50 ",
+    "TOP 10", "TOP 15", "TOP 20", "CONGLOMERATE", "50:30:20",
+    "G-SEC", "BOND", "SDL", "DEBT", "T-BILL", "LIQUIDITY", "GILT",
+    "INDIA VIX", "NIFTY 50", "NIFTY 100", "NIFTY 200", "NIFTY 500",
+    "NIFTY NEXT 50", "MIDCAP", "SMALLCAP", "MICROCAP", "LARGECAP",
+    "MIDSMALLCAP", "LARGE & MIDCAP", "MIDSMALL", "HIGH BETA", "BETA",
+    "FPI 150", "CONCENTRATED", "NIFTY 10", "NIFTY 20", "NIFTY 40",
+)
+INDEX_NOT_INDUSTRY = ()
+
+
+def is_sector_index_name(name: str) -> bool:
+    """Return True only for genuine NSE sector/thematic industry indices (exclude bonds, G-Secs, strategy, broad-cap)."""
+    up = str(name or "").strip().upper()
+    if not up:
+        return False
+    if up in ("NIFTY BANK", "NIFTY FINANCIAL SERVICES", "NIFTY FIN SERVICE"):
+        return True
+    if any(w in up for w in INDEX_SKIP_WORDS):
+        return False
+    if any(w in up for w in INDEX_NOT_INDUSTRY):
+        return False
+    return True
+
+
 def add_index_family_tags(indices_payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Tag look-alike NSE indices with `dup_of` when a higher-ranked index from the same family exists."""
-    rows = indices_payload.get("indices") or []
+    """Trim non-sector NSE indices, re-rank cleanly, and tag look-alike indices with `dup_of`."""
+    raw_rows = list(indices_payload.get("indices") or [])
+    rows = [r for r in raw_rows if is_sector_index_name(r.get("sector") or r.get("name") or "")]
+    if not rows:
+        rows = raw_rows
+    rows = sorted(rows, key=lambda r: int(r.get("rank") or 9999))
+    for new_rk, r in enumerate(rows, start=1):
+        r["rank"] = new_rk
+        r.pop("dup_of", None)
+    indices_payload["indices"] = rows
+    indices_payload["count"] = len(rows)
     seen_family: Dict[str, str] = {}
-    for row in sorted(rows, key=lambda r: int(r.get("rank") or 9999)):
+    for row in rows:
         raw_name = str(row.get("sector") or row.get("name") or "").strip()
         low_name = raw_name.lower()
         norm_name = low_name[6:].strip() if low_name.startswith("nifty ") else low_name

@@ -119,15 +119,18 @@
       host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading sectors, market breadth, and NSE index rankings...</div></div>`;
     }
 
-    let readData, sessionsData, sectorsData, highsData, indicesData, flowData;
+    let readData, sessionsData, sectorsData, highsData, indicesData, flowData, rsData, bandsData, subsectorsData;
     try {
-      [readData, sessionsData, sectorsData, highsData, indicesData, flowData] = await Promise.all([
+      [readData, sessionsData, sectorsData, highsData, indicesData, flowData, rsData, bandsData, subsectorsData] = await Promise.all([
         app().fetchSectorJson("read"),
         app().fetchSectorJson("sessions"),
         app().fetchSectorJson("sectors"),
         app().fetchSectorJson("highs-lows"),
         app().fetchSectorJson("indices"),
         app().fetchSectorJson("flow").catch(() => null),
+        app().fetchSectorJson("rs").catch(() => null),
+        app().fetchSectorJson("price_bands").catch(() => null),
+        app().fetchSectorJson("subsectors").catch(() => null),
       ]);
     } catch (err) {
       renderErrorCard(host, "Couldn't load Sector data", err.message, () => {
@@ -248,20 +251,48 @@
       const streakTxt = String(sec.streak || "").trim();
       const trendTxt = formatSupportSentence(sec.support_text, sec.support_level);
 
+      const rsStocksMap = (rsData && rsData.stocks) || {};
+      const bandsMap = (bandsData && bandsData.bands) || {};
+      const fmtRsBadge = (sym) => {
+        const up = String(sym || "").toUpperCase();
+        const rv = rsStocksMap[up] && rsStocksMap[up].rs != null ? Number(rsStocksMap[up].rs) : null;
+        if (rv == null || !Number.isFinite(rv)) return "";
+        const cls = rv >= 80 ? "tc-rs-hi" : rv >= 60 ? "tc-rs-mid" : "tc-rs-lo";
+        return `<span class="tc-rs-badge ${cls}">RS ${Math.round(rv)}</span>`;
+      };
+      const fmtCktBadge = (sym) => {
+        const up = String(sym || "").toUpperCase();
+        if (!(up in bandsMap)) return "";
+        const b = Number(bandsMap[up]);
+        if (b === 0) return `<span class="tc-ckt-badge tc-ckt-none">No ckt</span>`;
+        if (Number.isFinite(b) && b > 0) return `<span class="tc-ckt-badge">Ckt ${b}%</span>`;
+        return "";
+      };
+
       const stocksRows = (sec.stocks || []).map((st) => {
         const d1 = Number(st.ret_1d_pct);
         const w1 = Number(st.ret_1w_pct);
         const fh = Number(st.from_high_pct);
         const toCr = st.turnover_cr != null && Number.isFinite(Number(st.turnover_cr)) ? Math.round(Number(st.turnover_cr)).toLocaleString("en-IN") : "—";
+        const tag = String(st.tag || "").trim();
+        const tagHtml = tag ? ` <span class="sd-leader-tag sd-ltag-${esc(tag)}">${esc(tag)}</span>` : "";
         return `
         <tr class="sd-stock-tr" data-sd-sym="${esc(st.sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(st.sym)}">
-          <td class="sd-st-sym">${starBtnHtml(st.sym)}<strong>${esc(st.sym)}</strong></td>
+          <td class="sd-st-sym">${starBtnHtml(st.sym)}<strong>${esc(st.sym)}</strong> ${fmtRsBadge(st.sym)} ${fmtCktBadge(st.sym)}${tagHtml}</td>
           <td class="r num ${d1 >= 0 ? "pos" : "neg"}">${d1 >= 0 ? "+" : ""}${fmtNum(d1, 1)}%</td>
           <td class="r num ${w1 >= 0 ? "pos" : "neg"}">${w1 >= 0 ? "+" : ""}${fmtNum(w1, 1)}%</td>
           <td class="r num hint">${fmtNum(fh, 1)}%</td>
           <td class="r num hint">${esc(toCr)}</td>
         </tr>`;
       }).join("");
+      const leaderPillsHtml = (sec.stocks || []).length ? `
+        <div class="sd-leader-pills" aria-label="Leaders">
+          <span class="hint" style="font-size:12px;">Leaders</span>
+          ${(sec.stocks || []).map((st) => {
+            const tag = String(st.tag || "").trim();
+            return `<button type="button" class="press sd-leader-pill" data-sd-sym="${esc(st.sym)}"><strong>${esc(st.sym)}</strong>${fmtRsBadge(st.sym)}${fmtCktBadge(st.sym)}${tag ? ` <span class="hint">${esc(tag)}</span>` : ""}</button>`;
+          }).join("")}
+        </div>` : "";
       const stocksHtml = stocksRows ? `
         <div class="table-scroll">
           <table class="sd-leaders-tbl">
@@ -293,12 +324,13 @@
               <div class="sd-top-stats num">
                 <span><strong>${esc(sec.leaders_passed)}/${esc(sec.leaders_total)}</strong> momentum leaders</span>
                 <span><strong>${esc(sec.near_52w_count)}/${esc(sec.near_52w_total)}</strong> near 52W high</span>
-                <span><strong>${esc(sec.in_setup_count)}</strong> in a setup</span>
+                <span><strong>${esc(sec.in_setup_count)}</strong> in a setup${sectorsData.score_version === "v2" ? " (tight or pullback)" : ""}</span>
                 <span class="${Number(sec.ret_1d_pct) >= 0 ? "pos" : "neg"}">1D <strong>${Number(sec.ret_1d_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1d_pct, 1)}%</strong></span>
                 <span class="${Number(sec.ret_1w_pct) >= 0 ? "pos" : "neg"}">1W <strong>${Number(sec.ret_1w_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1w_pct, 1)}%</strong></span>
                 <span class="${Number(sec.ret_1m_pct) >= 0 ? "pos" : "neg"}">1M <strong>${Number(sec.ret_1m_pct) >= 0 ? "+" : ""}${fmtNum(sec.ret_1m_pct, 1)}%</strong></span>
               </div>
               <div class="sd-top-support hint">Support: <strong>${esc(trendTxt)}</strong></div>
+              ${leaderPillsHtml}
               <details class="sd-top-leaders">
                 <summary class="sd-top-leaders-sum label-mono">Strongest Leaders (${(sec.stocks || []).length})</summary>
                 <div class="sd-sc-stocks">
@@ -315,6 +347,73 @@
           </div>
         </article>`;
     }).join("");
+
+    const subRsMap = (rsData && rsData.stocks) || {};
+    const subBandsMap = (bandsData && bandsData.bands) || {};
+    const subRsPill = (sym) => {
+      const up = String(sym || "").toUpperCase();
+      const rv = subRsMap[up] && subRsMap[up].rs != null ? Number(subRsMap[up].rs) : null;
+      if (rv == null || !Number.isFinite(rv)) return "";
+      const cls = rv >= 80 ? "tc-rs-hi" : rv >= 60 ? "tc-rs-mid" : "tc-rs-lo";
+      return `<span class="tc-rs-badge ${cls}">RS ${Math.round(rv)}</span>`;
+    };
+    const subCktPill = (sym) => {
+      const up = String(sym || "").toUpperCase();
+      if (!(up in subBandsMap)) return "";
+      const b = Number(subBandsMap[up]);
+      if (b === 0) return `<span class="tc-ckt-badge tc-ckt-none">No ckt</span>`;
+      if (Number.isFinite(b) && b > 0) return `<span class="tc-ckt-badge">Ckt ${b}%</span>`;
+      return "";
+    };
+    const subSectorsList = (subsectorsData && subsectorsData.sectors) || [];
+    const subFiltered = focus ? subSectorsList.filter((s) => sectorsMatch(s.sector, focus)) : subSectorsList;
+    const subGridHtml = subFiltered.length ? `
+      <section class="sec-block" id="sdSubsectorsSection">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">SUB-SECTORS &middot; TOP 3 PARTS PER SECTOR</div>
+            <h2 class="sec-title">Strongest sub-sectors inside the Top 7</h2>
+            <p class="hint">Top 3 parts inside each leading sector ranked by RS strength, &gt;50-DMA breadth, and typical 1-month move (median).</p>
+          </div>
+        </div>
+        <div class="sd-subsec-grid">
+          ${subFiltered.map((sec) => `
+            <article class="card-frame sd-subsec-card">
+              <div class="sd-subsec-head">
+                <span class="sd-subsec-rk">#${esc(sec.rank)}</span>
+                <div>
+                  <h3 class="sd-subsec-title">${esc(sec.sector)}</h3>
+                  <div class="hint" style="font-size:12px;">Strongest parts of this sector</div>
+                </div>
+              </div>
+              ${sec.single_part ? `<div class="hint" style="font-size:12px;margin:4px 0 8px;">All stocks in this sector do the same kind of business, so it is not split further.</div>` : ""}
+              <div class="sd-subsec-parts">
+                ${(sec.parts || []).map((p) => {
+                  const sc = Math.max(0, Math.min(100, Number(p.score || 0)));
+                  const barCls = sc >= 70 ? "is-hi" : sc >= 50 ? "is-mid" : "is-lo";
+                  const m1 = Number(p.median_1m_pct || 0);
+                  return `
+                    <div class="sd-subsec-part">
+                      <div class="sd-subsec-part-row">
+                        <span class="sd-subsec-pnum">${esc(p.rank)}</span>
+                        <strong class="sd-subsec-pname">${esc(p.name)}</strong>
+                        <span class="sd-subsec-1m num ${m1 >= 0 ? "pos" : "neg"}">1M ${m1 >= 0 ? "+" : ""}${fmtNum(m1, 1)}%</span>
+                      </div>
+                      <div class="sd-subsec-bar-row">
+                        <div class="sd-subsec-bar"><i class="${barCls}" style="width:${sc}%"></i></div>
+                        <strong class="num" style="font-size:13px;">${esc(p.score)}</strong>
+                      </div>
+                      <div class="sd-subsec-pills">
+                        ${(p.stocks || []).map((st) => `
+                          <button type="button" class="press sd-leader-pill" data-sd-sym="${esc(st.sym)}"><strong>${esc(st.sym)}</strong>${subRsPill(st.sym)}${subCktPill(st.sym)}</button>
+                        `).join("")}
+                      </div>
+                    </div>`;
+                }).join("")}
+              </div>
+            </article>`).join("")}
+        </div>
+      </section>` : "";
 
     const hasNifty = readData.nifty_pct_from_high != null && Number.isFinite(Number(readData.nifty_pct_from_high));
     const trackedN = Number(readData.total_stocks || 0);
@@ -443,6 +542,8 @@
         </div>
         ${displayTop.length ? `<div class="card-frame sd-top-ledger"><div class="sd-sectors-grid">${topCardsHtml}</div></div>` : `<div class="empty-state-box"><strong>${esc(focus)} is outside the current Top 7</strong><div>See full NSE sector &amp; industry ranking in the table below.</div></div>`}
       </section>
+
+      ${subGridHtml}
 
       <section class="sec-block">
         <div class="sec-head">

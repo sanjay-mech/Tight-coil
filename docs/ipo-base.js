@@ -17,11 +17,18 @@
     selectedSymbol: null,
     detailPayload: null,
     detailLoading: false,
+    rsMap: {},
+    bandsMap: {},
+    showEma9: true,
+    showEma21: true,
     showEma50: false,
+    chartLogScale: false,
+    chartExpanded: false,
     btFilter: "ALL",
     btSearch: "",
     btVolConfirmedOnly: false,
     chartInstance: null,
+    resizeObserver: null,
     resizeHandler: null,
     calc: {
       capital: 100000,
@@ -108,7 +115,20 @@
     });
   }
 
+  function fmtVol(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return "—";
+    if (n >= 1e7) return (n / 1e7).toFixed(2) + "Cr";
+    if (n >= 1e5) return (n / 1e5).toFixed(2) + "L";
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
+    return Math.round(n).toString();
+  }
+
   function destroyChart() {
+    if (state.resizeObserver) {
+      try { state.resizeObserver.disconnect(); } catch (e) {}
+      state.resizeObserver = null;
+    }
     if (state.resizeHandler) {
       window.removeEventListener("resize", state.resizeHandler);
       state.resizeHandler = null;
@@ -126,9 +146,21 @@
     state.error = null;
     renderLoading(container);
     try {
-      const resp = await fetch("data/ipo_base_summary.json", { cache: "no-store" });
+      const [resp, rsResp, bandsResp] = await Promise.all([
+        fetch("data/ipo_base_summary.json", { cache: "no-store" }),
+        fetch("data/sector/rs.json", { cache: "no-store" }).catch(() => null),
+        fetch("data/sector/price_bands.json", { cache: "no-store" }).catch(() => null),
+      ]);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.summary = await resp.json();
+      if (rsResp && rsResp.ok) {
+        const rd = await rsResp.json();
+        state.rsMap = (rd && rd.stocks) || {};
+      }
+      if (bandsResp && bandsResp.ok) {
+        const bd = await bandsResp.json();
+        state.bandsMap = (bd && bd.bands) || {};
+      }
       const cfg = state.summary.config || {};
       state.calc.stopPct = Number(cfg.stop_default_pct ?? 5.0);
       state.calc.riskPct = Number(cfg.risk_default_pct ?? 1.0);
@@ -138,6 +170,22 @@
     } finally {
       state.loading = false;
     }
+  }
+
+  function rsCktBadges(sym) {
+    const up = String(sym || "").toUpperCase();
+    const parts = [];
+    const rv = state.rsMap[up] && state.rsMap[up].rs != null ? Number(state.rsMap[up].rs) : null;
+    if (rv != null && Number.isFinite(rv)) {
+      const cls = rv >= 80 ? "tc-rs-hi" : rv >= 60 ? "tc-rs-mid" : "tc-rs-lo";
+      parts.push(`<span class="tc-rs-badge ${cls}">RS ${Math.round(rv)}</span>`);
+    }
+    if (up in state.bandsMap) {
+      const b = Number(state.bandsMap[up]);
+      if (b === 0) parts.push(`<span class="tc-ckt-badge tc-ckt-none">No ckt</span>`);
+      else if (Number.isFinite(b) && b > 0) parts.push(`<span class="tc-ckt-badge">Ckt ${b}%</span>`);
+    }
+    return parts.join(" ");
   }
 
   function renderLoading(container) {
@@ -266,6 +314,7 @@
   function mountChart(container) {
     destroyChart();
     const chartEl = container.querySelector("#ipobChartBox");
+    const hudEl = container.querySelector("#ipobChartHud");
     const payload = state.detailPayload;
     const is1h = state.timeframe === "1h";
     const bars = payload ? (is1h ? payload.bars_1h : payload.bars) : null;
@@ -276,41 +325,77 @@
     }
 
     const isLight = document.documentElement.getAttribute("data-theme") === "light";
-    const bg = isLight ? "#F7F2E6" : "#181713";
-    const text = isLight ? "#2D2A23" : "#DDD6C5";
-    const grid = isLight ? "#E4DECC" : "#2E2C25";
+    const bg = isLight ? "#FAF6EC" : "#151411";
+    const text = isLight ? "#24211B" : "#E5DFD0";
+    const grid = isLight ? "rgba(45, 42, 35, 0.08)" : "rgba(229, 223, 208, 0.08)";
+    const borderCol = isLight ? "#D8D1C0" : "#34312A";
+    const upCol = isLight ? "#16A34A" : "#26A69A";
+    const dnCol = isLight ? "#DC2626" : "#EF5350";
+
+    const chartH = state.chartExpanded ? 580 : (window.innerWidth <= 760 ? 320 : 440);
+    chartEl.style.height = chartH + "px";
 
     const chart = LightweightCharts.createChart(chartEl, {
       width: chartEl.clientWidth || 640,
-      height: chartEl.clientHeight || 340,
-      layout: { background: { color: bg }, textColor: text, fontFamily: "JetBrains Mono, monospace", fontSize: 11 },
-      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
-      crosshair: { mode: 1 },
-      rightPriceScale: { borderColor: grid },
-      timeScale: { borderColor: grid, timeVisible: is1h },
+      height: chartH,
+      layout: {
+        background: { color: bg },
+        textColor: text,
+        fontFamily: "JetBrains Mono, monospace",
+        fontSize: 11,
+      },
+      grid: {
+        vertLines: { color: grid, style: LightweightCharts.LineStyle ? LightweightCharts.LineStyle.Dotted : 1 },
+        horzLines: { color: grid, style: LightweightCharts.LineStyle ? LightweightCharts.LineStyle.Dotted : 1 },
+      },
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode ? LightweightCharts.CrosshairMode.Normal : 0,
+        vertLine: { labelBackgroundColor: isLight ? "#24211B" : "#3A362E" },
+        horzLine: { labelBackgroundColor: isLight ? "#24211B" : "#3A362E" },
+      },
+      rightPriceScale: {
+        borderColor: borderCol,
+        mode: (state.chartLogScale && LightweightCharts.PriceScaleMode) ? LightweightCharts.PriceScaleMode.Logarithmic : 0,
+        scaleMargins: { top: 0.1, bottom: 0.24 },
+      },
+      timeScale: {
+        borderColor: borderCol,
+        timeVisible: is1h,
+        secondsVisible: false,
+        rightOffset: 4,
+      },
     });
     state.chartInstance = chart;
 
     const candles = chart.addCandlestickSeries({
-      upColor: "#34C759",
-      downColor: "#F87171",
-      borderVisible: false,
-      wickUpColor: "#34C759",
-      wickDownColor: "#F87171",
+      upColor: upCol,
+      downColor: dnCol,
+      borderVisible: true,
+      borderUpColor: upCol,
+      borderDownColor: dnCol,
+      wickUpColor: upCol,
+      wickDownColor: dnCol,
     });
     const tsOf = (b) => (is1h ? (b.time || b.date) : b.date);
+    const barByTime = new Map();
+    const idxByTime = new Map();
+    bars.forEach((b, idx) => {
+      const t = tsOf(b);
+      barByTime.set(t, b);
+      idxByTime.set(t, idx);
+    });
     candles.setData(bars.map((b) => ({ time: tsOf(b), open: b.open, high: b.high, low: b.low, close: b.close })));
 
     const volSeries = chart.addHistogramSeries({
       priceFormat: { type: "volume" },
       priceScaleId: "",
-      scaleMargins: { top: 0.78, bottom: 0 },
+      scaleMargins: { top: 0.8, bottom: 0 },
     });
     volSeries.setData(
       bars.map((b) => ({
         time: tsOf(b),
         value: b.volume,
-        color: b.close >= b.open ? "rgba(52, 199, 89, 0.38)" : "rgba(248, 113, 113, 0.38)",
+        color: b.close >= b.open ? (isLight ? "rgba(22, 163, 74, 0.35)" : "rgba(38, 166, 154, 0.4)") : (isLight ? "rgba(220, 38, 38, 0.35)" : "rgba(239, 83, 80, 0.4)"),
       }))
     );
 
@@ -323,25 +408,25 @@
         if (arr[i] != null) pts.push({ time: tsOf(bars[i]), value: arr[i] });
       }
       if (!pts.length) return;
-      const s = chart.addLineSeries({ color, lineWidth: width, priceLineVisible: false, lastValueVisible: false });
+      const s = chart.addLineSeries({ color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: true });
       s.setData(pts);
     }
-    addEma("ema9", "#FFD23F", 1.5);
-    addEma("ema21", "#60A5FA", 1.8);
-    if (state.showEma50) addEma("ema50", "#C084FC", 1.8);
+    if (state.showEma9) addEma("ema9", isLight ? "#D97706" : "#FFD23F", 1.5);
+    if (state.showEma21) addEma("ema21", isLight ? "#2563EB" : "#60A5FA", 1.8);
+    if (state.showEma50) addEma("ema50", isLight ? "#9333EA" : "#C084FC", 1.8);
 
     const levels = (is1h ? payload.levels_1h : payload.levels) || {};
     if (levels.base_high) {
-      candles.createPriceLine({ price: levels.base_high, color: "#9E9787", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Base High" });
+      candles.createPriceLine({ price: levels.base_high, color: isLight ? "#6B7280" : "#9E9787", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Base High" });
     }
     if (levels.entry) {
-      candles.createPriceLine({ price: levels.entry, color: "#FFD23F", lineWidth: 1.5, lineStyle: 0, axisLabelVisible: true, title: "Entry" });
+      candles.createPriceLine({ price: levels.entry, color: isLight ? "#D97706" : "#FFD23F", lineWidth: 1.5, lineStyle: 0, axisLabelVisible: true, title: "Entry" });
     }
     if (levels.stop) {
-      candles.createPriceLine({ price: levels.stop, color: "#F87171", lineWidth: 1.5, lineStyle: 2, axisLabelVisible: true, title: "Stop" });
+      candles.createPriceLine({ price: levels.stop, color: dnCol, lineWidth: 1.5, lineStyle: 2, axisLabelVisible: true, title: "Stop" });
     }
     if (levels.target_2r) {
-      candles.createPriceLine({ price: levels.target_2r, color: "#5CE89C", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "2R Target" });
+      candles.createPriceLine({ price: levels.target_2r, color: upCol, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "2R Target" });
     }
 
     const barTimeByDate = {};
@@ -351,21 +436,61 @@
       .filter((m) => barTimeByDate[m.date] != null)
       .map((m) => {
         const t = barTimeByDate[m.date];
-        if (m.type === "quiet") return { time: t, position: "belowBar", color: "#FFD23F", shape: "circle", text: m.label || "Q" };
-        if (m.type === "breakout") return { time: t, position: "belowBar", color: "#34C759", shape: "arrowUp", text: m.label || "BO" };
-        if (m.type === "caution") return { time: t, position: "aboveBar", color: "#F87171", shape: "arrowDown", text: "Caution" };
-        return { time: t, position: "aboveBar", color: "#F87171", shape: "square", text: m.label || "Failed" };
+        if (m.type === "quiet") return { time: t, position: "belowBar", color: isLight ? "#D97706" : "#FFD23F", shape: "circle", text: m.label || "Q" };
+        if (m.type === "breakout") return { time: t, position: "belowBar", color: upCol, shape: "arrowUp", text: m.label || "BO" };
+        if (m.type === "caution") return { time: t, position: "aboveBar", color: dnCol, shape: "arrowDown", text: "Caution" };
+        return { time: t, position: "aboveBar", color: dnCol, shape: "square", text: m.label || "Failed" };
       })
       .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
     candles.setMarkers(markers);
 
+    // Floating TradingView-style OHLCV + EMA crosshair HUD
+    function updateHud(bar, idx) {
+      if (!hudEl || !bar) return;
+      const prev = idx > 0 ? bars[idx - 1] : null;
+      const chg = prev && prev.close > 0 ? ((bar.close - prev.close) / prev.close) * 100 : null;
+      const up = bar.close >= bar.open;
+      const col = up ? upCol : dnCol;
+      const e9 = emas.ema9 && emas.ema9[idx] != null ? fmtNum(emas.ema9[idx], 2) : null;
+      const e21 = emas.ema21 && emas.ema21[idx] != null ? fmtNum(emas.ema21[idx], 2) : null;
+      const e50 = state.showEma50 && emas.ema50 && emas.ema50[idx] != null ? fmtNum(emas.ema50[idx], 2) : null;
+      hudEl.innerHTML = `
+        <span class="ipob-hud-sym">${esc(state.selectedSymbol)}</span>
+        <span>O <strong style="color:${col}">${fmtNum(bar.open, 2)}</strong></span>
+        <span>H <strong style="color:${col}">${fmtNum(bar.high, 2)}</strong></span>
+        <span>L <strong style="color:${col}">${fmtNum(bar.low, 2)}</strong></span>
+        <span>C <strong style="color:${col}">${fmtNum(bar.close, 2)}</strong></span>
+        ${chg != null ? `<strong style="color:${chg >= 0 ? upCol : dnCol}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</strong>` : ""}
+        <span>Vol <strong>${fmtVol(bar.volume)}</strong></span>
+        ${state.showEma9 && e9 ? `<span style="color:${isLight ? "#D97706" : "#FFD23F"}">E9 ${e9}</span>` : ""}
+        ${state.showEma21 && e21 ? `<span style="color:${isLight ? "#2563EB" : "#60A5FA"}">E21 ${e21}</span>` : ""}
+        ${e50 ? `<span style="color:${isLight ? "#9333EA" : "#C084FC"}">E50 ${e50}</span>` : ""}
+      `;
+    }
+    updateHud(bars[bars.length - 1], bars.length - 1);
+
+    chart.subscribeCrosshairMove((param) => {
+      if (!param || param.time == null) {
+        updateHud(bars[bars.length - 1], bars.length - 1);
+        return;
+      }
+      const b = barByTime.get(param.time);
+      const idx = idxByTime.get(param.time);
+      if (b) updateHud(b, idx);
+    });
+
     chart.timeScale().fitContent();
 
-    state.resizeHandler = () => {
-      if (state.chartInstance && chartEl) {
-        state.chartInstance.applyOptions({ width: chartEl.clientWidth || 640 });
+    const applySize = () => {
+      if (state.chartInstance && chartEl && chartEl.clientWidth > 0) {
+        state.chartInstance.applyOptions({ width: chartEl.clientWidth });
       }
     };
+    if (typeof ResizeObserver !== "undefined") {
+      state.resizeObserver = new ResizeObserver(applySize);
+      state.resizeObserver.observe(chartEl);
+    }
+    state.resizeHandler = applySize;
     window.addEventListener("resize", state.resizeHandler);
   }
 
@@ -398,6 +523,7 @@
         <div class="ipob-detail-head">
           <div class="ipob-detail-title">
             <h3>${esc(row.symbol)}</h3>
+            ${rsCktBadges(row.symbol)}
             <span class="ipob-pill ipob-pill-forming">${state.timeframe.toUpperCase()}</span>
             ${row.day_badge ? `<span class="ipob-pill ipob-pill-day">${esc(row.day_badge)}</span>` : ""}
             ${statusPill(row.status)}
@@ -416,22 +542,31 @@
         </div>
 
         <div class="ipob-chart-controls">
-          <label class="ipob-check"><input type="checkbox" id="ipobToggleEma50" ${state.showEma50 ? "checked" : ""} /> Show EMA 50</label>
-          <span class="ipob-mono" style="color:var(--ink-3);">
-            Close: <strong>${fmtInr(row.close)}</strong> &middot;
-            Base drop: <strong>${row.base_drop_pct != null ? fmtNum(row.base_drop_pct, 1) + "%" : "—"}</strong> &middot;
-            EMA9: <strong>${fmtNum(row.ema9)}</strong> &middot;
-            EMA21: <strong>${fmtNum(row.ema21)}</strong>
+          <div class="ipob-chart-btns">
+            <button type="button" class="ipob-ct-btn${state.timeframe === "1d" ? " active" : ""}" data-chart-tf="1d">1D</button>
+            <button type="button" class="ipob-ct-btn${state.timeframe === "1h" ? " active" : ""}" data-chart-tf="1h">1H</button>
+            <button type="button" class="ipob-ct-btn${state.showEma9 ? " active" : ""}" id="ipobToggleEma9">EMA 9</button>
+            <button type="button" class="ipob-ct-btn${state.showEma21 ? " active" : ""}" id="ipobToggleEma21">EMA 21</button>
+            <button type="button" class="ipob-ct-btn${state.showEma50 ? " active" : ""}" id="ipobToggleEma50">EMA 50</button>
+            <button type="button" class="ipob-ct-btn${state.chartLogScale ? " active" : ""}" id="ipobToggleLog">Log</button>
+            <button type="button" class="ipob-ct-btn" id="ipobChartReset">Reset</button>
+            <button type="button" class="ipob-ct-btn${state.chartExpanded ? " active" : ""}" id="ipobChartExpand">${state.chartExpanded ? "Shrink" : "Expand"}</button>
+          </div>
+          <span class="ipob-mono" style="color:var(--ink-3);font-size:11px;">
+            Base drop: <strong>${row.base_drop_pct != null ? fmtNum(row.base_drop_pct, 1) + "%" : "—"}</strong>
           </span>
         </div>
 
-        <div class="ipob-chart-box" id="ipobChartBox"></div>
+        <div class="ipob-chart-wrap">
+          <div class="ipob-chart-hud" id="ipobChartHud"></div>
+          <div class="ipob-chart-box" id="ipobChartBox"></div>
+        </div>
         <div class="ipob-legend">
-          <span><span class="ipob-dot" style="background:#FFD23F"></span>EMA 9 / Quiet Day</span>
-          <span><span class="ipob-dot" style="background:#60A5FA"></span>EMA 21</span>
-          ${state.showEma50 ? `<span><span class="ipob-dot" style="background:#C084FC"></span>EMA 50</span>` : ""}
-          <span><span class="ipob-dot" style="background:#34C759"></span>Breakout</span>
-          <span><span class="ipob-dot" style="background:#F87171"></span>Stop / Caution</span>
+          ${state.showEma9 ? `<span><span class="ipob-dot" style="background:#D97706"></span>EMA 9 / Quiet Day</span>` : ""}
+          ${state.showEma21 ? `<span><span class="ipob-dot" style="background:#2563EB"></span>EMA 21</span>` : ""}
+          ${state.showEma50 ? `<span><span class="ipob-dot" style="background:#9333EA"></span>EMA 50</span>` : ""}
+          <span><span class="ipob-dot" style="background:#16A34A"></span>Breakout / 2R Target</span>
+          <span><span class="ipob-dot" style="background:#DC2626"></span>Stop / Caution</span>
         </div>
 
         <div class="ipob-grid-2">
@@ -589,7 +724,7 @@
             <tbody>
               ${rows.length ? rows.map((r) => `
                 <tr data-sym="${esc(r.symbol)}" class="${state.selectedSymbol === r.symbol ? "selected" : ""}">
-                  <td><strong>${esc(r.symbol)}</strong><div style="font-size:11px;color:var(--ink-4);">${r.bars || 0} bars</div></td>
+                  <td><strong>${esc(r.symbol)}</strong><div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">${rsCktBadges(r.symbol)}<span style="font-size:11px;color:var(--ink-4);">${r.bars || 0} bars</span></div></td>
                   <td>${r.day_badge ? `<span class="ipob-pill ${r.is_fresh_ipo ? "ipob-pill-day" : "ipob-pill-forming"}">${esc(r.day_badge)}</span>` : "—"}</td>
                   <td>${statusPill(r.status)}</td>
                   <td>${r.quiet_label ? `<span class="ipob-pill ipob-pill-mint">${esc(r.quiet_label)}</span>` : "—"}</td>
@@ -813,8 +948,41 @@
       renderAll(container);
     });
 
-    container.querySelector("#ipobToggleEma50")?.addEventListener("change", (e) => {
-      state.showEma50 = e.target.checked;
+    container.querySelectorAll("[data-chart-tf]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tf = btn.getAttribute("data-chart-tf") || "1d";
+        if (state.timeframe === tf) return;
+        state.timeframe = tf;
+        renderAll(container);
+      });
+    });
+
+    container.querySelector("#ipobToggleEma9")?.addEventListener("click", () => {
+      state.showEma9 = !state.showEma9;
+      renderAll(container);
+    });
+
+    container.querySelector("#ipobToggleEma21")?.addEventListener("click", () => {
+      state.showEma21 = !state.showEma21;
+      renderAll(container);
+    });
+
+    container.querySelector("#ipobToggleEma50")?.addEventListener("click", () => {
+      state.showEma50 = !state.showEma50;
+      renderAll(container);
+    });
+
+    container.querySelector("#ipobToggleLog")?.addEventListener("click", () => {
+      state.chartLogScale = !state.chartLogScale;
+      renderAll(container);
+    });
+
+    container.querySelector("#ipobChartReset")?.addEventListener("click", () => {
+      if (state.chartInstance) state.chartInstance.timeScale().fitContent();
+    });
+
+    container.querySelector("#ipobChartExpand")?.addEventListener("click", () => {
+      state.chartExpanded = !state.chartExpanded;
       renderAll(container);
     });
 

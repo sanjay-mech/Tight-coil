@@ -304,15 +304,74 @@
 .ipob-chart-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px 10px;
   align-items: center;
   margin-bottom: 8px;
   font-size: 12px;
 }
 
+.ipob-chart-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.ipob-ct-btn {
+  padding: 4px 9px;
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ipob-ct-btn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.ipob-ct-btn.active {
+  background: var(--yellow);
+  color: #15130F;
+  border-color: #15130F;
+}
+
+.ipob-chart-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.ipob-chart-hud {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 72px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ink-3);
+  pointer-events: none;
+  text-shadow: 0 1px 2px var(--paper-2);
+}
+
+.ipob-hud-sym {
+  font-weight: 800;
+  color: var(--ink);
+}
+
 .ipob-chart-box {
   width: 100%;
-  height: 360px;
+  height: 440px;
   border: 2px solid var(--edge);
   border-radius: var(--r-sm);
   overflow: hidden;
