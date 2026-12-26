@@ -175,19 +175,29 @@ def _create_nse_session(timeout: int = 15) -> requests.Session:
     return s
 
 
+_GEMINI_MODEL_CACHE: Optional[str] = None
+_GEMINI_FALLBACK_MODELS = (
+    "gemini-flash-latest",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+)
+
+
 def summarize_transcript_with_gemini(
     symbol: str,
     text: str,
     api_key: Optional[str] = None,
-    model: str = "gemini-2.5-flash",
+    model: Optional[str] = None,
     timeout: int = 30,
 ) -> Optional[Dict[str, Any]]:
     """Optional backend-only Gemini summarizer grounded strictly in official NSE PDF text.
 
-    Reads ``GEMINI_API_KEY`` from environment if ``api_key`` is omitted. Never logs
-    secret values. Returns ``None`` on missing key, network failure, or malformed output
-    so callers automatically fall back to keyword extraction.
+    Reads ``GEMINI_API_KEY`` (and optional ``GEMINI_MODEL``) from environment if omitted.
+    Automatically tries fallback Flash model aliases on HTTP 404 and caches the first
+    working model for the rest of the process. Never logs secret values.
     """
+    global _GEMINI_MODEL_CACHE
     key = (api_key or os.environ.get("GEMINI_API_KEY") or "").strip()
     if not key or not text or len(text.strip()) < 100:
         return None
@@ -203,7 +213,6 @@ def summarize_transcript_with_gemini(
         f"TRANSCRIPT TEXT:\n{excerpt}"
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -211,45 +220,67 @@ def summarize_transcript_with_gemini(
             "responseMimeType": "application/json",
         },
     }
+
+    preferred = (model or os.environ.get("GEMINI_MODEL") or _GEMINI_MODEL_CACHE or "").strip()
+    candidates: List[str] = []
+    if preferred:
+        candidates.append(preferred)
+    for m in _GEMINI_FALLBACK_MODELS:
+        if m not in candidates:
+            candidates.append(m)
+
     try:
         import time as _time
-        r = None
-        for attempt in range(2):
-            r = requests.post(
-                url,
-                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                json=body,
-                timeout=timeout,
-            )
-            if r.status_code not in (429, 503) or attempt == 1:
-                break
-            _time.sleep(2.0)
-        if r is None or r.status_code != 200:
-            code = r.status_code if r is not None else "ERR"
-            log.warning("Gemini summary skipped for %s (HTTP %s); using keyword fallback", symbol, code)
-            return None
-        data = r.json()
-        raw_txt = data["candidates"][0]["content"]["parts"][0]["text"]
-        parsed = json.loads(raw_txt)
-        if not isinstance(parsed, dict):
-            return None
-        lines = [
-            str(x).strip()
-            for x in (parsed.get("key_lines") or [])
-            if isinstance(x, str) and len(str(x).strip()) >= 15
-        ][:6]
-        g = str(parsed.get("guidance") or "Not clear").strip()
-        if g not in ("Yes", "No", "Not clear"):
-            g = "Not clear"
-        g_reason = str(parsed.get("guidance_reason") or "").strip()[:220]
-        if not lines:
-            return None
-        return {
-            "key_lines": lines,
-            "guidance": g,
-            "guidance_reason": g_reason,
-            "summary_source": f"gemini:{model}",
-        }
+        last_code: Any = "ERR"
+        for cand_model in candidates:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent"
+            r = None
+            for attempt in range(2):
+                r = requests.post(
+                    url,
+                    headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                    json=body,
+                    timeout=timeout,
+                )
+                if r.status_code not in (429, 503) or attempt == 1:
+                    break
+                _time.sleep(2.0)
+            if r is None:
+                continue
+            if r.status_code == 404:
+                last_code = 404
+                continue
+            if r.status_code != 200:
+                last_code = r.status_code
+                log.warning("Gemini summary skipped for %s (%s HTTP %s); using keyword fallback", symbol, cand_model, r.status_code)
+                return None
+
+            data = r.json()
+            raw_txt = data["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(raw_txt)
+            if not isinstance(parsed, dict):
+                return None
+            lines = [
+                str(x).strip()
+                for x in (parsed.get("key_lines") or [])
+                if isinstance(x, str) and len(str(x).strip()) >= 15
+            ][:6]
+            g = str(parsed.get("guidance") or "Not clear").strip()
+            if g not in ("Yes", "No", "Not clear"):
+                g = "Not clear"
+            g_reason = str(parsed.get("guidance_reason") or "").strip()[:220]
+            if not lines:
+                return None
+            _GEMINI_MODEL_CACHE = cand_model
+            return {
+                "key_lines": lines,
+                "guidance": g,
+                "guidance_reason": g_reason,
+                "summary_source": f"gemini:{cand_model}",
+            }
+
+        log.warning("Gemini summary skipped for %s (all models returned HTTP %s); using keyword fallback", symbol, last_code)
+        return None
     except Exception as exc:
         log.warning("Gemini summary failed for %s (%s); using keyword fallback", symbol, type(exc).__name__)
         return None
