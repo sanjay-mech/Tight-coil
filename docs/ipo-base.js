@@ -957,7 +957,7 @@
       state.calc.trailMode === "ema9"
         ? "Close below EMA 9"
         : state.calc.trailMode === "prev_low"
-          ? "Previous day's low"
+          ? (row.is_fresh_ipo && !row.parabolic ? "Previous day's low (Fresh IPO)" : "Previous day's low")
           : "Close below EMA 21";
 
     return `
@@ -1034,7 +1034,7 @@
                 <select id="ipobTrailMode">
                   <option value="ema9" ${state.calc.trailMode === "ema9" ? "selected" : ""}>Close below EMA 9</option>
                   <option value="ema21" ${state.calc.trailMode === "ema21" ? "selected" : ""}>Close below EMA 21</option>
-                  <option value="prev_low" ${state.calc.trailMode === "prev_low" ? "selected" : ""}>Previous day's low (parabolic)</option>
+                  <option value="prev_low" ${state.calc.trailMode === "prev_low" ? "selected" : ""}>${row.is_fresh_ipo && !row.parabolic ? "Prev day low (Fresh IPO)" : "Prev day low (parabolic)"}</option>
                 </select>
               </label>
             </div>
