@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261226h";
+  const SECTOR_ASSET_VER = "20261226i";
   try {
     if (new URLSearchParams(window.location.search).get("oi_csv") === "1") {
       localStorage.setItem("tightcoil-owner-oi", "1");

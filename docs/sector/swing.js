@@ -780,17 +780,26 @@
 
             const idxCtxEntries = Object.entries(ipoData.index_context || {});
 
+            const allRetTests = (ipoData.tests || []).filter((t) => String(t.label || "").includes("move"));
+            const bothFalling = allRetTests.length > 0 && allRetTests.every((t) => Number(t.ipo) < 0 && Number(t.main) < 0);
+            const fallbackFalling = allRetTests.length >= 2 && Number(allRetTests[allRetTests.length - 1].ipo) < 0 && Number(allRetTests[allRetTests.length - 1].main) < 0;
+            const showBothFalling = bothFalling || fallbackFalling;
+            const ipo2w = allRetTests.length >= 2 ? Number(allRetTests[1].ipo) : null;
+            const main2w = allRetTests.length >= 2 ? Number(allRetTests[1].main) : null;
+            const noteFalling = showBothFalling || (ipo2w != null && main2w != null && ipo2w < 0 && main2w < 0);
+
             return `
               <div class="sw-flow-banner">
                 <div class="eyebrow">WHERE IS THE MOMENTUM: IPOS OR MAIN BOARD? &middot; CLOSE-BASIS</div>
                 <div class="sw-flow-headline">${esc(headline)}</div>
                 <div class="sw-regime-pills" role="group" aria-label="IPO vs Main board regime" style="margin-bottom:8px;">
-                  <span class="sw-reg-step${ver === "Main board leading" ? " active is-main" : ""}">Main board leading</span>
-                  <span class="sw-reg-step${ver === "Even" ? " active is-mix" : ""}">Even: mixed breadth</span>
-                  <span class="sw-reg-step${ver === "IPOs leading" ? " active is-ipo" : ""}">IPOs leading</span>
+                  <span class="sw-reg-step${ver === "Main board leading" ? " active is-main" : ""}">Main board first</span>
+                  <span class="sw-reg-step${ver === "Even" ? " active is-mix" : ""}">Even: best chart</span>
+                  <span class="sw-reg-step${ver === "IPOs leading" ? " active is-ipo" : ""}">IPOs first</span>
                 </div>
                 <p class="sw-flow-sub">${esc(descLine)}</p>
-                <p class="hint" style="margin:4px 0 8px;">Breadth score ${sc3 > 0 ? "+" : ""}${fmtNum(sc3, 2)} (3-day average; today ${sc1 > 0 ? "+" : ""}${fmtNum(sc1, 2)}; above +0.50 IPOs lead, below &minus;0.50 Main board leads). IPOs led on ${esc(ipoData.ipo_wins)} of 4 tests, Main board on ${esc(ipoData.main_wins)}.</p>
+                <p class="hint" style="margin:4px 0 6px;">Breadth score ${sc3 > 0 ? "+" : ""}${fmtNum(sc3, 2)} (3-day average; today ${sc1 > 0 ? "+" : ""}${fmtNum(sc1, 2)}; above +0.50 IPOs lead, below &minus;0.50 Main board leads). IPOs led on ${esc(ipoData.ipo_wins)} of 4 tests, Main board on ${esc(ipoData.main_wins)}.</p>
+                ${noteFalling ? `<div style="margin:6px 0;padding:6px 10px;border-radius:8px;border:1.5px solid #d97706;background:rgba(245,158,11,0.12);font-size:12px;font-weight:700;">&#9888; Both sides are falling. Stronger here only means falling less, so follow the Situational awareness verdict and keep your size small.</div>` : ""}
                 ${h10.length ? `
                   <div class="sw-strip-row">
                     <span class="hint">Last ${h10.length} sessions:</span>
@@ -802,6 +811,7 @@
                     </span>
                     <span class="hint">IPOs stronger on ${ipoDays}, Main board on ${mainDays}, level on ${evenDays}.</span>
                   </div>` : ""}
+                <p class="hint" style="margin:6px 0 0;">How much you trade comes from the <strong>Situational awareness</strong> verdict. This tab only tells you where to look first.</p>
               </div>
 
               <div class="sw-diag-card" style="margin-top:12px;">
@@ -876,7 +886,15 @@
                 </div>
                 ${ipoSetupList.length ? `
                   <div class="sd-chip-wrap" style="margin-top:8px;">
-                    ${ipoSetupList.map((st) => `<button type="button" class="press btn-sm" data-sd-sym="${esc(st.sym)}">${esc(st.sym)}${st.rs != null ? ` &middot; RS ${esc(st.rs)}` : ""} &middot; ${esc(st.tag)}</button>`).join("")}
+                    ${ipoSetupList.map((st) => {
+                      const rsBadge = st.rs != null ? ` <span class="tc-rs-badge ${Number(st.rs) >= 80 ? "tc-rs-hi" : Number(st.rs) >= 60 ? "tc-rs-mid" : "tc-rs-lo"}">RS ${esc(Math.round(Number(st.rs)))}</span>` : "";
+                      const bMap = (window.TightCoilApp && window.TightCoilApp.state && window.TightCoilApp.state.sectorMeta && window.TightCoilApp.state.sectorMeta.bandsMap) || (typeof app === "function" && app()?.state?.sectorMeta?.bandsMap) || {};
+                      const bVal = bMap[st.sym];
+                      const cktBadge = bVal != null && Number.isFinite(Number(bVal))
+                        ? (Number(bVal) === 0 ? ` <span class="tc-ckt-badge tc-ckt-none">No ckt</span>` : ` <span class="tc-ckt-badge">Ckt ${bVal}%</span>`)
+                        : "";
+                      return `<button type="button" class="press btn-sm" data-sd-sym="${esc(st.sym)}" style="display:inline-flex;align-items:center;gap:5px;"><strong>${esc(st.sym)}</strong>${rsBadge}${cktBadge} <span class="hint">${esc(st.tag)}</span></button>`;
+                    }).join("")}
                   </div>` : `<div class="hint" style="margin-top:6px;">No Young IPOs currently appear in the Daily or Weekly Tight-Coil setups list.</div>`}
               </div>
             `;
