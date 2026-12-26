@@ -1,5 +1,5 @@
 pandas==2.3.3
-numpy==2.5.1
+numpy==2.5.5
 smartapi-python==1.5.5
 pyotp==2.9.0
 logzero==1.7.0
