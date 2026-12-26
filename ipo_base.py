@@ -606,34 +606,33 @@ def scan_symbol(
                 }
             )
 
-        # Update open backtest signal outcome strictly on subsequent bars
-        if open_signal is not None:
+        # Update open backtest signal outcome strictly while trade is still open (H-37)
+        if open_signal is not None and not open_signal["_closed"]:
             age = i - open_signal["_trig_idx"]
             if b["high"] > open_signal["max_high"]:
                 open_signal["max_high"] = b["high"]
                 open_signal["max_gain_pct"] = _round2(
                     (b["high"] - open_signal["entry"]) / open_signal["entry"] * 100.0
                 )
-            if not open_signal["_closed"]:
-                if b["low"] <= open_signal["stop"]:
-                    open_signal["outcome"] = "Failed"
-                    open_signal["exit_date"] = b["date"]
-                    open_signal["exit_price"] = open_signal["stop"]
-                    open_signal["r_multiple"] = -1.0
-                    open_signal["_closed"] = True
-                elif open_signal.get("target_2r") and b["high"] >= open_signal["target_2r"]:
-                    open_signal["outcome"] = "Target Hit"
-                    open_signal["exit_date"] = b["date"]
-                    open_signal["exit_price"] = open_signal["target_2r"]
-                    open_signal["r_multiple"] = round(partial_r, 2)
-                    open_signal["_closed"] = True
-                elif age >= bt_forward:
-                    risk_ps = open_signal["entry"] - open_signal["stop"]
-                    open_signal["outcome"] = "Open/Time Exit"
-                    open_signal["exit_date"] = b["date"]
-                    open_signal["exit_price"] = b["close"]
-                    open_signal["r_multiple"] = _round2((b["close"] - open_signal["entry"]) / risk_ps) if risk_ps > 0 else None
-                    open_signal["_closed"] = True
+            if b["low"] <= open_signal["stop"]:
+                open_signal["outcome"] = "Failed"
+                open_signal["exit_date"] = b["date"]
+                open_signal["exit_price"] = open_signal["stop"]
+                open_signal["r_multiple"] = -1.0
+                open_signal["_closed"] = True
+            elif open_signal.get("target_2r") and b["high"] >= open_signal["target_2r"]:
+                open_signal["outcome"] = "Target Hit"
+                open_signal["exit_date"] = b["date"]
+                open_signal["exit_price"] = open_signal["target_2r"]
+                open_signal["r_multiple"] = round(partial_r, 2)
+                open_signal["_closed"] = True
+            elif age >= bt_forward:
+                risk_ps = open_signal["entry"] - open_signal["stop"]
+                open_signal["outcome"] = "Open/Time Exit"
+                open_signal["exit_date"] = b["date"]
+                open_signal["exit_price"] = b["close"]
+                open_signal["r_multiple"] = _round2((b["close"] - open_signal["entry"]) / risk_ps) if risk_ps > 0 else None
+                open_signal["_closed"] = True
 
         # State transitions
         if status == "Ready" and active_q_idx is not None:
@@ -1016,6 +1015,15 @@ def export_ipo_base(
 
         if not bars_1d:
             continue
+        # Enforce max_age_days via known NSE listing date even if cache is truncated (H-38)
+        ld_known = listing_dates.get(sym)
+        if ld_known and max_age_days > 0:
+            try:
+                if (today_d - dt.date.fromisoformat(ld_known[:10])).days > max_age_days:
+                    skipped_older += 1
+                    continue
+            except ValueError:
+                pass
         if max_trading_days > 0 and len(bars_1d) > max_trading_days:
             skipped_older += 1
             continue
