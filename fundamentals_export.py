@@ -518,13 +518,35 @@ def compute_company_metrics(
         accel_diff = None
         accel_label = None
 
-    # 3. Operating leverage (PAT growth above sales growth)
-    if pat_yoy is not None and sales_yoy is not None:
+    # 3. Operating leverage (PAT growth above sales growth; loss-to-profit is Turnaround)
+    is_pat_turnaround = bool(
+        latest_q and yoy_q
+        and latest_q.get("pat_cr") is not None and yoy_q.get("pat_cr") is not None
+        and float(latest_q["pat_cr"]) > 0 and float(yoy_q["pat_cr"]) <= 0
+    )
+    if is_pat_turnaround:
+        op_lev_diff = None
+        op_lev_label = "Turnaround"
+        pat_yoy_note = "Turnaround (loss to profit)"
+    elif pat_yoy is not None and sales_yoy is not None:
         op_lev_diff = round(pat_yoy - sales_yoy, 2)
         op_lev_label = "Yes" if op_lev_diff > 0 else "No"
     else:
         op_lev_diff = None
         op_lev_label = None
+
+    # 3b. Net margin expanding YoY (percentage-point change)
+    margin_cur: Optional[float] = None
+    margin_yoy: Optional[float] = None
+    margin_diff_pp: Optional[float] = None
+    margin_expanding_label: Optional[str] = None
+    if latest_q and latest_q.get("sales_cr") and latest_q["sales_cr"] > 0 and latest_q.get("pat_cr") is not None:
+        margin_cur = round(float(latest_q["pat_cr"]) / float(latest_q["sales_cr"]) * 100.0, 2)
+    if yoy_q and yoy_q.get("sales_cr") and yoy_q["sales_cr"] > 0 and yoy_q.get("pat_cr") is not None:
+        margin_yoy = round(float(yoy_q["pat_cr"]) / float(yoy_q["sales_cr"]) * 100.0, 2)
+    if margin_cur is not None and margin_yoy is not None:
+        margin_diff_pp = round(margin_cur - margin_yoy, 2)
+        margin_expanding_label = "Yes" if margin_diff_pp > 0 else ("No" if margin_diff_pp < 0 else "Flat")
 
     # 4. Sales pace vs last FY (annualized latest quarter vs last FY sales)
     if latest_q and latest_q.get("sales_cr") is not None and annuals and (annuals[0].get("sales_cr") or 0) > 0:
@@ -571,6 +593,10 @@ def compute_company_metrics(
         "growth_accel_pp": accel_diff,
         "operating_leverage_label": op_lev_label,
         "operating_leverage_pp": op_lev_diff,
+        "margin_cur_pct": margin_cur,
+        "margin_yoy_pct": margin_yoy,
+        "margin_diff_pp": margin_diff_pp,
+        "margin_expanding_label": margin_expanding_label,
         "sales_pace_vs_fy_pct": sales_pace_pct,
         "roe_pct": roe_cur,
         "roe_trend_label": roe_trend_label,
@@ -652,6 +678,98 @@ def score_equal_weight(metrics: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def score_weighted_peer_relative(
+    metrics: Dict[str, Any],
+    peer_metrics: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Weighted peer-relative score (0-100):
+    Sales growth 25 + Sales growth change 20 + Operating leverage 20 + ROE direction 20 + Guidance 15.
+    Missing metrics are excluded and remaining weights renormalized (never treated as zero).
+    """
+    def _peer_pct_score(val: Optional[float], all_vals: List[float], weight: float) -> Optional[float]:
+        if val is None or not all_vals:
+            return None
+        if len(all_vals) == 1:
+            return weight * 0.5
+        lo, hi = min(all_vals), max(all_vals)
+        if abs(hi - lo) < 1e-9:
+            return weight * 0.5
+        return round(((val - lo) / (hi - lo)) * weight, 1)
+
+    sales_pool = [float(pm["sales_yoy_pct"]) for pm in peer_metrics if pm.get("sales_yoy_pct") is not None]
+    chg_pool = [float(pm["growth_accel_pp"]) for pm in peer_metrics if pm.get("growth_accel_pp") is not None]
+    lev_pool = [float(pm["operating_leverage_pp"]) for pm in peer_metrics if pm.get("operating_leverage_pp") is not None]
+
+    checks: List[Tuple[str, Optional[float], float, str]] = []
+
+    s_val = _peer_pct_score(metrics.get("sales_yoy_pct"), sales_pool, 25.0)
+    checks.append((
+        "Sales growth",
+        s_val,
+        25.0,
+        f"{metrics['sales_yoy_pct']:+.1f}% vs peer range" if s_val is not None and metrics.get("sales_yoy_pct") is not None else "N/A (excluded)",
+    ))
+
+    c_val = _peer_pct_score(metrics.get("growth_accel_pp"), chg_pool, 20.0)
+    checks.append((
+        "Sales growth change",
+        c_val,
+        20.0,
+        f"{metrics['growth_accel_pp']:+.1f} pp vs prior qtr" if c_val is not None and metrics.get("growth_accel_pp") is not None else "N/A (excluded)",
+    ))
+
+    ol_lbl = metrics.get("operating_leverage_label")
+    if ol_lbl == "Turnaround":
+        l_val: Optional[float] = 20.0
+        l_det = "Turnaround (loss to profit)"
+    else:
+        l_val = _peer_pct_score(metrics.get("operating_leverage_pp"), lev_pool, 20.0)
+        l_det = f"{metrics['operating_leverage_pp']:+.1f} pp (PAT-Sales)" if l_val is not None and metrics.get("operating_leverage_pp") is not None else "N/A (excluded)"
+    checks.append(("Operating leverage", l_val, 20.0, l_det))
+
+    rt = metrics.get("roe_trend_label")
+    r_val = (20.0 if rt == "Up" else (10.0 if rt == "Flat" else 0.0)) if rt is not None else None
+    checks.append((
+        "ROE direction",
+        r_val,
+        20.0,
+        f"{rt} ({metrics['roe_diff_pp']:+.1f} pp)" if r_val is not None and metrics.get("roe_diff_pp") is not None else "N/A (excluded)",
+    ))
+
+    gl = metrics.get("guidance_label")
+    g_val = 15.0 if gl == "Yes" else (0.0 if gl == "No" else None)
+    checks.append((
+        "Guidance",
+        g_val,
+        15.0,
+        f"{gl} ({metrics.get('guidance_reason', '')})" if g_val is not None else "Not clear (excluded)",
+    ))
+
+    breakdown = []
+    earned = 0.0
+    max_avail = 0.0
+    avail_cnt = 0
+    for name, val, w, detail in checks:
+        breakdown.append({"metric": name, "points": val, "max_points": w if val is not None else None, "detail": detail})
+        if val is not None:
+            earned += val
+            max_avail += w
+            avail_cnt += 1
+
+    score = round(earned / max_avail * 100) if max_avail > 0 else None
+    formula = f"({earned:.1f} / {max_avail:.0f}) × 100 = {score}" if score is not None else "N/A (no metrics available)"
+    return {
+        "score": score,
+        "method": "weighted_peer_relative",
+        "points_earned": round(earned, 1),
+        "max_available": max_avail,
+        "available_metrics": avail_cnt,
+        "total_metrics": len(checks),
+        "formula": formula,
+        "breakdown": breakdown,
+    }
+
+
 def select_peers(
     target_sym: str,
     industry_profiles: List[Dict[str, Any]],
@@ -701,6 +819,7 @@ def build_fundamentals_export(
                     backfilled_count += 1
             meta = smap.get(sym) or {}
             prof["industry"] = str(meta.get("industry") or "Other")
+            prof["sub_industry"] = str(meta.get("sub_industry") or "")
             prof["sector"] = str(meta.get("sector") or "Other")
             profiles[sym] = prof
         except Exception as exc:
@@ -708,27 +827,66 @@ def build_fundamentals_export(
     if backfilled_count:
         log.info("Backfilled missing YoY quarters via Screener.in for %d symbols", backfilled_count)
 
-    # Group profiles by industry
+    # Group profiles by sub_industry (when available) and industry
     by_ind: Dict[str, List[Dict[str, Any]]] = {}
+    by_sub: Dict[str, List[Dict[str, Any]]] = {}
     for prof in profiles.values():
         by_ind.setdefault(prof["industry"], []).append(prof)
+        if prof.get("sub_industry"):
+            by_sub.setdefault(prof["sub_industry"], []).append(prof)
 
-    # Build transcript helper
-    def _transcript(sym: str) -> str:
+    # Build transcript helper (checks cached official NSE PDF first, then local transcripts/<SYM>.txt)
+    import transcripts_export as _te
+    _tr_cache: Dict[str, Optional[Dict[str, Any]]] = {}
+
+    def _transcript_info(sym: str) -> Optional[Dict[str, Any]]:
+        if sym in _tr_cache:
+            return _tr_cache[sym]
+        cp = Path("cache/transcripts") / f"{sym}.json"
+        if cp.exists():
+            try:
+                data = json.loads(cp.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data.get("url"):
+                    _tr_cache[sym] = data
+                    return data
+            except Exception:
+                pass
         tf = transcripts_dir / f"{sym}.txt"
         if tf.exists():
             try:
-                return tf.read_text(encoding="utf-8", errors="ignore")
+                txt = tf.read_text(encoding="utf-8", errors="ignore")
+                info = {
+                    "symbol": sym,
+                    "kind": "Transcript",
+                    "label": "Transcript (local)",
+                    "url": None,
+                    "key_lines": _te.extract_key_lines(txt, max_lines=6),
+                    "text_excerpt": txt[:20000],
+                }
+                _tr_cache[sym] = info
+                return info
             except Exception:
-                return ""
-        return ""
+                pass
+        _tr_cache[sym] = None
+        return None
+
+    def _transcript(sym: str) -> str:
+        info = _transcript_info(sym)
+        return str((info or {}).get("text_excerpt") or "")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     index_items: List[Dict[str, Any]] = []
 
     for sym, prof in sorted(profiles.items()):
         ind = prof["industry"]
-        group_profs = select_peers(sym, by_ind.get(ind, [prof]), peer_count=peer_n)
+        sub_ind = prof.get("sub_industry") or ""
+        if sub_ind and len(by_sub.get(sub_ind, [])) >= 4:
+            peer_pool = by_sub[sub_ind]
+            peer_group_label = sub_ind
+        else:
+            peer_pool = by_ind.get(ind, [prof])
+            peer_group_label = ind
+        group_profs = select_peers(sym, peer_pool, peer_count=peer_n)
 
         # Preliminary sales YoY for peer median
         peer_yoy_vals: List[float] = []
@@ -744,11 +902,16 @@ def build_fundamentals_export(
                         peer_yoy_vals.append(g)
         peer_med_yoy = round(statistics.median(peer_yoy_vals), 2) if peer_yoy_vals else None
 
-        # Compute metrics & scores for every company in the comparison group
+        # Compute metrics first for all peers, then apply weighted peer-relative scoring
+        metrics_by_sym: Dict[str, Dict[str, Any]] = {}
+        for gp in group_profs:
+            metrics_by_sym[gp["symbol"]] = compute_company_metrics(gp, peer_med_yoy, cfg, transcript_text=_transcript(gp["symbol"]))
+        all_peer_metrics = list(metrics_by_sym.values())
+
         peer_rows: List[Dict[str, Any]] = []
         for gp in group_profs:
-            m = compute_company_metrics(gp, peer_med_yoy, cfg, transcript_text=_transcript(gp["symbol"]))
-            sc = score_equal_weight(m)
+            m = metrics_by_sym[gp["symbol"]]
+            sc = score_weighted_peer_relative(m, all_peer_metrics)
             peer_rows.append({
                 "symbol": gp["symbol"],
                 "name": gp["name"],
@@ -765,6 +928,9 @@ def build_fundamentals_export(
                 "score_info": sc,
                 "metrics": m,
                 "quarters": (gp.get("quarters") or [])[:6],
+                "concall_url": (_transcript_info(gp["symbol"]) or {}).get("url") or f"https://www.screener.in/company/{gp['symbol']}/consolidated/#documents",
+                "concall_label": (_transcript_info(gp["symbol"]) or {}).get("label") or "",
+                "concall_key_lines": (_transcript_info(gp["symbol"]) or {}).get("key_lines") or [],
             })
 
         # Rank strictly by score descending (missing scores go last)
@@ -819,6 +985,7 @@ def build_fundamentals_export(
             "symbol": sym,
             "name": target_row["name"],
             "industry": ind,
+            "peer_group_label": peer_group_label,
             "sector": prof["sector"],
             "updated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
             "disclaimer": cfg.get("disclaimer"),
@@ -847,6 +1014,11 @@ def build_fundamentals_export(
                     "pat_yoy_note": r["pat_yoy_note"],
                     "growth_accel_pp": r["metrics"].get("growth_accel_pp"),
                     "operating_leverage_pp": r["metrics"].get("operating_leverage_pp"),
+                    "operating_leverage_label": r["metrics"].get("operating_leverage_label"),
+                    "margin_cur_pct": r["metrics"].get("margin_cur_pct"),
+                    "margin_yoy_pct": r["metrics"].get("margin_yoy_pct"),
+                    "margin_diff_pp": r["metrics"].get("margin_diff_pp"),
+                    "margin_expanding_label": r["metrics"].get("margin_expanding_label"),
                     "fy_sales_yoy_pct": r["metrics"].get("fy_sales_yoy_pct"),
                     "fy_pat_yoy_pct": r["metrics"].get("fy_pat_yoy_pct"),
                     "fy_pat_yoy_note": r["metrics"].get("fy_pat_yoy_note"),
@@ -854,6 +1026,9 @@ def build_fundamentals_export(
                     "roe_trend_label": r["metrics"].get("roe_trend_label"),
                     "roe_diff_pp": r["metrics"].get("roe_diff_pp"),
                     "guidance_label": r["metrics"].get("guidance_label"),
+                    "concall_url": r.get("concall_url"),
+                    "concall_label": r.get("concall_label"),
+                    "concall_key_lines": r.get("concall_key_lines") or [],
                     "quarters": r["quarters"],
                 }
                 for r in ranked

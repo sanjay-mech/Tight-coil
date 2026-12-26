@@ -1,0 +1,269 @@
+"""Official NSE Earnings Call Transcript / Presentation PDF extractor (Zero AI).
+
+Fetches SEBI-mandated earnings call transcript / investor presentation PDFs
+from NSE corporate announcements for a symbol, extracts text using ``pypdf``,
+caches results under ``cache/transcripts/<SYM>.json``, and pulls real
+keyword-matched key lines (revenue, margin, EBITDA, PAT, capex, guidance).
+
+Never fabricates quotes. On any network block or missing filing, returns None
+(or preserves the last good cached file).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+log = logging.getLogger("transcripts_export")
+
+DEFAULT_CACHE_DIR = Path("cache/transcripts")
+MAX_PDF_BYTES = 12 * 1024 * 1024  # 12 MB safety cap
+MAX_PDF_PAGES = 35
+
+NSE_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json,text/plain,*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.nseindia.com/",
+}
+
+KEY_LINE_PATTERNS = [
+    r"\bguidance\b",
+    r"\boutlook\b",
+    r"\bfy\s?2[6-9]\b",
+    r"\bfy\s?30\b",
+    r"\brevenue\b",
+    r"\bebitda\b",
+    r"\bmargin[s]?\b",
+    r"\bpat\b",
+    r"\bnet profit\b",
+    r"\bcapex\b",
+    r"\bcapacity expansion\b",
+    r"\border book\b",
+    r"\bhighest[- ]ever\b",
+    r"\bwe expect\b",
+    r"\bin summary\b",
+]
+_KEY_LINE_RE = re.compile("|".join(KEY_LINE_PATTERNS), re.IGNORECASE)
+_NUM_RE = re.compile(r"\d")
+
+
+def _parse_an_date(raw: Any) -> Optional[dt.date]:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    for fmt in ("%d-%b-%Y %H:%M:%S", "%d-%b-%Y %H:%M", "%d-%b-%Y", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(s[: len(fmt) + 2].strip(), fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def pick_best_transcript_filing(items: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Pick the newest official Transcript PDF (falling back to Investor Presentation PDF)."""
+    transcripts: List[Tuple[dt.date, Dict[str, Any]]] = []
+    presentations: List[Tuple[dt.date, Dict[str, Any]]] = []
+
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        url = str(it.get("attchmntFile") or "").strip()
+        if not url or not url.lower().endswith(".pdf"):
+            continue
+        subj = str(it.get("desc") or it.get("subject") or "").lower()
+        body = str(it.get("attchmntText") or "").lower()
+        blob = f"{subj} {body}"
+        d_obj = _parse_an_date(it.get("an_dt") or it.get("sort_date")) or dt.date.min
+        entry = {
+            "url": url,
+            "date": d_obj.isoformat() if d_obj != dt.date.min else None,
+            "date_label": d_obj.strftime("%b %Y") if d_obj != dt.date.min else "",
+            "subject": str(it.get("desc") or it.get("subject") or "").strip(),
+        }
+        if "transcript" in blob:
+            entry["kind"] = "Transcript"
+            transcripts.append((d_obj, entry))
+        elif "presentation" in blob and any(k in blob for k in ("investor", "earnings", "q1", "q2", "q3", "q4", "h1", "h2", "financial")):
+            entry["kind"] = "Presentation"
+            presentations.append((d_obj, entry))
+
+    if transcripts:
+        transcripts.sort(key=lambda x: x[0], reverse=True)
+        return transcripts[0][1]
+    if presentations:
+        presentations.sort(key=lambda x: x[0], reverse=True)
+        return presentations[0][1]
+    return None
+
+
+def extract_key_lines(text: str, max_lines: int = 6) -> List[str]:
+    """Pull up to `max_lines` clean, high-signal quoted sentences from transcript text (no AI)."""
+    if not text:
+        return []
+    # Normalize whitespace and split into sentence-like chunks
+    clean = re.sub(r"\s+", " ", text).strip()
+    raw_sents = re.split(r"(?<=[.!?])\s+", clean)
+
+    scored: List[Tuple[int, int, str]] = []
+    seen: set[str] = set()
+    for idx, sent in enumerate(raw_sents):
+        s = sent.strip().strip('"').strip()
+        if len(s) < 45 or len(s) > 260:
+            continue
+        # Skip boilerplate headers / page numbers / disclaimers
+        low = s.lower()
+        if any(b in low for b in ("safe harbor", "disclaimer", "forward-looking statement", "cin:", "registered office", "moderator:", "good morning, ladies")):
+            continue
+        hits = len(_KEY_LINE_RE.findall(s))
+        if hits == 0:
+            continue
+        # Favor sentences with concrete numbers (INR, %, FY, Cr) and guidance/margin words
+        score = hits * 2 + (2 if _NUM_RE.search(s) else 0)
+        if any(k in low for k in ("guidance", "outlook", "fy27", "fy28", "margin", "capex")):
+            score += 3
+        sig = re.sub(r"[^a-z0-9]", "", low[:60])
+        if sig in seen:
+            continue
+        seen.add(sig)
+        scored.append((score, -idx, s))
+
+    scored.sort(reverse=True)
+    return [item[2] for item in scored[:max_lines]]
+
+
+def extract_text_from_pdf_bytes(pdf_bytes: bytes, max_pages: int = MAX_PDF_PAGES) -> str:
+    """Extract readable text from official NSE PDF bytes via pypdf."""
+    if not pdf_bytes or not pdf_bytes[:5].startswith(b"%PDF"):
+        return ""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        log.warning("pypdf not installed; cannot extract transcript PDF text")
+        return ""
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        chunks: List[str] = []
+        for page in reader.pages[:max_pages]:
+            txt = page.extract_text() or ""
+            if txt.strip():
+                chunks.append(txt)
+        return "\n".join(chunks)
+    except Exception as exc:
+        log.warning("PDF text extraction failed (%s)", exc)
+        return ""
+
+
+def _create_nse_session(timeout: int = 15) -> requests.Session:
+    s = requests.Session()
+    s.headers.update(NSE_HEADERS)
+    try:
+        s.get("https://www.nseindia.com/", timeout=timeout)
+    except Exception:
+        pass
+    return s
+
+
+def fetch_symbol_transcript(
+    symbol: str,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    lookback_days: int = 180,
+    max_age_days: int = 7,
+    session: Optional[requests.Session] = None,
+    timeout: int = 20,
+) -> Optional[Dict[str, Any]]:
+    """Fetch, cache, and extract key lines from the latest NSE Transcript/Presentation PDF."""
+    sym = symbol.strip().upper()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = cache_dir / f"{sym}.json"
+
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            fetched_at = cached.get("fetched_at")
+            if fetched_at:
+                age = (dt.date.today() - dt.date.fromisoformat(str(fetched_at)[:10])).days
+                if age < max_age_days:
+                    return cached if cached.get("url") else None
+        except Exception:
+            pass
+
+    sess = session or _create_nse_session(timeout=timeout)
+    today = dt.date.today()
+    start = today - dt.timedelta(days=lookback_days)
+    url = (
+        "https://www.nseindia.com/api/corporate-announcements"
+        f"?index=equities&symbol={requests.utils.quote(sym)}"
+        f"&from_date={start:%d-%m-%Y}&to_date={today:%d-%m-%Y}"
+    )
+
+    try:
+        r = sess.get(url, timeout=timeout)
+        r.raise_for_status()
+        items = r.json()
+        if not isinstance(items, list):
+            items = []
+    except Exception as exc:
+        log.warning("NSE transcript lookup failed for %s (%s)", sym, exc)
+        # Preserve last good cache if present
+        if cache_path.exists():
+            try:
+                old = json.loads(cache_path.read_text(encoding="utf-8"))
+                return old if old.get("url") else None
+            except Exception:
+                return None
+        return None
+
+    picked = pick_best_transcript_filing(items)
+    if not picked:
+        # Cache negative hit briefly so we don't hammer NSE every run
+        cache_path.write_text(
+            json.dumps({"symbol": sym, "url": None, "fetched_at": today.isoformat()}),
+            encoding="utf-8",
+        )
+        return None
+
+    pdf_url = picked["url"]
+    if not pdf_url.startswith("http"):
+        pdf_url = f"https://nsearchives.nseindia.com/{pdf_url.lstrip('/')}"
+
+    try:
+        pr = sess.get(pdf_url, timeout=timeout, stream=True)
+        pr.raise_for_status()
+        buf = bytearray()
+        for chunk in pr.iter_content(chunk_size=65536):
+            buf.extend(chunk)
+            if len(buf) > MAX_PDF_BYTES:
+                break
+        text = extract_text_from_pdf_bytes(bytes(buf))
+    except Exception as exc:
+        log.warning("NSE transcript PDF download failed for %s (%s)", sym, exc)
+        text = ""
+
+    key_lines = extract_key_lines(text, max_lines=6)
+    kind = picked.get("kind") or "Transcript"
+    d_lbl = picked.get("date_label") or ""
+    payload = {
+        "symbol": sym,
+        "kind": kind,
+        "date": picked.get("date"),
+        "date_label": d_lbl,
+        "label": f"{kind}, {d_lbl}" if d_lbl else kind,
+        "url": pdf_url,
+        "subject": picked.get("subject") or "",
+        "key_lines": key_lines,
+        "text_excerpt": text[:20000] if text else "",
+        "source": "nse_filing_pdf",
+        "fetched_at": today.isoformat(),
+    }
+    cache_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return payload

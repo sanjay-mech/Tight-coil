@@ -345,7 +345,7 @@
           <div>
             <h3>${esc(d.name || d.symbol)}</h3>
             <p class="fd-sub">
-              <b>${esc(d.symbol)}</b> compared with ${peersCount} listed peer${peersCount === 1 ? "" : "s"} (biggest by market cap) in ${esc(d.industry || "Other")}.
+              <b>${esc(d.symbol)}</b> compared with ${peersCount} listed peer${peersCount === 1 ? "" : "s"} (biggest by market cap) in ${esc(d.peer_group_label || d.industry || "Other")}.
               ${d.latest_quarter ? `Latest quarter ${esc(d.latest_quarter)}.` : ""}
               ${d.market_cap_cr != null ? `Market cap ${esc(fmtCrShort(d.market_cap_cr))}.` : ""}
             </p>
@@ -387,6 +387,7 @@
                 <th>Sales growth chg</th>
                 <th>PAT YoY (qtr)</th>
                 <th>Op. leverage</th>
+                <th>Margin expanding?</th>
                 <th>Sales YoY FY</th>
                 <th>PAT YoY FY</th>
                 <th>ROE trend</th>
@@ -398,8 +399,13 @@
               ${(d.peers || []).map((p) => {
                 const chgTxt = p.growth_accel_pp != null ? `${p.growth_accel_pp > 0 ? "+" : ""}${p.growth_accel_pp.toFixed(1)} pts` : null;
                 const chgTone = p.growth_accel_pp == null ? "" : p.growth_accel_pp > 0 ? "g" : p.growth_accel_pp < 0 ? "r" : "";
-                const levTxt = p.operating_leverage_pp != null ? `${p.operating_leverage_pp > 0 ? "+" : ""}${p.operating_leverage_pp.toFixed(1)} pts` : null;
-                const levTone = p.operating_leverage_pp == null ? "" : p.operating_leverage_pp > 0 ? "g" : p.operating_leverage_pp < 0 ? "r" : "";
+                const levLbl = p.operating_leverage_label === "Turnaround" ? "TURNAROUND" : null;
+                const levTxt = levLbl || (p.operating_leverage_pp != null ? `${p.operating_leverage_pp > 0 ? "+" : ""}${p.operating_leverage_pp.toFixed(1)} pts` : null);
+                const levTone = levLbl ? "g" : p.operating_leverage_pp == null ? "" : p.operating_leverage_pp > 0 ? "g" : p.operating_leverage_pp < 0 ? "r" : "";
+                const meLbl = p.margin_expanding_label ? String(p.margin_expanding_label).toUpperCase() : null;
+                const meTxt = meLbl ? `${meLbl}${p.margin_diff_pp != null ? ` (${p.margin_diff_pp > 0 ? "+" : ""}${p.margin_diff_pp.toFixed(1)} pts)` : ""}` : null;
+                const meTone = meLbl === "YES" ? "g" : meLbl === "NO" ? "r" : "";
+                const patIsTurnaround = p.pat_yoy_note && /loss.*profit/i.test(p.pat_yoy_note);
                 const roeT = p.roe_trend_label ? String(p.roe_trend_label).toUpperCase() : null;
                 const roeTxt = roeT ? `${roeT}${p.roe_pct != null ? ` (${p.roe_pct.toFixed(1)}%)` : ""}` : (p.roe_pct != null ? `${p.roe_pct.toFixed(1)}%` : null);
                 const roeTone = roeT === "UP" ? "g" : roeT === "DOWN" ? "r" : "";
@@ -413,8 +419,9 @@
                     <td>${esc(p.latest_quarter || "–")}</td>
                     <td>${fmtPctPill(p.sales_yoy_pct, p.sales_yoy_note)}</td>
                     <td>${chgTxt ? pill(chgTxt, chgTone) : pill("–", "")}</td>
-                    <td>${fmtPctPill(p.pat_yoy_pct, p.pat_yoy_note)}</td>
+                    <td>${patIsTurnaround ? pill("TURNAROUND", "g") : fmtPctPill(p.pat_yoy_pct, p.pat_yoy_note)}</td>
                     <td>${levTxt ? pill(levTxt, levTone) : pill("–", "")}</td>
+                    <td>${meTxt ? pill(meTxt, meTone) : pill("–", "")}</td>
                     <td>${fmtPctPill(p.fy_sales_yoy_pct)}</td>
                     <td>${fmtPctPill(p.fy_pat_yoy_pct, p.fy_pat_yoy_note)}</td>
                     <td>${roeTxt ? pill(roeTxt, roeTone) : pill("–", "")}</td>
@@ -427,21 +434,41 @@
         </div>
 
         <p class="fd-how">
-          <b>How the score is made (out of 100):</b> Equal weight across available metrics only — missing numbers are excluded, never treated as zero.
+          <b>How the score is made (out of 100):</b> ${si.method === "weighted_peer_relative"
+            ? "Weighted peer-relative score (Sales growth 25 + Sales growth chg 20 + Operating leverage 20 + ROE direction 20 + Guidance 15)."
+            : "Equal weight across available metrics only."}
+          Missing numbers are excluded, never treated as zero.
           Formula: <code class="fd-mono">${esc(si.formula || "N/A")}</code>.
           ${breakdownHtml ? `<span class="fd-how-bd">${breakdownHtml}</span>` : ""}
         </p>
 
         ${renderQuarterlyTable(d)}
 
-        ${hasTranscript ? `
-          <div class="fd-cc">
-            <h4>Guidance keyword note</h4>
-            <div class="fd-ci me">
+        <div class="fd-cc">
+          <h4>Concall key points</h4>
+          <p class="fd-sub">From each company's latest official NSE transcript or presentation PDF (keyword-picked, no AI). Read the document before you act.</p>
+          ${(d.peers || []).filter((p) => (p.concall_key_lines || []).length > 0).map((p) => `
+            <div class="fd-ci${p.is_target ? " me" : ""}">
+              <h5>
+                <span><b>${esc(p.name || p.symbol)}</b> <span class="fd-tag">#${esc(p.rank)}</span></span>
+                ${p.concall_url ? `<a href="${esc(p.concall_url)}" target="_blank" rel="noopener noreferrer">${esc(p.concall_label || "Transcript")} &nearr;</a>` : ""}
+              </h5>
+              <p class="gn">Key lines from the transcript, picked automatically:</p>
+              <ul>${(p.concall_key_lines || []).map((ln) => `<li>&ldquo;${esc(ln)}&rdquo;</li>`).join("")}</ul>
+            </div>`).join("")}
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+            ${(d.peers || []).filter((p) => !(p.concall_key_lines || []).length).map((p) => {
+              const url = p.concall_url || `https://www.screener.in/company/${encodeURIComponent(p.symbol)}/consolidated/#documents`;
+              const lbl = p.concall_label ? `${p.concall_label} ↗` : "Documents ↗";
+              return `<a class="fd-tag" href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;padding:4px 9px;"><b>${esc(p.symbol)}</b> #${esc(p.rank)} &middot; ${esc(lbl)}</a>`;
+            }).join("")}
+          </div>
+          ${hasTranscript ? `
+            <div class="fd-ci me" style="margin-top:10px;">
               <h5><span>${esc(d.name || d.symbol)} <span class="fd-tag">#${esc(d.rank)}</span></span></h5>
               <p class="gn"><b>${esc(m.guidance_label || "Not clear")}:</b> ${esc(m.guidance_reason)}</p>
-            </div>
-          </div>` : ""}
+            </div>` : ""}
+        </div>
 
         <p class="fd-ft">
           Last updated: ${esc(d.updated_at_ist || "N/A")}.
