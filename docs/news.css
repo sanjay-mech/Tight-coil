@@ -319,3 +319,41 @@
   .nw-link { margin-left: 0; }
   .nw-card { padding: 10px 11px; }
 }
+
+/* Gemini AI category pill and 1-line summary */
+.nw-cat-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  border: 1px solid var(--edge);
+}
+
+.nw-ai-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 5px 8px;
+}
+
+.nw-ai-tag {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--yellow);
+  color: #15130F;
+  border: 1px solid #15130F;
+}

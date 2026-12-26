@@ -179,10 +179,13 @@
                 <div class="nw-hi-top">
                   <button type="button" class="nw-sym-btn" data-nw-sym="${esc(c.symbol)}">${esc(c.symbol)}</button>
                   <span class="nw-sent-tag ${cls}">${esc(c.sentiment)}</span>
+                  ${c.ai_category ? `<span class="nw-cat-pill">${esc(c.ai_category)}</span>` : ""}
                   <span class="nw-time">${esc(c.time_ist || "")}</span>
                 </div>
                 <div class="nw-hi-subj">${esc(c.subject)}${c.matched_keyword ? ` <span class="nw-kw">&ldquo;${esc(c.matched_keyword)}&rdquo;</span>` : ""}</div>
-                ${c.description ? `<div class="nw-hi-desc">${esc(c.description.slice(0, 140))}${c.description.length > 140 ? "…" : ""}</div>` : ""}
+                ${c.ai_summary
+                  ? `<div class="nw-ai-summary"><span class="nw-ai-tag">AI</span>${esc(c.ai_summary)}</div>`
+                  : (c.description ? `<div class="nw-hi-desc">${esc(c.description.slice(0, 140))}${c.description.length > 140 ? "…" : ""}</div>` : "")}
                 ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" class="nw-link" style="margin-left:0;">Original filing &nearr;</a>` : ""}
               </div>`;
           };
@@ -228,11 +231,13 @@
                     <button type="button" class="star-btn${isStar ? " starred" : ""}" data-nw-star="${esc(c.symbol)}" aria-pressed="${isStar}" aria-label="Star ${esc(c.symbol)}">${isStar ? "&#9733;" : "&#9734;"}</button>
                     <button type="button" class="nw-sym-btn" data-nw-sym="${esc(c.symbol)}">${esc(c.symbol)}</button>
                     <span class="nw-sent-tag ${sCls}">${esc(c.sentiment)}</span>
+                    ${c.ai_category ? `<span class="nw-cat-pill">${esc(c.ai_category)}</span>` : ""}
                     ${renderBadges(c)}
                   </div>
                   <span class="nw-time">${esc(c.time_ist || c.an_dt || "")}</span>
                 </div>
                 <div class="nw-subj">${esc(c.subject)}</div>
+                ${c.ai_summary ? `<div class="nw-ai-summary"><span class="nw-ai-tag">AI</span>${esc(c.ai_summary)}</div>` : ""}
                 ${c.description ? `<p class="nw-desc">${esc(c.description)}</p>` : ""}
                 <div class="nw-item-foot">
                   ${c.industry ? `<span class="nw-ind">${esc(c.industry)}</span>` : ""}

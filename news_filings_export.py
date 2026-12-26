@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import logging
+import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -30,6 +33,20 @@ DEFAULT_CONFIG_PATH = Path("news_config.json")
 DEFAULT_OUT_PATH = Path("docs/data/news_filings.json")
 DEFAULT_SECTOR_DIR = Path("docs/data/sector")
 DEFAULT_IPO_LIST_PATH = Path("docs/data/lists/young_ipo_symbols.txt")
+DEFAULT_AI_CACHE_PATH = Path("cache/news_ai_cache.json")
+
+_GEMINI_FALLBACK_MODELS: Tuple[str, ...] = ("gemini-3.5-flash-lite", "gemini-flash-latest")
+_ALLOWED_SENTIMENTS: Tuple[str, ...] = ("Positive", "Negative", "Neutral")
+_ALLOWED_CATEGORIES: Tuple[str, ...] = (
+    "Order Win",
+    "Acquisition",
+    "Management",
+    "Regulatory",
+    "Earnings",
+    "Expansion",
+    "General",
+)
+_GEMINI_MAX_CONSEC_FAILS = 3
 
 NSE_HEADERS = {
     "User-Agent": (
@@ -105,6 +122,221 @@ def _trim_text(text: str, max_len: int = 220) -> str:
     if len(clean) <= max_len:
         return clean
     return clean[: max_len - 1].rstrip() + "…"
+
+
+def _news_cache_key(card: Dict[str, Any]) -> str:
+    sym = str(card.get("symbol") or "").strip().upper()
+    day = str(card.get("an_dt") or "")[:10]
+    subj = re.sub(r"\s+", " ", str(card.get("subject") or "")).strip().lower()
+    desc = re.sub(r"\s+", " ", str(card.get("description") or "")).strip().lower()[:160]
+    raw = f"{sym}|{day}|{subj}|{desc}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _load_ai_cache(path: Path) -> Dict[str, Dict[str, Any]]:
+    data = _read_json(path, {})
+    return data if isinstance(data, dict) else {}
+
+
+def _save_ai_cache(path: Path, cache: Dict[str, Dict[str, Any]]) -> None:
+    try:
+        # Cap cache size so it stays compact across runs
+        if len(cache) > 5000:
+            items = list(cache.items())[-5000:]
+            cache = dict(items)
+        _atomic_write_json(path, cache)
+    except Exception as exc:
+        log.warning("Could not save news AI cache %s (%s)", path, type(exc).__name__)
+
+
+def _apply_ai_entry(card: Dict[str, Any], entry: Dict[str, Any]) -> None:
+    sent = str(entry.get("sentiment") or "").strip()
+    if sent in _ALLOWED_SENTIMENTS:
+        card["sentiment"] = sent
+    cat = str(entry.get("ai_category") or "").strip()
+    if cat in _ALLOWED_CATEGORIES:
+        card["ai_category"] = cat
+    summ = _trim_text(str(entry.get("ai_summary") or ""), 160)
+    if summ:
+        card["ai_summary"] = summ
+    src = str(entry.get("ai_source") or "").strip()
+    if src:
+        card["ai_source"] = src
+
+
+def analyze_news_batch_with_gemini(
+    cards: List[Dict[str, Any]],
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    batch_size: int = 30,
+    timeout: int = 15,
+    cache_path: Path = DEFAULT_AI_CACHE_PATH,
+) -> Dict[str, int]:
+    """
+    Optionally enrich filing cards in batches using Gemini.
+    - Hash-caches analyzed filings in `cache_path`.
+    - Falls back silently to existing keyword sentiment if GEMINI_API_KEY is missing
+      or Gemini returns 429/503/timeout.
+    - Never logs secret values or invents facts.
+    """
+    stats = {"total": 0, "cache_hits": 0, "api_analyzed": 0, "api_batches": 0, "errors": 0}
+    if not cards:
+        return stats
+
+    cache = _load_ai_cache(cache_path)
+    by_key: Dict[str, List[Dict[str, Any]]] = {}
+    for c in cards:
+        if not isinstance(c, dict):
+            continue
+        k = _news_cache_key(c)
+        by_key.setdefault(k, []).append(c)
+
+    stats["total"] = len(by_key)
+    uncached: List[Tuple[str, Dict[str, Any]]] = []
+    for k, group in by_key.items():
+        hit = cache.get(k)
+        if isinstance(hit, dict) and hit.get("ai_summary"):
+            for c in group:
+                _apply_ai_entry(c, hit)
+            stats["cache_hits"] += 1
+        else:
+            uncached.append((k, group[0]))
+
+    key = (api_key if api_key is not None else os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key or not uncached:
+        return stats
+
+    preferred = (model or os.environ.get("GEMINI_MODEL") or "").strip()
+    candidates: List[str] = []
+    if preferred:
+        candidates.append(preferred)
+    for m in _GEMINI_FALLBACK_MODELS:
+        if m not in candidates:
+            candidates.append(m)
+
+    active_model: Optional[str] = None
+    consec_fails = 0
+    cache_dirty = False
+    bs = max(1, int(batch_size or 30))
+
+    for start_idx in range(0, len(uncached), bs):
+        if consec_fails >= _GEMINI_MAX_CONSEC_FAILS:
+            log.warning("News Gemini circuit breaker tripped after %d failures; using keyword fallback", consec_fails)
+            break
+        chunk = uncached[start_idx : start_idx + bs]
+        items_payload = []
+        for idx, (_k, sample) in enumerate(chunk):
+            items_payload.append({
+                "id": idx,
+                "symbol": sample.get("symbol") or "",
+                "subject": _trim_text(str(sample.get("subject") or ""), 140),
+                "description": _trim_text(str(sample.get("description") or ""), 200),
+            })
+
+        prompt = (
+            "Classify these official NSE corporate filings for Indian equity traders. "
+            "Use ONLY facts present in each item's subject and description. Do NOT invent numbers or events.\n"
+            "Return strict JSON array with one object per input item:\n"
+            '[{"id": 0, "sentiment": "Positive"|"Negative"|"Neutral", '
+            '"category": "Order Win"|"Acquisition"|"Management"|"Regulatory"|"Earnings"|"Expansion"|"General", '
+            '"summary": "crisp 1-line plain-English takeaway (max 140 chars)"}]\n\n'
+            f"FILINGS:\n{json.dumps(items_payload, ensure_ascii=False)}"
+        )
+        body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.1,
+                "responseMimeType": "application/json",
+            },
+        }
+
+        try_models = [active_model] if active_model else candidates
+        parsed_list: Optional[List[Dict[str, Any]]] = None
+        used_model: Optional[str] = None
+        last_status: Any = "ERR"
+
+        for cand_model in try_models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent"
+            r = None
+            try:
+                for attempt in range(2):
+                    r = requests.post(
+                        url,
+                        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                        json=body,
+                        timeout=timeout,
+                    )
+                    if r.status_code not in (429, 503) or attempt == 1:
+                        break
+                    time.sleep(1.5)
+            except Exception as exc:
+                last_status = type(exc).__name__
+                continue
+
+            if r is None:
+                continue
+            if r.status_code == 404:
+                last_status = 404
+                continue
+            if r.status_code != 200:
+                last_status = r.status_code
+                break
+
+            try:
+                data = r.json()
+                raw_txt = data["candidates"][0]["content"]["parts"][0]["text"]
+                parsed = json.loads(raw_txt)
+                if isinstance(parsed, list):
+                    parsed_list = parsed
+                    used_model = cand_model
+                    active_model = cand_model
+                    break
+            except Exception as exc:
+                last_status = type(exc).__name__
+                break
+
+        if not parsed_list or not used_model:
+            consec_fails += 1
+            stats["errors"] += 1
+            log.warning("News Gemini batch %d skipped (%s); using keyword fallback", start_idx // bs + 1, last_status)
+            continue
+
+        consec_fails = 0
+        stats["api_batches"] += 1
+        for obj in parsed_list:
+            if not isinstance(obj, dict):
+                continue
+            try:
+                idx = int(obj.get("id"))
+            except (TypeError, ValueError):
+                continue
+            if not (0 <= idx < len(chunk)):
+                continue
+            sent = str(obj.get("sentiment") or "").strip()
+            cat = str(obj.get("category") or "General").strip()
+            summ = _trim_text(str(obj.get("summary") or ""), 160)
+            if sent not in _ALLOWED_SENTIMENTS:
+                sent = str(chunk[idx][1].get("sentiment") or "Neutral")
+            if cat not in _ALLOWED_CATEGORIES:
+                cat = "General"
+            if not summ:
+                continue
+            k = chunk[idx][0]
+            entry = {
+                "sentiment": sent,
+                "ai_category": cat,
+                "ai_summary": summ,
+                "ai_source": f"gemini:{used_model}",
+            }
+            cache[k] = entry
+            cache_dirty = True
+            for c in by_key[k]:
+                _apply_ai_entry(c, entry)
+            stats["api_analyzed"] += 1
+
+    if cache_dirty:
+        _save_ai_cache(cache_path, cache)
+    return stats
 
 
 def fetch_nse_announcements(cfg: Dict[str, Any], today: dt.date, timeout: int = 20) -> List[Dict[str, Any]]:
@@ -283,16 +515,37 @@ def main() -> None:
         top7_inds=top7_inds,
         cutoff_date=cutoff,
     )
+
+    all_cards: List[Dict[str, Any]] = []
+    for t_cards in (processed.get("tabs") or {}).values():
+        all_cards.extend(t_cards)
+    ai_stats = analyze_news_batch_with_gemini(all_cards)
+    if ai_stats.get("cache_hits") or ai_stats.get("api_analyzed"):
+        for k, t_cards in (processed.get("tabs") or {}).items():
+            t_cards.sort(
+                key=lambda c: (
+                    0 if c.get("sentiment") in ("Positive", "Negative") else 1,
+                    -int(_parse_an_dt(c.get("an_dt")).timestamp()) if _parse_an_dt(c.get("an_dt")) else 0,
+                )
+            )
+            processed["counts"][k] = {
+                "all": len(t_cards),
+                "positive": sum(1 for x in t_cards if x["sentiment"] == "Positive"),
+                "negative": sum(1 for x in t_cards if x["sentiment"] == "Negative"),
+                "neutral": sum(1 for x in t_cards if x["sentiment"] == "Neutral"),
+            }
+
     payload = {
         "asof": today_d.isoformat(),
         "updated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
         "lookback_days": days,
         "source": "NSE Corporate Announcements",
         "disclaimer": cfg.get("disclaimer"),
+        "ai_stats": ai_stats,
         **processed,
     }
     _atomic_write_json(args.out, payload)
-    print(f"Saved {args.out}: raw={len(raw_items)} counts={payload['counts']}")
+    print(f"Saved {args.out}: raw={len(raw_items)} counts={payload['counts']} ai={ai_stats}")
 
 
 if __name__ == "__main__":
