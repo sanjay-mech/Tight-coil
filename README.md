@@ -213,3 +213,13 @@ Measured on `Windows-11-10.0.26200-SP0 | 4 CPUs | Python 3.14.5` against local `
   1. Remove or archive `legacy/` (`dashboard.py`, `app_launcher.py`, `TightCoilScreener.spec`) if no longer used.
   2. Split `streamlit`, `streamlit-lightweight-charts`, `plotly`, and `pywebview` out of `requirements.txt` into `legacy/requirements-legacy.txt` (`requirements-ci.txt` already excludes them).
 
+---
+
+## Security, Repo Hygiene & Tests
+- **Environment variables**: Copy [.env.example](.env.example) to `.env` for local runs. Never commit real tokens or keys.
+- **GitHub Actions**: All third-party actions in `.github/workflows/` are pinned to full 40-char commit SHAs, workflows default to `permissions: contents: read` (write scopes granted only on data-publishing jobs), and `concurrency` + `timeout-minutes` are enforced.
+- **Dependabot**: `.github/dependabot.yml` opens weekly PRs for `pip` and `github-actions` updates.
+- **CSV safety**: `signals_log.csv` neutralizes spreadsheet formula-injection prefixes (`=`, `@`, `\t`, `\r`, and non-numeric `+`/`-`).
+- **Tests**: All Python tests live under `tests/` (`python -m pytest -q`) and JS tests under `tests/js/` (`node --test tests/js/*.test.js`).
+
+
