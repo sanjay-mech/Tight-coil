@@ -1054,8 +1054,8 @@ class TickAggregator:
         with self._lock:
             prev = self._last_day_vol.get(symbol)
             if prev is None or prev[0] != ts.date() or cum_vol < prev[1]:
-                # Counter reset or first tick of the session
-                delta_vol = cum_vol if cum_vol > 0 else fallback_qty
+                # First tick of session or counter reset establishes baseline only (H-08)
+                delta_vol = 0.0 if cum_vol > 0 else fallback_qty
             else:
                 delta_vol = max(0.0, cum_vol - prev[1])
             self._last_day_vol[symbol] = (ts.date(), cum_vol)
