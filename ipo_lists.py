@@ -213,7 +213,11 @@ def pick_nearest_lockin(
     return max(valid)
 
 
-def _normalize_daily_bars(df: pd.DataFrame, listing_date: Optional[dt.date]) -> List[Dict[str, Any]]:
+def _normalize_daily_bars(
+    df: pd.DataFrame,
+    listing_date: Optional[dt.date],
+    asof_date: Optional[dt.date] = None,
+) -> List[Dict[str, Any]]:
     if df is None or df.empty:
         return []
     cols = {str(c).lower().strip(): c for c in df.columns}
@@ -230,6 +234,8 @@ def _normalize_daily_bars(df: pd.DataFrame, listing_date: Optional[dt.date]) -> 
         if ds in seen_dates:
             continue
         if listing_date and d < listing_date:
+            continue
+        if asof_date and d > asof_date:
             continue
         hi = row[cols["high"]]
         lo = row[cols["low"]]
@@ -416,7 +422,7 @@ def build_ipo_lists_payload(
             skipped_no_bars += 1
             continue
 
-        bars = _normalize_daily_bars(df, ld)
+        bars = _normalize_daily_bars(df, ld, asof_date=today_d)
         if not bars:
             skipped_no_bars += 1
             continue

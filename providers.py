@@ -1847,8 +1847,16 @@ class AngelOneProvider(MarketDataProvider):
             self._latest_intraday[symbol] = df
 
         if asof is not None and df is not None and not df.empty:
-            if timeframe in ("1d", "1w"):
-                df = df[df.index <= pd.Timestamp(asof.date(), tz=IST)]
+            asof_d = asof.date()
+            if timeframe == "1d":
+                df = df[df.index <= pd.Timestamp(asof_d, tz=IST)]
+            elif timeframe == "1w":
+                # Only keep completed weekly bars (Monday-anchored bar ends Friday = +4 days) (H-15)
+                keep_w = [
+                    (pd.Timestamp(ts).date() + dt.timedelta(days=4)) <= asof_d
+                    for ts in df.index
+                ]
+                df = df.iloc[[i for i, ok in enumerate(keep_w) if ok]]
             else:
                 df = df[df.index <= pd.Timestamp(asof)]
 
@@ -2132,8 +2140,16 @@ class YFinanceProvider(MarketDataProvider):
                 df = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
 
         if asof is not None and df is not None and not df.empty:
-            if timeframe in ("1d", "1w"):
-                df = df[df.index <= pd.Timestamp(asof.date(), tz=IST)]
+            asof_d = asof.date()
+            if timeframe == "1d":
+                df = df[df.index <= pd.Timestamp(asof_d, tz=IST)]
+            elif timeframe == "1w":
+                # Only keep completed weekly bars (Monday-anchored bar ends Friday = +4 days) (H-15)
+                keep_w = [
+                    (pd.Timestamp(ts).date() + dt.timedelta(days=4)) <= asof_d
+                    for ts in df.index
+                ]
+                df = df.iloc[[i for i, ok in enumerate(keep_w) if ok]]
             else:
                 df = df[df.index <= pd.Timestamp(asof)]
         return df if df is not None else pd.DataFrame(columns=["open", "high", "low", "close", "volume"])

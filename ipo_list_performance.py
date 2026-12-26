@@ -163,7 +163,16 @@ def compute_list_performance(
     for e in entries:
         sym = e["symbol"]
         if price_series_override is not None:
-            ser = sorted(price_series_override.get(sym, []), key=lambda x: x[0])
+            # Deduplicate by date so repeated rows cannot fake N trading sessions (H-51)
+            by_date: Dict[str, float] = {}
+            for d_raw, cl_raw in price_series_override.get(sym, []):
+                try:
+                    cl_f = float(cl_raw)
+                    if cl_f > 0:
+                        by_date[str(d_raw)[:10]] = cl_f
+                except (TypeError, ValueError):
+                    continue
+            ser = sorted(by_date.items(), key=lambda x: x[0])
         else:
             if sym not in series_cache:
                 series_cache[sym] = _load_close_series(sym, cache_dir, snap_closes)
