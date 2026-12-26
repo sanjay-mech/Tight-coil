@@ -923,7 +923,7 @@
                   <span class="sw-flow-leg-item"><span class="sw-flow-dot" style="background:#c2590a"></span>IPO stocks</span>
                   <span class="sw-flow-leg-item"><span class="sw-flow-dot" style="background:#2563eb"></span>Main board stocks</span>
                   ${(Array.isArray(iSeries.nifty_ipo) && iSeries.nifty_ipo.length >= 2) ? `<span class="sw-flow-leg-item"><span style="display:inline-block;width:14px;border-top:2px dashed #c2590a;"></span>Nifty IPO (index)</span>` : ""}
-                  ${(Array.isArray(iSeries.midcap_100) && iSeries.midcap_100.length >= 2) ? `<span class="sw-flow-leg-item"><span style="display:inline-block;width:14px;border-top:2px dashed #2563eb;"></span>Midcap 100 (MOM100 ETF)</span>` : ""}
+                  ${(Array.isArray(iSeries.midcap_100) && iSeries.midcap_100.length >= 2) ? `<span class="sw-flow-leg-item"><span style="display:inline-block;width:14px;border-top:2px dashed #2563eb;"></span>Midcap (MIDCAPETF)</span>` : ""}
                 </div>
                 ${ipoChartSvg}
               </div>

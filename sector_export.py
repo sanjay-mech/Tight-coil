@@ -2367,14 +2367,14 @@ def compute_ipo_vs_main_payload(
             rel = (s_win[valid].div(base[valid], axis=1) * 100.0).mean(axis=1)
             series_1m[key] = [round(float(v), 2) if pd.notna(v) else 100.0 for v in rel]
 
-    # Optional Midcap 100 benchmark line via MOM100.NS ETF (only if fresh & actively traded — never show frozen flat bars)
+    # Optional Midcap benchmark line via MIDCAPETF.NS (fresh & actively traded through latest session)
     if dates_1m:
         try:
             import yfinance as _yf
-            _raw = _yf.download("MOM100.NS", period="3mo", interval="1d", progress=False, auto_adjust=False)
+            _raw = _yf.download("MIDCAPETF.NS", period="3mo", interval="1d", progress=False, auto_adjust=False)
             if _raw is not None and not _raw.empty:
-                _cl = _raw["Close"]["MOM100.NS"] if isinstance(_raw.columns, pd.MultiIndex) else _raw["Close"]
-                _vol = _raw["Volume"]["MOM100.NS"] if isinstance(_raw.columns, pd.MultiIndex) else _raw["Volume"]
+                _cl = _raw["Close"]["MIDCAPETF.NS"] if isinstance(_raw.columns, pd.MultiIndex) else _raw["Close"]
+                _vol = _raw["Volume"]["MIDCAPETF.NS"] if isinstance(_raw.columns, pd.MultiIndex) else _raw["Volume"]
                 _cl.index = pd.to_datetime(_cl.index).strftime("%Y-%m-%d")
                 _vol.index = pd.to_datetime(_vol.index).strftime("%Y-%m-%d")
                 _cl = _cl[~_cl.index.duplicated(keep="last")].sort_index()
