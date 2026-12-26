@@ -1,12 +1,15 @@
 (function (root) {
   "use strict";
 
-  // NSE 2026 Market Holidays (from NSE circular / repo Sectors holiday list)
+  // NSE 2026-2027 Market Holidays (synced with nse_holidays.json)
   const NSE_HOLIDAYS = new Set([
     "2026-01-15", "2026-01-26", "2026-02-15", "2026-03-03", "2026-03-21",
     "2026-03-26", "2026-03-31", "2026-04-03", "2026-04-14", "2026-05-01",
     "2026-05-28", "2026-06-26", "2026-08-15", "2026-09-14", "2026-10-02",
     "2026-10-20", "2026-11-08", "2026-11-10", "2026-11-24", "2026-12-25",
+    "2027-01-26", "2027-03-10", "2027-03-22", "2027-03-26", "2027-04-14",
+    "2027-04-15", "2027-05-01", "2027-08-15", "2027-10-02", "2027-10-29",
+    "2027-11-15", "2027-12-25",
   ]);
 
   const ALERTS_STORAGE_KEY = "tightcoil-stock-alerts";
@@ -605,20 +608,34 @@
       (sum && sum.universe_counts && (sum.universe_counts.TotalUnique ?? sum.universe_counts.ALL ?? sum.universe_counts.AllNSE))
       ?? (evaluated + skipped)
     );
-    const stamp = sum ? getFreshnessStamps(sum) : { isStale: false, reason: "" };
+    const scanFailed = Boolean(sum && String(sum.scan_status || "").toLowerCase() === "failed");
+    const stamp = sum ? getFreshnessStamps(sum) : { isStale: false, scanStale: false, reason: "" };
     const hhmm = sum ? formatIstHhmm(sum.generated_at_utc || sum.generated_at_ist) : "";
     const timeTxt = hhmm ? (/\bIST\b/i.test(hhmm) ? hhmm : `${hhmm} IST`) : (sum && sum.generated_at_ist ? String(sum.generated_at_ist) : "—");
-    const staleTag = stamp.isStale ? " · STALE" : "";
+    const lastOkRaw = sum && sum.last_ok ? String(sum.last_ok) : "";
+    const lastOkDate = lastOkRaw ? lastOkRaw.slice(0, 10) : "";
+    const lastOkHhmm = lastOkRaw ? formatIstHhmm(lastOkRaw) : "";
+    const lastOkIst = lastOkRaw
+      ? `${lastOkDate} ${lastOkHhmm ? (/\bIST\b/i.test(lastOkHhmm) ? lastOkHhmm : `${lastOkHhmm} IST`) : ""}`.trim()
+      : "";
+    const scanYmd = sum ? String(sum.daily_summary_date || (sum.generated_at_utc || "").slice(0, 10) || "") : "";
+    const tradingDaysOld = scanYmd ? countTradingDaysSince(scanYmd, new Date()) : 0;
+    const isStale = Boolean(stamp.isStale || stamp.scanStale || tradingDaysOld > 2);
+    const failTag = scanFailed ? " · LAST RUN FAILED" : "";
+    const staleTag = isStale ? ` · STALE (${tradingDaysOld} trading day${tradingDaysOld === 1 ? "" : "s"} old, weekends/holidays excluded)` : "";
+    const okPart = lastOkIst && scanFailed ? ` · Last OK ${lastOkIst}` : "";
     const line = sum
-      ? `Last refresh ${timeTxt} · ${evaluated.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} symbols evaluated · ${skipped.toLocaleString("en-IN")} skipped${staleTag}`
+      ? `Last refresh ${timeTxt}${okPart} · ${evaluated.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} symbols evaluated · ${skipped.toLocaleString("en-IN")} skipped${failTag}${staleTag}`
       : "Data status unavailable (summary.json not loaded)";
 
     const rows = [
       {
         file: "summary.json",
-        status: !sum ? "MISSING" : (stamp.isStale ? "STALE" : "OK"),
+        status: !sum ? "MISSING" : (scanFailed ? "FAILED" : (isStale ? "STALE" : "OK")),
         asOf: (sum && (sum.generated_at_ist || sum.generated_at_utc)) || "—",
-        details: sum ? `${evaluated} evaluated, ${skipped} skipped · source: ${sum.provider || "yfinance"}` : "Not loaded",
+        details: sum
+          ? `${evaluated} scanned, ${skipped} failed/skipped${lastOkIst ? ` · last OK: ${lastOkIst}` : ""} · source: ${sum.provider || "yfinance"}`
+          : "Not loaded",
       },
       {
         file: "sector/read.json",
@@ -639,7 +656,31 @@
         details: meta.sectors ? `${(meta.sectors.top_sectors || []).length} top industries` : "Open Sectors or expand to load",
       },
     ];
-    return { line, rows, isStale: Boolean(stamp.isStale) };
+    if ("ipoLists" in meta) {
+      rows.push({
+        file: "ipo_lists.json",
+        status: meta.ipoLists ? "OK" : "not loaded yet",
+        asOf: (meta.ipoLists && (meta.ipoLists.snapshot_date || meta.ipoLists.asof)) || "—",
+        details: meta.ipoLists ? `${meta.ipoLists.universe_evaluated || 0} young IPOs evaluated` : "Open IPO Base to load",
+      });
+    }
+    if ("newsFilings" in meta) {
+      rows.push({
+        file: "news_filings.json",
+        status: meta.newsFilings ? "OK" : "not loaded yet",
+        asOf: (meta.newsFilings && (meta.newsFilings.updated_at_ist || meta.newsFilings.asof)) || "—",
+        details: meta.newsFilings ? `NSE corporate filings (${meta.newsFilings.lookback_days || 10}d)` : "Loaded automatically",
+      });
+    }
+    if ("events" in meta) {
+      rows.push({
+        file: "events.json",
+        status: meta.events ? "OK" : "not loaded yet",
+        asOf: (meta.events && (meta.events.updated_at_ist || meta.events.asof)) || "—",
+        details: meta.events ? `${meta.events.total_events || 0} upcoming events (${meta.events.horizon_days || 30}d)` : "Loaded automatically",
+      });
+    }
+    return { line, rows, isStale, scanFailed, lastOkIst, tradingDaysOld };
   }
 
   function buildSignalExplanation(ev) {

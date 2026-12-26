@@ -2255,6 +2255,58 @@
     if (state.activeView === "alt_signals") renderAltSignalsView();
   }
 
+  async function renderOfflineBacktest() {
+    const host = document.getElementById("offlineBacktestPanel");
+    if (!host) return;
+    try {
+      const r = await fetch("data/backtest_summary.json", { cache: "no-store" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      const cfg = d.config || {};
+      const trades = d.recent_trades || [];
+      const lims = d.limitations || [];
+      host.innerHTML = `
+        <div class="card-frame" style="padding:14px 16px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;">
+            <h3 style="margin:0;font-size:16px;font-weight:900;">Offline Backtest &mdash; 1D Tight-Coil Breakouts</h3>
+            <span class="hint" style="font-family:var(--mono);font-size:11px;">Generated ${esc(d.generated_at_ist || "—")} &middot; ${esc(d.symbols_tested || 0)} symbols (offline only)</span>
+          </div>
+          <p class="hint" style="margin:4px 0 10px;font-size:12px;">
+            Next-bar open entry, stop before target tie-breaker, ${esc(cfg.slippage_bps ?? 10)} bps slippage/side, ${esc(cfg.round_trip_cost_pct ?? 0.25)}% round-trip cost, ${esc(cfg.target_r ?? 2)}R target, ${esc(cfg.max_hold_bars ?? 20)}-bar max hold.
+          </p>
+          <div class="bento-grid" style="margin-bottom:12px;">
+            <div class="bento-cell"><div class="bento-label">Trades</div><div class="bento-val">${esc(d.trades_count ?? 0)}</div><div class="bento-sub">${esc(d.wins ?? 0)}W / ${esc(d.losses ?? 0)}L</div></div>
+            <div class="bento-cell"><div class="bento-label">Win Rate</div><div class="bento-val">${d.win_rate_pct != null ? `${d.win_rate_pct}%` : "N/A"}</div><div class="bento-sub">Profit factor: ${esc(d.profit_factor ?? "N/A")}</div></div>
+            <div class="bento-cell"><div class="bento-label">Avg / Med R</div><div class="bento-val">${d.avg_r != null ? `${d.avg_r > 0 ? "+" : ""}${d.avg_r}R` : "N/A"}</div><div class="bento-sub">Median: ${d.median_r != null ? `${d.median_r > 0 ? "+" : ""}${d.median_r}R` : "N/A"}</div></div>
+            <div class="bento-cell"><div class="bento-label">Max Drawdown</div><div class="bento-val neg">${d.max_drawdown_pct != null ? `${d.max_drawdown_pct}%` : "N/A"}</div><div class="bento-sub">Total ret: ${d.total_return_pct != null ? `${d.total_return_pct > 0 ? "+" : ""}${d.total_return_pct}%` : "N/A"}</div></div>
+          </div>
+          ${trades.length ? `
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead><tr><th>Symbol</th><th>Signal</th><th>Entry</th><th>Exit</th><th class="r">R</th><th class="r">Ret%</th><th>Outcome</th></tr></thead>
+                <tbody>
+                  ${trades.slice(0, 12).map((t) => `
+                    <tr>
+                      <td><strong>${esc(t.symbol)}</strong></td>
+                      <td class="mono">${esc(t.signal_date)}</td>
+                      <td class="mono">${esc(t.entry_date)}</td>
+                      <td class="mono">${esc(t.exit_date)}</td>
+                      <td class="r mono ${t.r_mult >= 0 ? "pos" : "neg"}">${t.r_mult > 0 ? "+" : ""}${t.r_mult}R</td>
+                      <td class="r mono ${t.ret_pct >= 0 ? "pos" : "neg"}">${t.ret_pct > 0 ? "+" : ""}${t.ret_pct}%</td>
+                      <td>${esc(t.outcome)}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>` : ""}
+          <ul class="hint" style="margin:10px 0 0;padding-left:18px;font-size:11.5px;line-height:1.45;">
+            ${lims.map((x) => `<li>${esc(x)}</li>`).join("")}
+          </ul>
+        </div>`;
+    } catch (e) {
+      host.innerHTML = `<div class="card-frame hint" style="padding:12px;">Offline backtest summary not generated yet. Run <code>python backtest_tightcoil.py</code> locally.</div>`;
+    }
+  }
+
   async function renderIpoListPerformance() {
     const host = document.getElementById("ipoListPerfPanel");
     if (!host) return;
@@ -3780,6 +3832,7 @@
 
     if (view === "outcomes") {
       renderIpoListPerformance();
+      renderOfflineBacktest();
       if (!window.TightCoilSector) {
         ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
       }
@@ -5560,7 +5613,65 @@
     }
   });
 
+  async function loadMarketBanner() {
+    const el = document.getElementById("marketBannerBar");
+    if (!el) return;
+    try {
+      const r = await fetch("data/market_banner.json", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const reg = String(d.regime || "Unknown");
+      const cls = reg === "Strong" ? "is-strong" : reg === "Weak" ? "is-weak" : "is-mixed";
+      const e50 = d.pct_above_ema50 != null ? `${Number(d.pct_above_ema50).toFixed(1)}%` : "N/A";
+      const e200 = d.pct_above_ema200 != null ? `${Number(d.pct_above_ema200).toFixed(1)}%` : "N/A";
+      const mmTxt = d.mm_today != null ? `MM ${Number(d.mm_today).toFixed(2)}${d.mm_zone ? ` (${esc(d.mm_zone)})` : ""}` : "";
+      el.innerHTML = `<span class="mb-badge ${cls}">Market: ${esc(reg.toUpperCase())}</span>` +
+        `<span class="mb-stat"><b>&gt; EMA 50:</b> ${esc(e50)}${d.total_ema50 ? ` <small>(${d.above_ema50_count}/${d.total_ema50})</small>` : ""}</span>` +
+        `<span class="mb-stat"><b>&gt; EMA 200:</b> ${esc(e200)}${d.total_ema200 ? ` <small>(${d.above_ema200_count}/${d.total_ema200})</small>` : ""}</span>` +
+        (mmTxt ? `<span class="mb-stat">${mmTxt}</span>` : "") +
+        `<span class="mb-asof">As of ${esc(d.asof || "—")}</span>`;
+      el.classList.remove("hidden");
+    } catch (e) {}
+  }
+
+  function setupPwaAndOfflineBanner() {
+    const banner = document.getElementById("offlineBanner");
+    const syncOfflineUi = () => {
+      if (!banner) return;
+      if (navigator.onLine) {
+        banner.classList.add("hidden");
+        banner.textContent = "";
+      } else {
+        const dtTxt = (state.summary && (state.summary.generated_at_ist || state.summary.daily_summary_date))
+          || (() => { try { return localStorage.getItem(LAST_GOOD_KEY) || "unknown date"; } catch (e) { return "unknown date"; } })();
+        banner.textContent = `Offline mode — showing last cached data from ${dtTxt}.`;
+        banner.classList.remove("hidden");
+      }
+    };
+    window.addEventListener("online", syncOfflineUi);
+    window.addEventListener("offline", syncOfflineUi);
+    syncOfflineUi();
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js", { scope: "./" })
+        .then((reg) => {
+          reg.addEventListener("updatefound", () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener("statechange", () => {
+              if (nw.state === "installed" && navigator.serviceWorker.controller) {
+                nw.postMessage({ type: "SKIP_WAITING" });
+              }
+            });
+          });
+        })
+        .catch(() => {});
+    }
+  }
+
   async function init() {
+    loadMarketBanner();
+    setupPwaAndOfflineBanner();
     window.TightCoilAlerts?.migrateSectorDeskStorage?.();
     loadPosInputs();
     loadStarred();
@@ -5669,11 +5780,23 @@
     const loadOrCached = (name) => (fetchMissingSector ? fetchSectorJson(name).catch(() => null) : readCached(name));
 
     Promise.all([loadOrCached("read"), loadOrCached("rs"), loadOrCached("sectors")]).then(([read, rs, sectors]) => {
-      const info = fmt(state.summary, { read, rs, sectors });
-      if (lineEl) lineEl.textContent = info.line;
+      const info = fmt(state.summary, {
+        read,
+        rs,
+        sectors,
+        newsFilings: state.sectorMeta && state.sectorMeta.newsFilings ? { asof: "loaded", lookback_days: 10 } : null,
+        events: state.sectorMeta && state.sectorMeta.eventsBySym
+          ? { asof: "loaded", total_events: Object.values(state.sectorMeta.eventsBySym).reduce((a, x) => a + (x.results ? 1 : 0) + (x.lockin ? 1 : 0), 0), horizon_days: 30 }
+          : null,
+      });
+      if (lineEl) {
+        lineEl.textContent = info.line;
+        lineEl.style.color = info.scanFailed ? "#DC2626" : (info.isStale ? "#D97706" : "");
+        lineEl.style.fontWeight = (info.scanFailed || info.isStale) ? "700" : "";
+      }
       if (bodyEl) {
         bodyEl.innerHTML = info.rows.map((r) => {
-          const cls = r.status === "OK" ? "dc-ok" : (r.status === "STALE" ? "dc-stale" : "dc-miss");
+          const cls = r.status === "OK" ? "dc-ok" : ((r.status === "STALE" || r.status === "FAILED") ? "dc-stale" : "dc-miss");
           return `<div class="dc-row"><span class="dc-file">${esc(r.file)}</span><span class="dc-badge ${cls}">${esc(r.status)}</span><span class="dc-asof">${esc(r.asOf)}</span><span class="dc-det">${esc(r.details)}</span></div>`;
         }).join("");
       }

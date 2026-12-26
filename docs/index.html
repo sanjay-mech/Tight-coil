@@ -43,7 +43,7 @@
   <link rel="preload" href="style.css?v=20261226g" as="style" />
   <link rel="preload" href="alerts.js?v=20261216a" as="script" />
   <link rel="preload" href="app.js?v=20261226h" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261226g" />
+  <link rel="stylesheet" href="style.css?v=20261226h" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
@@ -318,6 +318,8 @@
         </div>
 
         <div class="page-wrap">
+          <div id="offlineBanner" class="error-card hidden" role="status" style="margin-bottom:8px;border-color:#B45309;background:var(--warn-bg);color:var(--ink);"></div>
+          <div id="marketBannerBar" class="market-banner-bar hidden" aria-live="polite"></div>
           <div id="promoBannerSlot" class="promo-banner-slot hidden"></div>
           <div id="quotesStrip" class="quotes-strip hidden" aria-live="polite"></div>
           <div id="loadErrorBanner" class="error-card hidden" role="alert"></div>
@@ -628,6 +630,7 @@
               <div id="outcomesOverallSummary" class="sd-ov-wrap hidden" aria-label="Track record summary by timeframe"></div>
               <div class="outcomes-bento-grid" id="outcomesBento"></div>
               <div id="ipoListPerfPanel" class="ipol-perf-panel" aria-label="IPO List Performance"></div>
+              <div id="offlineBacktestPanel" class="ipol-perf-panel" aria-label="Offline Breakout Backtest" style="margin-top:16px;"></div>
 
               <!-- 7-Day Forward Testing Trade Ledger -->
               <div class="forward-head">
@@ -921,14 +924,14 @@
   <script src="formatters.js?v=20261212f"></script>
   <script src="config.js?v=20261222a"></script>
   <script src="auth.js?v=20261222a"></script>
-  <script src="alerts.js?v=20261219a"></script>
+  <script src="alerts.js?v=20261226a"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
   <script src="ipo-base.js?v=20261226b"></script>
   <script src="fundamentals.js?v=20261226e"></script>
   <script src="news.js?v=20261226e"></script>
   <script src="events.js?v=20261226a"></script>
-  <script src="dashboard.js?v=20261226a"></script>
-  <script src="app.js?v=20261226i"></script>
+  <script src="dashboard.js?v=20261226c"></script>
+  <script src="app.js?v=20261226m"></script>
 </body>
 </html>

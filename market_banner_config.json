@@ -1,0 +1,12 @@
+{
+  "strong_ema50_min_pct": 60.0,
+  "strong_ema200_min_pct": 55.0,
+  "weak_ema50_max_pct": 40.0,
+  "weak_ema200_max_pct": 45.0,
+  "min_bars_ema50": 50,
+  "min_bars_ema200": 200,
+  "cache_dir": "cache/yfinance",
+  "momentum_path": "docs/data/sector/market_momentum.json",
+  "read_path": "docs/data/sector/read.json",
+  "out_path": "docs/data/market_banner.json"
+}

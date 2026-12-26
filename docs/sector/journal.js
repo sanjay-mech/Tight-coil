@@ -76,20 +76,28 @@
     const symMeta = (sectorMap && sectorMap.symbols) || {};
     const byIndustry = Object.create(null);
     const bySector = Object.create(null);
+    const missingStops = [];
     let totalRiskRs = 0;
 
     for (const t of (openTrades || [])) {
       if (!t || t.status === "Closed") continue;
       const sym = String(t.symbol || "").trim().toUpperCase();
       const entry = Number(t.entry || 0);
-      const sl = Number(t.stop || 0);
+      const slRaw = t.stop;
+      const sl = (slRaw === null || slRaw === undefined || slRaw === "") ? 0 : Number(slRaw);
       const qty = Number(t.qty || 0);
       if (!sym || entry <= 0 || qty <= 0) continue;
       const isShort = String(t.side || "Long") === "Short";
-      const riskPerShare = isShort ? Math.max(0, sl - entry) : Math.max(0, entry - sl);
-      const riskRs = riskPerShare * qty;
+      const hasStop = Number.isFinite(sl) && sl > 0;
+      let riskRs = 0;
+      if (!hasStop) {
+        missingStops.push({ symbol: sym, entry, qty, side: isShort ? "Short" : "Long" });
+      } else {
+        const riskPerShare = isShort ? Math.max(0, sl - entry) : Math.max(0, entry - sl);
+        riskRs = riskPerShare * qty;
+        totalRiskRs += riskRs;
+      }
       const riskPct = (riskRs / acct) * 100;
-      totalRiskRs += riskRs;
 
       const meta = symMeta[sym] || {};
       const industry = meta.industry && meta.industry !== "Other" ? meta.industry : "Unclassified";
@@ -112,12 +120,16 @@
     const warnings = industries
       .filter((g) => g.count >= 2 && g.name !== "Unclassified")
       .map((g) => `${g.name}: ${g.count} open trades (${g.riskPct.toFixed(2)}% risk)`);
+    if (missingStops.length) {
+      warnings.push(`No stop set: ${missingStops.map((m) => m.symbol).join(", ")} (risk undefined)`);
+    }
 
     return {
       accountSize: acct,
       openCount: (openTrades || []).filter((t) => t && t.status !== "Closed").length,
       totalRiskRs: Math.round(totalRiskRs),
       totalRiskPct: Number(((totalRiskRs / acct) * 100).toFixed(2)),
+      missingStops,
       industries,
       sectors,
       warnings,
@@ -134,6 +146,7 @@
       starred: Array.isArray(d.starred) ? d.starred : [],
       holdings: Array.isArray(d.holdings) ? d.holdings : [],
       settings: d.settings && typeof d.settings === "object" ? d.settings : {},
+      dashboard_layout: d.dashboard_layout && typeof d.dashboard_layout === "object" ? d.dashboard_layout : null,
     };
   }
 
@@ -150,10 +163,34 @@
     const starred = Array.isArray(raw.starred) ? raw.starred.map((s) => String(s || "").trim().toUpperCase()).filter(Boolean) : null;
     const holdings = Array.isArray(raw.holdings) ? raw.holdings.filter((h) => h && typeof h === "object" && String(h.symbol || "").trim()) : null;
     const settings = raw.settings && typeof raw.settings === "object" ? raw.settings : null;
-    if (!Array.isArray(tradesIn) && !starred && !holdings) {
-      throw new Error("Backup JSON has no recognizable trades, starred, or holdings fields");
+    let dashboard_layout = null;
+    if (raw.dashboard_layout && typeof raw.dashboard_layout === "object" && Array.isArray(raw.dashboard_layout.tabs)) {
+      const cleanTabs = raw.dashboard_layout.tabs
+        .filter((t) => t && typeof t === "object" && String(t.name || "").trim() && Array.isArray(t.widgets))
+        .map((t) => ({
+          id: String(t.id || "").trim() || `tab_${Math.random().toString(36).slice(2, 6)}`,
+          name: String(t.name).trim().slice(0, 24),
+          widgets: t.widgets
+            .filter((w) => w && typeof w === "object" && typeof w.type === "string" && w.type.trim())
+            .map((w) => ({
+              id: String(w.id || "").trim() || `w_${Math.random().toString(36).slice(2, 6)}`,
+              type: String(w.type).trim().slice(0, 40),
+              size: ["S", "M", "L"].includes(w.size) ? w.size : "M",
+            })),
+        }));
+      if (cleanTabs.length) {
+        dashboard_layout = {
+          activeTabId: cleanTabs.some((t) => t.id === raw.dashboard_layout.activeTabId) ? raw.dashboard_layout.activeTabId : cleanTabs[0].id,
+          locked: Boolean(raw.dashboard_layout.locked),
+          linkedSymbol: String(raw.dashboard_layout.linkedSymbol || "PGIL").toUpperCase().slice(0, 24),
+          tabs: cleanTabs,
+        };
+      }
     }
-    return { schema_version: Number(raw.schema_version || 1), trades, starred, holdings, settings };
+    if (!Array.isArray(tradesIn) && !starred && !holdings && !dashboard_layout) {
+      throw new Error("Backup JSON has no recognizable trades, starred, holdings, or dashboard_layout fields");
+    }
+    return { schema_version: Number(raw.schema_version || 1), trades, starred, holdings, settings, dashboard_layout };
   }
   // =========================================================================
   // 5. TRADE JOURNAL VIEW
@@ -836,6 +873,8 @@
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Total Open Risk</span></div><div class="bento-val">&#8377;${portRisk.totalRiskRs.toLocaleString("en-IN")}</div><div class="bento-sub">${portRisk.totalRiskPct}% of account</div></div>
             <div class="bento-cell"><div class="bento-cell-top"><span class="bento-label">Concentration</span></div><div class="bento-val">${portRisk.warnings.length ? `${portRisk.warnings.length} alert` : "Balanced"}</div><div class="bento-sub">${portRisk.warnings.length ? esc(portRisk.warnings[0]) : "No industry has 2+ open trades"}</div></div>
           </div>
+          ${portRisk.missingStops && portRisk.missingStops.length ? `<div class="banner-warn" style="margin-top:8px;padding:7px 10px;border:2px solid #DC2626;border-radius:8px;background:rgba(220,38,38,0.08);color:#DC2626;font-size:12px;font-weight:700;">&#9888; No stop-loss set on: ${esc(portRisk.missingStops.map((m) => m.symbol).join(", "))} &mdash; open risk is not included in the total above.</div>` : ""}
+          ${portRisk.sectors && portRisk.sectors.length ? `<div class="hint" style="margin-top:6px;">By Sector: ${portRisk.sectors.map((s) => `${esc(s.name)} (${s.count}, ${s.riskPct.toFixed(2)}%)`).join(" &middot; ")}</div>` : ""}
           ${portRisk.industries.length ? `<div class="hint" style="margin-top:8px;">By Industry: ${portRisk.industries.map((g) => `${esc(g.name)} (${g.count}, ${g.riskPct.toFixed(2)}%)`).join(" &middot; ")}</div>` : `<div class="hint" style="margin-top:8px;">No open trades. Add a trade without an exit price to track it here.</div>`}
           ${(() => {
             const symMetaMap = (sectorMap && sectorMap.symbols) || {};

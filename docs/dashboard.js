@@ -57,6 +57,7 @@
   let undoStack = [];
   let dragId = null;
   let modalOpen = false;
+  let importPreview = null;
   let state = loadState();
 
   function uid(prefix) {
@@ -422,10 +423,23 @@
         }
         case "journal": {
           const items = getJournal();
-          return items.length
-            ? `<div class="db-kpi"><b>${items.length}</b> trades logged</div>
-               <div class="db-list">${items.slice(-4).reverse().map((t) => `<div class="db-row"><span>${symBtn(t.symbol || "—")}</span><span class="db-tiny">${esc(t.status || t.date || "")}</span></div>`).join("")}</div>`
-            : `<div class="db-empty">No journal entries yet. Open Journal to log your first trade.</div>`;
+          if (!items.length) return `<div class="db-empty">No journal entries yet. Open Journal to log your first trade.</div>`;
+          const openItems = items.filter((t) => t && t.status !== "Closed");
+          const acct = Math.max(1, Number(localStorage.getItem("tightcoil-account-size") || 100000));
+          let riskRs = 0;
+          const noStop = [];
+          for (const t of openItems) {
+            const e = Number(t.entry || 0);
+            const sl = (t.stop === null || t.stop === undefined || t.stop === "") ? 0 : Number(t.stop);
+            const q = Number(t.qty || 0);
+            if (e <= 0 || q <= 0) continue;
+            if (!Number.isFinite(sl) || sl <= 0) noStop.push(String(t.symbol || "?").toUpperCase());
+            else riskRs += Math.max(0, String(t.side || "Long") === "Short" ? sl - e : e - sl) * q;
+          }
+          const riskPct = ((riskRs / acct) * 100).toFixed(2);
+          return `<div class="db-kpi"><b>${openItems.length}</b> open / ${items.length} total &middot; Risk <b>₹${Math.round(riskRs).toLocaleString("en-IN")}</b> (${riskPct}%)</div>
+                  ${noStop.length ? `<div class="db-meta" style="color:#DC2626;font-weight:700;">&#9888; No stop set: ${esc(noStop.join(", "))}</div>` : ""}
+                  <div class="db-list">${items.slice(-3).reverse().map((t) => `<div class="db-row"><span>${symBtn(t.symbol || "—")}</span><span class="db-tiny">${esc(t.status || t.date || "")}</span></div>`).join("")}</div>`;
         }
         default:
           return `<div class="db-empty">Widget ready.</div>`;
@@ -539,6 +553,101 @@
     cards.forEach((c) => observer.observe(c));
   }
 
+  function buildFullBackup() {
+    return {
+      schema_version: 2,
+      exported_at: new Date().toISOString(),
+      note: "TradeMatrix browser backup (watchlist, holdings, journal, dashboard layout).",
+      starred: getStarred(),
+      holdings: getHoldings(),
+      trades: getJournal(),
+      dashboard_layout: state,
+    };
+  }
+
+  function validateFullBackup(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("Backup file must be a JSON object.");
+    }
+    const starred = Array.isArray(raw.starred)
+      ? Array.from(new Set(raw.starred.map((s) => String(s || "").trim().toUpperCase()).filter((s) => /^[A-Z0-9._&-]{1,24}$/.test(s))))
+      : null;
+    const tradesIn = raw.trades ?? raw.journal;
+    const trades = Array.isArray(tradesIn)
+      ? tradesIn.filter((t) => t && typeof t === "object" && String(t.symbol || "").trim())
+      : null;
+    const holdings = Array.isArray(raw.holdings)
+      ? raw.holdings.filter((h) => h && typeof h === "object" && String(h.symbol || "").trim())
+      : null;
+    let layout = null;
+    if (raw.dashboard_layout && typeof raw.dashboard_layout === "object" && Array.isArray(raw.dashboard_layout.tabs)) {
+      const cleanTabs = raw.dashboard_layout.tabs
+        .filter((t) => t && typeof t === "object" && String(t.name || "").trim() && Array.isArray(t.widgets))
+        .map((t) => ({
+          id: String(t.id || uid("tab")),
+          name: String(t.name).trim().slice(0, 24),
+          widgets: t.widgets
+            .filter((w) => w && typeof w === "object" && DEF_MAP.has(w.type))
+            .map((w) => ({
+              id: String(w.id || uid("w")),
+              type: w.type,
+              size: ["S", "M", "L"].includes(w.size) ? w.size : "M",
+            })),
+        }));
+      if (cleanTabs.length) {
+        layout = {
+          activeTabId: cleanTabs.some((t) => t.id === raw.dashboard_layout.activeTabId) ? raw.dashboard_layout.activeTabId : cleanTabs[0].id,
+          locked: Boolean(raw.dashboard_layout.locked),
+          linkedSymbol: String(raw.dashboard_layout.linkedSymbol || DEFAULT_SYMBOL).toUpperCase().slice(0, 24),
+          tabs: cleanTabs,
+        };
+      }
+    }
+    if (!starred && !trades && !holdings && !layout) {
+      throw new Error("Backup JSON contains no valid watchlist, journal, holdings, or dashboard layout data.");
+    }
+    return { schema_version: Number(raw.schema_version || 1), starred, trades, holdings, dashboard_layout: layout };
+  }
+
+  function renderImportModal() {
+    if (!importPreview) return "";
+    const curStars = getStarred().length;
+    const curTrades = getJournal().length;
+    const curHold = getHoldings().length;
+    const curTabs = state.tabs.length;
+    const curWidgets = state.tabs.reduce((a, t) => a + t.widgets.length, 0);
+    const p = importPreview;
+    const newTabs = p.dashboard_layout ? p.dashboard_layout.tabs.length : 0;
+    const newWidgets = p.dashboard_layout ? p.dashboard_layout.tabs.reduce((a, t) => a + t.widgets.length, 0) : 0;
+    return `
+      <div class="db-modal-backdrop" id="dbImportBackdrop">
+        <div class="db-modal" role="dialog" aria-modal="true" aria-label="Preview backup import" style="max-width:480px;">
+          <div class="db-modal-head">
+            <strong>Preview Backup Import (v${esc(p.schema_version)})</strong>
+            <button type="button" class="press btn-sm" id="dbImportCancel">Cancel</button>
+          </div>
+          <div class="db-modal-body">
+            <div class="db-list">
+              <div class="db-row"><span>Watchlist stars</span><span class="db-tiny">${curStars} &rarr; ${p.starred ? p.starred.length : "unchanged"}</span></div>
+              <div class="db-row"><span>Journal trades</span><span class="db-tiny">${curTrades} &rarr; ${p.trades ? p.trades.length : "unchanged"}</span></div>
+              <div class="db-row"><span>Holdings</span><span class="db-tiny">${curHold} &rarr; ${p.holdings ? p.holdings.length : "unchanged"}</span></div>
+              <div class="db-row"><span>Dashboard tabs / widgets</span><span class="db-tiny">${curTabs}/${curWidgets} &rarr; ${p.dashboard_layout ? `${newTabs}/${newWidgets}` : "unchanged"}</span></div>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;">
+              <input type="radio" name="dbImpMode" value="merge" checked /> Merge (keep existing + add new)
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;">
+              <input type="radio" name="dbImpMode" value="replace" /> Replace existing data (overwrites)
+            </label>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+              <button type="button" class="press btn-sm" id="dbImportCancel2">Cancel</button>
+              <button type="button" class="press btn-sm db-add-btn" id="dbImportConfirm">Confirm Import</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   function renderAddModal() {
     if (!modalOpen) return "";
     const groups = {};
@@ -593,6 +702,9 @@
             <button type="button" class="press btn-sm" id="dbUndoBtn" ${undoStack.length ? "" : "disabled"}>Undo</button>
             <button type="button" class="press btn-sm${state.locked ? " is-locked" : ""}" id="dbLockBtn">${state.locked ? "&#128274; Locked" : "&#128275; Lock"}</button>
             <button type="button" class="press btn-sm" id="dbResetBtn">Reset</button>
+            <button type="button" class="press btn-sm" id="dbExportBtn" title="Export watchlist, journal & dashboard JSON">Export JSON</button>
+            <button type="button" class="press btn-sm" id="dbImportBtn" title="Import backup JSON with preview">Import JSON</button>
+            <input type="file" id="dbImportFile" accept=".json,application/json" hidden />
           </div>
         </div>
 
@@ -638,6 +750,7 @@
         <p class="db-disclaimer">Education only, not investment advice, not SEBI-registered.</p>
       </div>
       ${renderAddModal()}
+      ${renderImportModal()}
     `;
 
     // Bind top actions
@@ -684,6 +797,86 @@
       pushUndo();
       state = defaultState();
       saveState();
+      render(container);
+    });
+
+    container.querySelector("#dbExportBtn")?.addEventListener("click", () => {
+      const payload = buildFullBackup();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tradematrix-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    container.querySelector("#dbImportBtn")?.addEventListener("click", () => {
+      container.querySelector("#dbImportFile")?.click();
+    });
+
+    container.querySelector("#dbImportFile")?.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) {
+        window.alert("Backup file is too large (max 2 MB).");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = validateFullBackup(JSON.parse(String(reader.result || "{}")));
+          importPreview = parsed;
+          render(container);
+        } catch (err) {
+          window.alert(`Invalid backup JSON: ${err.message}`);
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    const closeImp = () => { importPreview = null; render(container); };
+    container.querySelector("#dbImportCancel")?.addEventListener("click", closeImp);
+    container.querySelector("#dbImportCancel2")?.addEventListener("click", closeImp);
+    container.querySelector("#dbImportBackdrop")?.addEventListener("click", (e) => {
+      if (e.target.id === "dbImportBackdrop") closeImp();
+    });
+    container.querySelector("#dbImportConfirm")?.addEventListener("click", () => {
+      if (!importPreview) return;
+      const modeEl = container.querySelector('input[name="dbImpMode"]:checked');
+      const isReplace = modeEl && modeEl.value === "replace";
+      if (importPreview.starred) {
+        const nextStars = isReplace ? importPreview.starred : Array.from(new Set([...getStarred(), ...importPreview.starred]));
+        try { localStorage.setItem(STARRED_KEY, JSON.stringify(nextStars)); } catch (_) {}
+      }
+      if (importPreview.holdings) {
+        const nextHold = isReplace ? importPreview.holdings : [...getHoldings(), ...importPreview.holdings];
+        try { localStorage.setItem(HOLDINGS_KEY, JSON.stringify(nextHold)); } catch (_) {}
+      }
+      if (importPreview.trades) {
+        const curT = isReplace ? [] : getJournal();
+        const ids = new Set(curT.map((x) => x.id).filter(Boolean));
+        const merged = [...curT];
+        for (const t of importPreview.trades) {
+          if (t.id && ids.has(t.id)) continue;
+          merged.push(t);
+        }
+        try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(merged)); } catch (_) {}
+      }
+      if (importPreview.dashboard_layout) {
+        pushUndo();
+        state = isReplace
+          ? importPreview.dashboard_layout
+          : {
+              ...state,
+              tabs: [...state.tabs, ...importPreview.dashboard_layout.tabs.map((t) => ({ ...t, id: uid("tab") }))],
+            };
+        saveState();
+      }
+      importPreview = null;
       render(container);
     });
 

@@ -1,6 +1,6 @@
 {
-  "name": "Tight-Coil: NSE Momentum & Coil Breakout Screener",
-  "short_name": "Tight-Coil",
+  "name": "TradeMatrix: NSE Momentum & Coil Screener",
+  "short_name": "TradeMatrix",
   "description": "Educational NSE tight-coil breakout screener across F&O and Young IPO equities on 1D, 1H, and 15M timeframes.",
   "start_url": "./",
   "scope": "./",

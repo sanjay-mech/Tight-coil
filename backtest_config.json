@@ -1,0 +1,15 @@
+{
+  "capital": 100000,
+  "risk_per_trade_pct": 1.0,
+  "target_r": 2.0,
+  "max_hold_bars": 20,
+  "slippage_bps": 10,
+  "round_trip_cost_pct": 0.25,
+  "max_symbols": 200,
+  "lookback_high_bars": 60,
+  "coil_bars": 10,
+  "max_coil_width_pct": 12.0,
+  "min_bars": 210,
+  "cache_dir": "cache/yfinance",
+  "out_path": "docs/data/backtest_summary.json"
+}
