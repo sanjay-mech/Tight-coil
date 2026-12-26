@@ -315,6 +315,50 @@ def extract_fno_upcoming_events(
     return out
 
 
+def format_breakouts_message(
+    trading_date: str,
+    breakouts: List[Dict[str, Any]],
+    cfg: Dict[str, Any],
+) -> Optional[str]:
+    """Build a dedicated standalone HTML Telegram message for Breakout Alerts."""
+    if not breakouts:
+        return None
+    max_n = max(1, int(cfg.get("max_items_per_section", 8)))
+    site_url = str(cfg.get("site_url") or "https://trade-matrix.pages.dev/").strip()
+    disclaimer = str(cfg.get("disclaimer") or "Education only, not investment advice, not SEBI-registered.").strip()
+    d = _safe_date(trading_date)
+    date_label = d.strftime("%d %b %Y") if d else trading_date
+
+    div = "━━━━━━━━━━━━━━━━"
+    lines: List[str] = [
+        "🚀 <b>TradeMatrix · Breakout Alerts</b>",
+        f"📅 <i>{html.escape(date_label)} · {len(breakouts)} triggered</i>",
+        div,
+        "",
+    ]
+    for r in breakouts[:max_n]:
+        sym = html.escape(r["symbol"])
+        parts = [r["timeframe"]]
+        if r.get("close") is not None:
+            parts.append(f"₹{float(r['close']):.2f}")
+        if r.get("pct_change") is not None:
+            pct = float(r["pct_change"])
+            parts.append(f"{pct:+.1f}%")
+        if r.get("rvol_ratio") is not None:
+            parts.append(f"{float(r['rvol_ratio']):.1f}x vol")
+        if r.get("is_tight_coil"):
+            parts.append("🎯 coil")
+        lines.append(f"  • <b>{sym}</b> — {html.escape(' · '.join(parts))}")
+    extra = len(breakouts) - max_n
+    if extra > 0:
+        lines.append(f"  <i>➕ {extra} more on TradeMatrix</i>")
+
+    lines.append(f"\n{div}")
+    lines.append(f'🌐 <a href="{html.escape(site_url, quote=True)}"><b>Open Scanner →</b></a>')
+    lines.append(f"⚠️ <i>{html.escape(disclaimer)}</i>")
+    return "\n".join(lines)
+
+
 def format_daily_summary_message(
     trading_date: str,
     breakouts: List[Dict[str, Any]],
@@ -324,7 +368,7 @@ def format_daily_summary_message(
     cfg: Dict[str, Any],
     fno_events: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
-    """Build one short HTML-safe Telegram daily summary message."""
+    """Build one short HTML-safe Telegram daily wrap (breakouts sent separately)."""
     max_n = max(1, int(cfg.get("max_items_per_section", 8)))
     site_url = str(cfg.get("site_url") or "https://trade-matrix.pages.dev/").strip()
     disclaimer = str(cfg.get("disclaimer") or "Education only, not investment advice, not SEBI-registered.").strip()
@@ -334,32 +378,12 @@ def format_daily_summary_message(
 
     div = "━━━━━━━━━━━━━━━━"
     lines: List[str] = [
-        f"📊 <b>TradeMatrix · Daily Market Wrap</b>",
+        "📊 <b>TradeMatrix · Daily Market Wrap</b>",
         f"📅 <i>{html.escape(date_label)}</i>",
         div,
     ]
-
-    # 1. New breakouts
-    lines.append(f"\n🚀 <b>New Breakouts ({len(breakouts)})</b>")
     if breakouts:
-        for r in breakouts[:max_n]:
-            sym = html.escape(r["symbol"])
-            parts = [r["timeframe"]]
-            if r.get("close") is not None:
-                parts.append(f"₹{float(r['close']):.2f}")
-            if r.get("pct_change") is not None:
-                pct = float(r["pct_change"])
-                parts.append(f"{pct:+.1f}%")
-            if r.get("rvol_ratio") is not None:
-                parts.append(f"{float(r['rvol_ratio']):.1f}x vol")
-            if r.get("is_tight_coil"):
-                parts.append("🎯 coil")
-            lines.append(f"  • <b>{sym}</b> — {html.escape(' · '.join(parts))}")
-        extra = len(breakouts) - max_n
-        if extra > 0:
-            lines.append(f"  <i>➕ {extra} more on TradeMatrix</i>")
-    else:
-        lines.append("  • <i>None triggered today.</i>")
+        lines.append(f"\n🚀 <b>New Breakouts:</b> {len(breakouts)} <i>(sent in separate alert)</i>")
 
     # 2. IPOs that moved into Ready
     lines.append(f"\n🟢 <b>IPOs Moved to Ready ({len(moved_ready)})</b>")
@@ -496,6 +520,11 @@ def evaluate_and_build(
 
     fno_events = extract_fno_upcoming_events(events_data, max_days=7)
 
+    breakouts_msg = format_breakouts_message(
+        trading_date=trading_date,
+        breakouts=breakouts,
+        cfg=c,
+    )
     msg = format_daily_summary_message(
         trading_date=trading_date,
         breakouts=breakouts,
@@ -505,7 +534,7 @@ def evaluate_and_build(
         cfg=c,
         fno_events=fno_events,
     )
-    msg_hash = hashlib.sha256(f"{trading_date}|{msg}".encode("utf-8")).hexdigest()[:16]
+    msg_hash = hashlib.sha256(f"{trading_date}|{breakouts_msg or ''}|{msg}".encode("utf-8")).hexdigest()[:16]
 
     if trading_date in set(state.get("sent_dates") or []):
         reasons.append(f"duplicate_date ({trading_date})")
@@ -523,6 +552,7 @@ def evaluate_and_build(
             "negative_filings": len(neg_filings),
         },
         "msg_hash": msg_hash,
+        "breakouts_message": breakouts_msg,
         "message": msg,
         "state_path": str(st_path),
     }
@@ -568,11 +598,22 @@ def post_daily_summary(
         result["mode"] = "skipped"
         return result
 
+    breakouts_msg = result.get("breakouts_message")
     msg = result["message"]
     if send_fn is None:
         from telegram_status import send_telegram_with_status
 
-        ok = bool(
+        ok_bo = True
+        if breakouts_msg:
+            ok_bo = bool(
+                send_telegram_with_status(
+                    breakouts_msg,
+                    kind="breakouts",
+                    status_path=tg_status_path,
+                    parse_mode="HTML",
+                )
+            )
+        ok_wrap = bool(
             send_telegram_with_status(
                 msg,
                 kind=str(c.get("telegram_kind") or "close_wrap"),
@@ -580,8 +621,11 @@ def post_daily_summary(
                 parse_mode="HTML",
             )
         )
+        ok = ok_bo and ok_wrap
     else:
-        ok = bool(send_fn(msg))
+        ok_bo = bool(send_fn(breakouts_msg)) if breakouts_msg else True
+        ok_wrap = bool(send_fn(msg))
+        ok = ok_bo and ok_wrap
 
     if ok:
         state = _load_state(st_path)
@@ -626,7 +670,12 @@ def main() -> None:
         f"negative_filings={res['counts']['negative_filings']} | "
         f"sent={res['sent']}"
     )
+    if res.get("breakouts_message"):
+        print("-" * 60)
+        print("[MESSAGE 1: BREAKOUT ALERTS]")
+        print(res["breakouts_message"])
     print("-" * 60)
+    print("[MESSAGE 2: DAILY MARKET WRAP]")
     print(res["message"])
     print("-" * 60)
 
