@@ -1087,16 +1087,19 @@ def compute_signal_outcomes(
                     sl_hits_cnt += 1
                     break
 
-            gains_7d_all.append(gain_7d_pct)
-            peaks_7d_all.append(peak_7d_pct)
-            wins_7d_all.append(1 if (hit_status == "TARGET HIT" or (hit_status != "SL HIT" and gain_7d_pct > 0)) else 0)
+            # Only resolved 7-session or barrier-hit trades enter headline 7d stats (H-21)
+            is_resolved_7d = hit_status in ("TARGET HIT", "SL HIT") or int(days_tracked) >= 7
+            if is_resolved_7d:
+                gains_7d_all.append(gain_7d_pct)
+                peaks_7d_all.append(peak_7d_pct)
+                wins_7d_all.append(1 if (hit_status == "TARGET HIT" or (hit_status != "SL HIT" and gain_7d_pct > 0)) else 0)
         elif pos + 1 < len(df):
-            # Same-day intraday bars after trigger
+            # Same-day intraday bars after trigger (provisional tracking only — excluded from 7d headline stats)
             same_day_after = df.iloc[pos + 1 :]
             if not same_day_after.empty:
                 gain_7d_pct = round((float(same_day_after["close"].iloc[-1]) / entry_px - 1.0) * 100.0, 2)
                 peak_7d_pct = round((float(same_day_after["high"].max()) / entry_px - 1.0) * 100.0, 2)
-                dd_7d_pct = round((float(same_day_after["low"].min()) / entry_px - 1.0) * 100.0, 2)
+                dd_7d_pct = round(min(0.0, (float(same_day_after["low"].min()) / entry_px - 1.0) * 100.0), 2)
                 gains_7d_all.append(gain_7d_pct)
                 peaks_7d_all.append(peak_7d_pct)
 
