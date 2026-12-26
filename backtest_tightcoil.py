@@ -31,8 +31,31 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
         "risk_per_trade_pct": 1.0,
         "target_r": 2.0,
         "max_hold_bars": 20,
+        "fixed_horizons": [5, 10, 20],
+        "trade_mode": "delivery",
         "slippage_bps": 10,
-        "round_trip_cost_pct": 0.25,
+        "cost_models": {
+            "delivery": {
+                "brokerage_pct_per_side": 0.0,
+                "stt_buy_pct": 0.1,
+                "stt_sell_pct": 0.1,
+                "stamp_buy_pct": 0.015,
+                "exchange_txn_pct_per_side": 0.00297,
+                "sebi_pct_per_side": 0.0001,
+                "gst_pct": 18.0,
+                "dp_charges_inr_per_sell": 15.93,
+            },
+            "intraday": {
+                "brokerage_pct_per_side": 0.03,
+                "stt_buy_pct": 0.0,
+                "stt_sell_pct": 0.025,
+                "stamp_buy_pct": 0.003,
+                "exchange_txn_pct_per_side": 0.00297,
+                "sebi_pct_per_side": 0.0001,
+                "gst_pct": 18.0,
+                "dp_charges_inr_per_sell": 0.0,
+            },
+        },
         "max_symbols": 200,
         "lookback_high_bars": 60,
         "coil_bars": 10,
@@ -50,6 +73,44 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
         except Exception:
             pass
     return defaults
+
+
+def compute_round_trip_cost_per_share(
+    entry_px: float,
+    exit_px: float,
+    qty: float,
+    cfg: Dict[str, Any],
+    mode: Optional[str] = None,
+) -> float:
+    """Compute itemized NSE round-trip transaction cost per share for delivery or intraday."""
+    models = cfg.get("cost_models")
+    trade_mode = str(mode or cfg.get("trade_mode") or "delivery").lower()
+    if isinstance(models, dict) and isinstance(models.get(trade_mode), dict):
+        m = models[trade_mode]
+        brok_rate = float(m.get("brokerage_pct_per_side", 0.0)) / 100.0
+        stt_buy = float(m.get("stt_buy_pct", 0.0)) / 100.0
+        stt_sell = float(m.get("stt_sell_pct", 0.0)) / 100.0
+        stamp_buy = float(m.get("stamp_buy_pct", 0.0)) / 100.0
+        exch_rate = float(m.get("exchange_txn_pct_per_side", 0.00297)) / 100.0
+        sebi_rate = float(m.get("sebi_pct_per_side", 0.0001)) / 100.0
+        gst_rate = float(m.get("gst_pct", 18.0)) / 100.0
+        dp_inr = float(m.get("dp_charges_inr_per_sell", 0.0))
+
+        buy_val = entry_px * qty
+        sell_val = exit_px * qty
+        brokerage = (buy_val + sell_val) * brok_rate
+        stt = buy_val * stt_buy + sell_val * stt_sell
+        stamp = buy_val * stamp_buy
+        exch = (buy_val + sell_val) * exch_rate
+        sebi = (buy_val + sell_val) * sebi_rate
+        gst = (brokerage + exch + sebi) * gst_rate
+        dp = dp_inr if qty > 0 else 0.0
+        total_inr = brokerage + stt + stamp + exch + sebi + gst + dp
+        return total_inr / qty if qty > 0 else 0.0
+
+    # Legacy single-percentage fallback
+    cost_pct = float(cfg.get("round_trip_cost_pct", 0.25)) / 100.0
+    return (entry_px + exit_px) * 0.5 * cost_pct
 
 
 def _normalize_df(df: pd.DataFrame) -> Optional[pd.DataFrame]:
@@ -81,7 +142,10 @@ def backtest_symbol_df(symbol: str, df: pd.DataFrame, cfg: Dict[str, Any]) -> Li
     target_r = float(cfg.get("target_r", 2.0))
     max_hold = int(cfg.get("max_hold_bars", 20))
     slip = float(cfg.get("slippage_bps", 10)) / 10000.0
-    cost_pct = float(cfg.get("round_trip_cost_pct", 0.25)) / 100.0
+    capital = float(cfg.get("capital", 100000))
+    risk_pct = float(cfg.get("risk_per_trade_pct", 1.0)) / 100.0
+    trade_mode = str(cfg.get("trade_mode") or "delivery").lower()
+    horizons = [int(h) for h in (cfg.get("fixed_horizons") or [5, 10, 20]) if int(h) > 0]
 
     closes = data["close"].tolist()
     opens = data["open"].tolist()
@@ -151,9 +215,20 @@ def backtest_symbol_df(symbol: str, df: pd.DataFrame, cfg: Dict[str, Any]) -> Li
                 break
 
         gross_ret_ps = exit_px - entry_px
-        cost_ps = (entry_px + exit_px) * 0.5 * cost_pct
+        qty = max(1, int((capital * risk_pct) / risk_ps)) if risk_ps > 0 else 1
+        cost_ps = compute_round_trip_cost_per_share(entry_px, exit_px, qty, cfg, mode=trade_mode)
         net_ret_ps = gross_ret_ps - cost_ps
         r_mult = net_ret_ps / risk_ps
+
+        fixed_rets: Dict[str, Optional[float]] = {}
+        for h in horizons:
+            h_idx = entry_idx + h - 1
+            if h_idx < n:
+                h_exit = closes[h_idx] * (1.0 - slip)
+                h_cost = compute_round_trip_cost_per_share(entry_px, h_exit, qty, cfg, mode=trade_mode)
+                fixed_rets[f"ret_{h}d_pct"] = round(((h_exit - entry_px - h_cost) / entry_px) * 100.0, 2)
+            else:
+                fixed_rets[f"ret_{h}d_pct"] = None
 
         trades.append({
             "symbol": symbol,
@@ -165,9 +240,12 @@ def backtest_symbol_df(symbol: str, df: pd.DataFrame, cfg: Dict[str, Any]) -> Li
             "target": round(target_px, 2),
             "exit": round(exit_px, 2),
             "outcome": outcome,
+            "trade_mode": trade_mode,
+            "cost_per_share": round(cost_ps, 4),
             "r_mult": round(r_mult, 3),
             "ret_pct": round((net_ret_ps / entry_px) * 100.0, 2),
             "hold_bars": exit_idx - entry_idx + 1,
+            **fixed_rets,
         })
         # Advance past exit bar to prevent overlapping duplicate trades on same symbol
         i = exit_idx + 1
@@ -211,6 +289,18 @@ def summarize_trades(trades: List[Dict[str, Any]], cfg: Dict[str, Any]) -> Dict[
     pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (None if n_tr == 0 else 99.0)
     total_ret = round((equity / capital - 1.0) * 100.0, 2)
 
+    horizons = [int(h) for h in (cfg.get("fixed_horizons") or [5, 10, 20]) if int(h) > 0]
+    fixed_horizon_summary: Dict[str, Dict[str, Any]] = {}
+    for h in horizons:
+        key = f"ret_{h}d_pct"
+        vals = [float(t[key]) for t in ordered if t.get(key) is not None]
+        fixed_horizon_summary[f"{h}d"] = {
+            "count": len(vals),
+            "win_rate_pct": round(sum(1 for v in vals if v > 0) / len(vals) * 100.0, 1) if vals else None,
+            "avg_ret_pct": round(sum(vals) / len(vals), 2) if vals else None,
+            "median_ret_pct": round(statistics.median(vals), 2) if vals else None,
+        }
+
     return {
         "trades_count": n_tr,
         "wins": wins,
@@ -223,6 +313,7 @@ def summarize_trades(trades: List[Dict[str, Any]], cfg: Dict[str, Any]) -> Dict[
         "starting_capital": capital,
         "final_equity": round(equity, 2),
         "total_return_pct": total_ret,
+        "fixed_horizon_summary": fixed_horizon_summary,
         "recent_trades": list(reversed(ordered[-20:])),
     }
 
@@ -250,11 +341,13 @@ def run_offline_backtest(config_path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, A
         "mode": "offline_only",
         "symbols_tested": tested_syms,
         "config": {
+            "trade_mode": cfg.get("trade_mode"),
             "target_r": cfg.get("target_r"),
             "max_hold_bars": cfg.get("max_hold_bars"),
+            "fixed_horizons": cfg.get("fixed_horizons"),
             "risk_per_trade_pct": cfg.get("risk_per_trade_pct"),
             "slippage_bps": cfg.get("slippage_bps"),
-            "round_trip_cost_pct": cfg.get("round_trip_cost_pct"),
+            "cost_models": cfg.get("cost_models"),
             "lookback_high_bars": cfg.get("lookback_high_bars"),
             "coil_bars": cfg.get("coil_bars"),
             "max_coil_width_pct": cfg.get("max_coil_width_pct"),

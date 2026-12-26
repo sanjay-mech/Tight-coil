@@ -3,8 +3,31 @@
   "risk_per_trade_pct": 1.0,
   "target_r": 2.0,
   "max_hold_bars": 20,
+  "fixed_horizons": [5, 10, 20],
+  "trade_mode": "delivery",
   "slippage_bps": 10,
-  "round_trip_cost_pct": 0.25,
+  "cost_models": {
+    "delivery": {
+      "brokerage_pct_per_side": 0.0,
+      "stt_buy_pct": 0.1,
+      "stt_sell_pct": 0.1,
+      "stamp_buy_pct": 0.015,
+      "exchange_txn_pct_per_side": 0.00297,
+      "sebi_pct_per_side": 0.0001,
+      "gst_pct": 18.0,
+      "dp_charges_inr_per_sell": 15.93
+    },
+    "intraday": {
+      "brokerage_pct_per_side": 0.03,
+      "stt_buy_pct": 0.0,
+      "stt_sell_pct": 0.025,
+      "stamp_buy_pct": 0.003,
+      "exchange_txn_pct_per_side": 0.00297,
+      "sebi_pct_per_side": 0.0001,
+      "gst_pct": 18.0,
+      "dp_charges_inr_per_sell": 0.0
+    }
+  },
   "max_symbols": 200,
   "lookback_high_bars": 60,
   "coil_bars": 10,

@@ -271,6 +271,24 @@ def _safe_float(val: Any, ndigits: int = 2) -> Optional[float]:
     return round(f, ndigits)
 
 
+def _sanitize_json_value(obj: Any) -> Any:
+    """Recursively replace non-finite floats (NaN, Infinity, -Infinity) with None."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_json_value(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_json_value(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [_sanitize_json_value(v) for v in obj]
+    return obj
+
+
+def _json_dumps_strict(obj: Any, **kwargs: Any) -> str:
+    """Serialize JSON strictly with allow_nan=False after converting non-finite floats to null."""
+    return json.dumps(_sanitize_json_value(obj), allow_nan=False, **kwargs)
+
+
 def _round_tick(val: Any, tick: float = NSE_PRICE_TICK) -> Optional[float]:
     """Round an NSE equity price cleanly to tick size (0.05 INR)."""
     f = _safe_float(val, 4)
@@ -488,7 +506,7 @@ def eval_to_dict(
         "dist_to_breakout_pct": round(float(ev.dist_to_breakout_pct), 2),
         "coil_width_pct": round(float(ev.coil_width_pct), 2),
         "coil_bars": int(ev.coil_bars),
-        "contraction_ratio": round(float(ev.contraction_ratio), 2),
+        "contraction_ratio": _safe_float(ev.contraction_ratio, 2),
         "rvol_ratio": _safe_float(ev.rvol_ratio, 2),
         "rsi14": _safe_float(ev.rsi14, 1),
         "rs_nifty_pct": _safe_float((rs_map or {}).get(ev.symbol), 2),
@@ -513,8 +531,12 @@ def eval_to_dict(
     trend_detail = str((ev.rule_details or {}).get("trend") or "")
     if "(young<" in trend_detail:
         row["short_history_tag"] = "EMA21"
+        row["history_type"] = "young_ema21"
     elif "(IPO<" in trend_detail:
         row["short_history_tag"] = "EMA50"
+        row["history_type"] = "short_ema50"
+    else:
+        row["history_type"] = "full"
     if include_rule_details:
         row["rule_details"] = dict(ev.rule_details)
     return row
@@ -877,6 +899,7 @@ def compute_signal_outcomes(
             "sl_hits": 0,
         },
         "by_timeframe": {},
+        "by_history_type": {},
         "forward_trades": [],
     }
     if not csv_path.exists():
@@ -906,6 +929,8 @@ def compute_signal_outcomes(
     df_cache: Dict[Tuple[str, str], pd.DataFrame] = {}
     outcomes_by_key: Dict[Tuple[str, str, str], Dict[str, Optional[float]]] = {}
     stats_bucket: Dict[str, Dict[str, List[float]]] = {}
+    history_bucket: Dict[str, Dict[str, List[float]]] = {}
+    min_bars_cfg = int(cfg.get("min_bars", 210))
     forward_trades: List[Dict[str, Any]] = []
     gains_7d_all: List[float] = []
     peaks_7d_all: List[float] = []
@@ -953,17 +978,32 @@ def compute_signal_outcomes(
             continue
 
         row_res: Dict[str, Optional[float]] = {}
+        bars_at_sig = pos + 1
+        if tf in ("1d", "1w", "1h") and bars_at_sig < 50:
+            hist_type = "young_ema21"
+            hist_tag: Optional[str] = "EMA21"
+        elif tf in ("1d", "1w", "1h") and bars_at_sig < min_bars_cfg:
+            hist_type = "short_ema50"
+            hist_tag = "EMA50"
+        else:
+            hist_type = "full"
+            hist_tag = None
+
         bkt = stats_bucket.setdefault(tf, {f"{h}b": [] for h in horizons} | {"mdd10b": []})
+        hbkt = history_bucket.setdefault(hist_type, {f"{h}b": [] for h in horizons} | {"mdd10b": [], "count": []})
+        hbkt["count"].append(1.0)
         for h in horizons:
             if pos + h < len(df):
                 ret_h = (float(df["close"].iloc[pos + h]) / entry_px - 1.0) * 100.0
                 row_res[f"ret_{h}b_pct"] = round(ret_h, 2)
                 bkt[f"{h}b"].append(ret_h)
+                hbkt[f"{h}b"].append(ret_h)
         if pos + 1 < len(df):
             fwd_lows = df["low"].iloc[pos + 1 : pos + 11]
             if not fwd_lows.empty:
                 mdd = (float(fwd_lows.min()) / entry_px - 1.0) * 100.0
                 bkt["mdd10b"].append(mdd)
+                hbkt["mdd10b"].append(mdd)
             row_res["ret_latest_pct"] = round((float(df["close"].iloc[-1]) / entry_px - 1.0) * 100.0, 2)
         outcomes_by_key[(ts_raw, tf, sym)] = row_res
 
@@ -1062,6 +1102,8 @@ def compute_signal_outcomes(
                 "hit_day": hit_day,
                 "outcome": hit_status,
                 "confirmed": str(r.get("confirmed", "True")).strip(),
+                "history_type": hist_type,
+                "short_history_tag": hist_tag,
             }
         )
 
@@ -1114,11 +1156,32 @@ def compute_signal_outcomes(
         "target_hits": target_hits_cnt,
         "sl_hits": sl_hits_cnt,
     }
+    by_hist_out: Dict[str, Any] = {}
+    for ht, hbkt in history_bucket.items():
+        hz_out: Dict[str, Any] = {}
+        for h in horizons:
+            vals = hbkt[f"{h}b"]
+            if not vals:
+                continue
+            wins = sum(1 for v in vals if v > 0)
+            hz_out[f"{h}b"] = {
+                "count": len(vals),
+                "win_rate_pct": round(wins / len(vals) * 100.0, 1),
+                "avg_ret_pct": round(statistics.mean(vals), 2),
+                "med_ret_pct": round(statistics.median(vals), 2),
+            }
+        by_hist_out[ht] = {
+            "count": int(len(hbkt["count"])),
+            "horizons": hz_out,
+            "avg_mdd_10b_pct": round(statistics.mean(hbkt["mdd10b"]), 2) if hbkt["mdd10b"] else None,
+        }
+
     forward_trades.sort(key=lambda x: (x["timestamp"], x["symbol"]), reverse=True)
     return {
         "evaluated_signals": len(outcomes_by_key),
         "overall": overall,
         "by_timeframe": by_tf_out,
+        "by_history_type": by_hist_out,
         "forward_trades": forward_trades,
     }
 
@@ -1720,7 +1783,7 @@ def run_export(
                 early_entry_map=early_entry_map,
             )
             chart_path = charts_dir / f"{_safe_filename(sym)}.json"
-            _safe_write_text(chart_path, json.dumps(chart_payload, separators=(",", ":")))
+            _safe_write_text(chart_path, _json_dumps_strict(chart_payload, separators=(",", ":")))
             exported_charts += 1
         try:
             import companion_signals as _cs
@@ -1786,7 +1849,7 @@ def run_export(
             cfg=snap_cfg,
         )
     else:
-        _safe_write_text(summary_path, json.dumps(summary_payload, separators=(",", ":")))
+        _safe_write_text(summary_path, _json_dumps_strict(summary_payload, separators=(",", ":")))
 
     step_summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if step_summary_path:
@@ -1903,14 +1966,14 @@ def trim_existing_site_exports(output_dir: Path, max_bars: int = DEFAULT_CHART_B
     if sum_path.exists():
         sd = json.loads(sum_path.read_text(encoding="utf-8"))
         trim_summary_payload(sd)
-        _safe_write_text(sum_path, json.dumps(sd, separators=(",", ":")))
+        _safe_write_text(sum_path, _json_dumps_strict(sd, separators=(",", ":")))
     charts_dir = output_dir / "charts"
     count = 0
     if charts_dir.exists():
         for cp in charts_dir.glob("*.json"):
             cd = json.loads(cp.read_text(encoding="utf-8"))
             trim_chart_payload(cd, max_bars=max_bars)
-            _safe_write_text(cp, json.dumps(cd, separators=(",", ":")))
+            _safe_write_text(cp, _json_dumps_strict(cd, separators=(",", ":")))
             count += 1
     return {"trimmed_charts": count, "max_bars": max_bars}
 
@@ -1925,24 +1988,28 @@ def _load_telegram_market_context(output_dir: Path, html_mode: bool = False) -> 
         if mm_path.exists():
             mm_doc = json.loads(mm_path.read_text(encoding="utf-8"))
             hist = mm_doc.get("history") or []
-            mm_val = mm_doc.get("mm_today")
+            use_pct = str(mm_doc.get("active_metric") or "") == "mm_up_pct"
+            mm_val = mm_doc.get("mm_up_pct") if use_pct else mm_doc.get("mm_today")
+            if mm_val is None:
+                mm_val = mm_doc.get("mm_today")
             if mm_val is None and isinstance(mm_doc.get("today"), dict):
-                mm_val = mm_doc["today"].get("mm")
+                mm_val = mm_doc["today"].get("mm_up_pct" if use_pct else "mm")
             if mm_val is None and hist and isinstance(hist[-1], dict):
-                mm_val = hist[-1].get("mm")
+                mm_val = hist[-1].get("mm_up_pct" if use_pct else "mm")
             if mm_val is not None:
                 v = float(mm_val)
-                if v >= 25:
-                    regime = "Strong · Size up"
-                elif v >= 15:
-                    regime = "Healthy · Normal"
-                elif v >= 12:
-                    regime = "Selective · Half size"
-                elif v >= 9.5:
-                    regime = "Weak · Small"
+                z_name = mm_doc.get("zone")
+                z_act = mm_doc.get("zone_action")
+                if z_name and z_act:
+                    regime = f"{z_name} · {z_act}"
+                elif z_name:
+                    regime = str(z_name)
                 else:
-                    regime = "Very weak · Cash"
-                parts.append(f"MM <b>{v:.2f}</b> ({regime})" if html_mode else f"MM {v:.2f} ({regime})")
+                    from sector_export import classify_mm_zone
+                    z_info = classify_mm_zone(v)
+                    regime = f"{z_info['zone']} · {z_info['zone_action']}"
+                lbl = f"MM% {v:.2f}%" if use_pct and mm_doc.get("mm_up_pct") is not None else f"MM {v:.2f}"
+                parts.append(f"{lbl.replace(' ', ' <b>', 1)}</b> ({regime})" if html_mode else f"{lbl} ({regime})")
     except Exception:
         pass
     try:

@@ -777,7 +777,7 @@ def fetch_nse_young_ipo_symbols(
             }
             resolved_meta.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
         except Exception as exc:
-            log.warning("Could not write Young IPO metadata to %s: %s", resolved_meta, exc)
+            logger.warning("Could not write Young IPO metadata to %s: %s", resolved_meta, exc)
     return unique_syms
 
 
@@ -2034,7 +2034,7 @@ class YFinanceProvider(MarketDataProvider):
                     if raw is None or raw.empty:
                         consecutive_empty_batches += 1
                         if consecutive_empty_batches >= 3:
-                            log.warning("yfinance %s: 3 consecutive empty/401 batches; stopping prefetch early to preserve cached data", tf)
+                            logger.warning("yfinance %s: 3 consecutive empty/401 batches; stopping prefetch early to preserve cached data", tf)
                             break
                     else:
                         consecutive_empty_batches = 0

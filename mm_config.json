@@ -1,0 +1,73 @@
+{
+  "active_metric": "mm_up_pct",
+  "move_threshold_pct": 4.5,
+  "window_days": 10,
+  "min_periods": 5,
+  "min_turnover_cr": 1.0,
+  "min_coverage_ratio": 0.80,
+  "split_jump_guard_pct": 40.0,
+  "zones": [
+    {
+      "name": "Strong",
+      "min": 6.59,
+      "note": "Broad thrust across multiple sectors",
+      "action": "Size up"
+    },
+    {
+      "name": "Healthy",
+      "min": 5.28,
+      "note": "Constructive momentum participation",
+      "action": "Normal"
+    },
+    {
+      "name": "Moderate",
+      "min": 4.88,
+      "note": "Selective setups working",
+      "action": "Half size"
+    },
+    {
+      "name": "Cautious",
+      "min": 3.71,
+      "note": "Narrow participation, keep risk tight",
+      "action": "Small"
+    },
+    {
+      "name": "Very weak",
+      "min": -9999.0,
+      "note": "Choppy / defensive conditions",
+      "action": "Cash"
+    }
+  ],
+  "legacy_zones": [
+    {
+      "name": "Strong",
+      "min": 25.0,
+      "note": "Broad thrust across multiple sectors",
+      "action": "Size up"
+    },
+    {
+      "name": "Healthy",
+      "min": 15.0,
+      "note": "Constructive momentum participation",
+      "action": "Normal"
+    },
+    {
+      "name": "Moderate",
+      "min": 12.0,
+      "note": "Selective setups working",
+      "action": "Half size"
+    },
+    {
+      "name": "Cautious",
+      "min": 9.5,
+      "note": "Narrow participation, keep risk tight",
+      "action": "Small"
+    },
+    {
+      "name": "Very weak",
+      "min": -9999.0,
+      "note": "Choppy / defensive conditions",
+      "action": "Cash"
+    }
+  ]
+}

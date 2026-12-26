@@ -229,7 +229,7 @@ class RuleEval:
     breakout_level: float
     coil_width_pct: float
     coil_bars: int
-    contraction_ratio: float
+    contraction_ratio: Optional[float]
     strong_close_ratio: float
     vol_ratio: float
     passed_required: bool
@@ -696,7 +696,7 @@ def evaluate_bar_at(
     max_valid_k = min(coil_k, max(min_k, idx - 5) if timeframe in ("1d", "1h") and idx < base_bars + min_k else (idx - base_bars))
     fallback_k = max(min_k, max_valid_k)
 
-    def _eval_coil_window(k: int) -> Tuple[pd.DataFrame, pd.DataFrame, float, float, float, float, float, bool, bool]:
+    def _eval_coil_window(k: int) -> Tuple[pd.DataFrame, pd.DataFrame, float, float, float, Optional[float], float, bool, bool]:
         c_df = df_ind.iloc[idx - k : idx]
         b_start = max(0, idx - k - base_bars)
         b_df = df_ind.iloc[b_start : idx - k]
@@ -706,8 +706,9 @@ def evaluate_bar_at(
         r_ok = c_w <= max_coil_pct
         c_m = float(c_df[metric_col].mean())
         b_m = float(b_df[metric_col].mean()) if not b_df.empty else 0.0
-        contr = c_m / b_m if b_m > 0 else float("inf")
-        k_ok = contr < max_contraction
+        raw_contr = c_m / b_m if b_m > 0 else None
+        contr: Optional[float] = raw_contr if (raw_contr is not None and math.isfinite(raw_contr)) else None
+        k_ok = bool(contr is not None and contr < max_contraction)
         return c_df, b_df, c_hi, c_lo, c_w, contr, float(c_df["high"].min()), r_ok, k_ok
 
     chosen = None
@@ -727,7 +728,11 @@ def evaluate_bar_at(
     coil, baseline, coil_high, coil_low, coil_width_pct, contraction_ratio, coil_high_min, coil_range_ok, coil_contract_ok = res_k
     coil_k = chosen_k
     coil_range_detail = f"actual={coil_width_pct:.2f}%, need <= {max_coil_pct:.1f}% ({coil_k}b)"
-    contract_detail = f"actual={contraction_ratio:.2f}, need < {max_contraction:.2f}"
+    contract_detail = (
+        f"actual={contraction_ratio:.2f}, need < {max_contraction:.2f}"
+        if contraction_ratio is not None
+        else f"actual=N/A (baseline range 0), need < {max_contraction:.2f}"
+    )
 
     # Volume check (optional flag): on forming bars, prefer time-of-day adjusted RVol from 15m cumulative volume
     vol_avg = float(row["vol_avg20"]) if pd.notna(row["vol_avg20"]) else 0.0
@@ -835,7 +840,7 @@ def evaluate_bar_at(
     # Structural tightness readiness (0-4): quiet coil absorption + tight contraction + compact box + EMA9 hug.
     # Breakout volume is intentionally excluded from Ready n/4 (checked via vol_ratio/rvol_ratio separately).
     readiness_score = (
-        int(contraction_ratio <= 0.85)
+        int(contraction_ratio is not None and contraction_ratio <= 0.85)
         + int(coil_width_pct <= max_coil_pct * 0.80)
         + int(coil_dry_vol)
         + int(hug_frac >= float(bonus_cfg["ema_hug_min_fraction"]))
@@ -1213,16 +1218,17 @@ def format_scan_report(
             lines.append("No stocks passed all required rules.")
 
         coil_watch = [e for e in results_by_tf.get(tf, []) if e.is_coiling_watchlist]
-        coil_watch.sort(key=lambda e: (-e.readiness_score, e.dist_to_breakout_pct, e.contraction_ratio))
+        coil_watch.sort(key=lambda e: (-e.readiness_score, e.dist_to_breakout_pct, e.contraction_ratio if e.contraction_ratio is not None else float("inf")))
         lines.append(f"  Coiling Watchlist ({len(coil_watch)}, ready within {cfg.get('watchlist_max_dist_pct', 2.0):.1f}% of trigger):")
         if coil_watch:
             for e in coil_watch:
                 dry_tag = f"DryVol({e.coil_vol_ratio:.2f}x)" if e.coil_dry_vol else f"Vol({e.coil_vol_ratio:.2f}x)"
+                contr_str = f"{e.contraction_ratio:.2f}" if e.contraction_ratio is not None else "N/A"
                 lines.append(
                     f"    {e.symbol:<12} Close={e.close:.2f} Trigger={e.breakout_level:.2f} "
                     f"Stop={e.coil_low:.2f} (Risk={e.risk_pct:.2f}%) "
                     f"({e.dist_to_breakout_pct:.2f}% away) CoilW={e.coil_width_pct:.2f}% "
-                    f"Contr={e.contraction_ratio:.2f} Ready={e.readiness_score}/4 {dry_tag}"
+                    f"Contr={contr_str} Ready={e.readiness_score}/4 {dry_tag}"
                 )
         else:
             lines.append("    None")
@@ -2211,7 +2217,7 @@ def run_parameter_sweep(
 
         for c_max in SWEEP_GRID["contraction_ratios"]:
             for w_max in SWEEP_GRID["coil_widths_by_tf"][tf]:
-                matched = [r for r in base_records if r["contr"] < c_max and r["coil_w"] <= w_max]
+                matched = [r for r in base_records if r["contr"] is not None and r["contr"] < c_max and r["coil_w"] <= w_max]
                 h1 = [r["ret_5"] for r in matched if mid_ts is None or r["ts"] < mid_ts]
                 h2 = [r["ret_5"] for r in matched if mid_ts is not None and r["ts"] >= mid_ts]
                 all_r = [r["ret_5"] for r in matched]

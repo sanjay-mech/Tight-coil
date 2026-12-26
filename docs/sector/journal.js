@@ -402,9 +402,12 @@
       app()?.fetchSectorJson?.("rs").catch(() => null),
       app()?.fetchSectorJson?.("market_momentum").catch(() => null),
     ]).catch(() => [null, null, null]);
-    const currentMm = Number.isFinite(Number(mmData?.mm_today))
-      ? Number(mmData.mm_today)
-      : (Number.isFinite(Number(window.__tcLatestMm)) ? Number(window.__tcLatestMm) : null);
+    const usePctMm = mmData?.active_metric === "mm_up_pct" && Number.isFinite(Number(mmData?.mm_up_pct));
+    const currentMm = usePctMm
+      ? Number(mmData.mm_up_pct)
+      : Number.isFinite(Number(mmData?.mm_today))
+        ? Number(mmData.mm_today)
+        : (Number.isFinite(Number(window.__tcLatestMm)) ? Number(window.__tcLatestMm) : null);
 
     // Cache 10 EMA per open profitable symbol from data/charts/<SYM>.json (non-blocking if missing)
     const ema10Cache = (window.__tcJournalEma10Cache = window.__tcJournalEma10Cache || {});

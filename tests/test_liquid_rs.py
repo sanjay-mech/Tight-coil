@@ -48,3 +48,54 @@ def test_liquid_only_rs_ranks_within_liquid_set_and_marks_illiquid_not_rated():
     )
     assert len(sectors["top_sectors"]) == 1
     assert sectors["top_sectors"][0]["sector"] == "IT Services"
+
+
+def test_short_history_rs_ranked_separately_and_marked_provisional():
+    idx = pd.bdate_range(end="2026-12-15", periods=260).strftime("%Y-%m-%d")
+    # 2 full-year stocks (260 bars) + 2 short-history stocks (80 bars) + 1 too-short stock (30 bars)
+    # SHORT_ROCKET surges massively, but must NOT push FULL_HI down from RS 99.
+    full_lo = [100.0 + i * 0.05 for i in range(260)]
+    full_hi = [100.0 + i * 0.25 for i in range(260)]
+    short_lo = [None] * 180 + [100.0 + i * 0.02 for i in range(80)]
+    short_rocket = [None] * 180 + [100.0 + i * 5.0 for i in range(80)]
+    too_short = [None] * 230 + [100.0 + i * 1.0 for i in range(30)]
+
+    df = pd.DataFrame(
+        {
+            "FULL_LO": full_lo,
+            "FULL_HI": full_hi,
+            "SHORT_LO": short_lo,
+            "SHORT_ROCKET": short_rocket,
+            "TOO_SHORT": too_short,
+        },
+        index=idx,
+    )
+    res = sector_export.compute_live_rs_payload(
+        df,
+        sector_map={"symbols": {}, "industries": {}},
+        existing_rs={},
+        asof_ymd="2026-12-15",
+        liquid_only=False,
+    )
+
+    assert res["rated_full_count"] == 2
+    assert res["rated_provisional_count"] == 2
+    assert res["rated_count"] == 4
+
+    # Full-year pool ranked independently (SHORT_ROCKET does not distort FULL_HI)
+    assert res["stocks"]["FULL_HI"]["rs"] == 99
+    assert res["stocks"]["FULL_LO"]["rs"] == 1
+    assert res["stocks"]["FULL_HI"]["rs_status"] == "rated"
+    assert res["stocks"]["FULL_HI"]["rs_provisional"] is False
+
+    # Short-history pool ranked independently and marked provisional
+    assert res["stocks"]["SHORT_ROCKET"]["rs"] == 99
+    assert res["stocks"]["SHORT_LO"]["rs"] == 1
+    assert res["stocks"]["SHORT_ROCKET"]["rs_status"] == "provisional"
+    assert res["stocks"]["SHORT_ROCKET"]["rs_provisional"] is True
+    assert res["stocks"]["SHORT_ROCKET"]["rs_history_bars"] == 80
+
+    # Too-short stock (< 60 bars) remains not_rated
+    assert res["stocks"]["TOO_SHORT"]["rs"] is None
+    assert res["stocks"]["TOO_SHORT"]["rs_status"] == "not_rated"
+    assert res["stocks"]["TOO_SHORT"]["rs_provisional"] is False

@@ -285,13 +285,20 @@
               </div>`;
             }
             const s30 = mmData.series_30d;
-            const mmNow = Number(mmData.mm_today || 0);
-            const brNow = Number(mmData.breadth || 0);
-            const brLabel = brNow >= 0.60 ? "Strong" : brNow >= 0.45 ? "Mixed" : "Weak";
-            const regimeName = mmNow >= 25.0 ? "Broad Thrust" : mmNow >= 15.0 ? "Constructive" : mmNow >= 12.0 ? "Moderate" : mmNow >= 9.5 ? "Selective" : "Defensive";
-            const regimeCls = mmNow >= 15.0 ? "is-sup" : mmNow >= 9.5 ? "is-mix" : "is-cau";
+            const usePct = mmData.active_metric === "mm_up_pct" && mmData.mm_up_pct != null;
+            const metricKey = usePct ? "mm_up_pct" : "mm";
+            const mmNow = usePct
+              ? (Number.isFinite(Number(mmData.mm_up_pct)) ? Number(mmData.mm_up_pct) : null)
+              : (mmData.mm_today != null && Number.isFinite(Number(mmData.mm_today)) ? Number(mmData.mm_today) : null);
+            const brNow = mmData.breadth != null && Number.isFinite(Number(mmData.breadth)) ? Number(mmData.breadth) : null;
+            const brLabel = brNow == null ? "N/A" : brNow >= 0.60 ? "Strong" : brNow >= 0.45 ? "Mixed" : "Weak";
+            const regimeName = mmData.zone || "N/A";
+            const zHealthy = usePct ? 5.28 : 15.0;
+            const zCautious = usePct ? 3.71 : 9.5;
+            const regimeCls = mmNow == null ? "is-mix" : mmNow >= zHealthy ? "is-sup" : mmNow >= zCautious ? "is-mix" : "is-cau";
 
-            const maxMm = Math.max(30, ...s30.map((d) => Number(d.mm || 0))) + 2;
+            const baseMinMax = usePct ? 10 : 30;
+            const maxMm = Math.max(baseMinMax, ...s30.map((d) => Number(d[metricKey] || 0))) + (usePct ? 1 : 2);
             const svgW = 720;
             const svgH = 210;
             const padL = 12;
@@ -303,14 +310,20 @@
             const yP = (v) => padT + ((maxMm - Math.max(0, Math.min(maxMm, v))) / maxMm) * plotH;
             const xP = (i) => (s30.length <= 1 ? padL : padL + (i / (s30.length - 1)) * plotW);
 
-            const bands = [
+            const bands = usePct ? [
+              { lo: 6.59, hi: maxMm, fill: "rgba(234, 148, 70, 0.34)" },
+              { lo: 5.28, hi: 6.59, fill: "rgba(110, 198, 154, 0.30)" },
+              { lo: 4.88, hi: 5.28, fill: "rgba(120, 180, 232, 0.28)" },
+              { lo: 3.71, hi: 4.88, fill: "rgba(232, 130, 130, 0.28)" },
+              { lo: 0, hi: 3.71, fill: "rgba(160, 160, 155, 0.20)" },
+            ] : [
               { lo: 25.0, hi: maxMm, fill: "rgba(234, 148, 70, 0.34)" },
               { lo: 15.0, hi: 25.0, fill: "rgba(110, 198, 154, 0.30)" },
               { lo: 12.0, hi: 15.0, fill: "rgba(120, 180, 232, 0.28)" },
               { lo: 9.5, hi: 12.0, fill: "rgba(232, 130, 130, 0.28)" },
               { lo: 0, hi: 9.5, fill: "rgba(160, 160, 155, 0.20)" },
             ];
-            const pts = s30.map((d, i) => `${xP(i).toFixed(1)},${yP(Number(d.mm || 0)).toFixed(1)}`).join(" ");
+            const pts = s30.map((d, i) => `${xP(i).toFixed(1)},${yP(Number(d[metricKey] || 0)).toFixed(1)}`).join(" ");
             const labelIdxs = [0, 5, 11, 17, 23, s30.length - 1].filter((v, idx, a) => v >= 0 && v < s30.length && a.indexOf(v) === idx);
 
             const mmSvg = `
@@ -323,10 +336,11 @@
                 <polyline fill="none" stroke="var(--ink, #111)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
                 ${labelIdxs.map((idx) => {
                   const d = s30[idx];
+                  const val = d[metricKey];
                   const cx = xP(idx);
-                  const cy = yP(Number(d.mm || 0));
+                  const cy = yP(Number(val || 0));
                   return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.8" fill="var(--ink, #111)" />
-                    <text x="${cx.toFixed(1)}" y="${Math.max(12, cy - 6).toFixed(1)}" text-anchor="${idx === 0 ? "start" : idx === s30.length - 1 ? "end" : "middle"}" font-size="10" font-weight="700" fill="var(--ink, #111)">${fmtNum(d.mm, 1)}</text>
+                    <text x="${cx.toFixed(1)}" y="${Math.max(12, cy - 6).toFixed(1)}" text-anchor="${idx === 0 ? "start" : idx === s30.length - 1 ? "end" : "middle"}" font-size="10" font-weight="700" fill="var(--ink, #111)">${fmtNum(val, 1)}${usePct ? "%" : ""}</text>
                     <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="${idx === 0 ? "start" : idx === s30.length - 1 ? "end" : "middle"}" font-size="10" fill="var(--ink-3)">${esc(String(d.date || "").slice(5))}</text>`;
                 }).join("")}
               </svg>
@@ -344,11 +358,11 @@
                 <div>
                   <div class="eyebrow">MARKET MOMENTUM &middot; 30-SESSION VIEW &middot; CLOSE-BASIS</div>
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 6px;">
-                    <span class="sw-glance-pill">${esc(mmData.zone || "Very weak")}</span>
+                    <span class="sw-glance-pill">${esc(mmData.zone || "N/A")}</span>
                     <span class="sw-glance-pill">${esc(mmData.zone_note || "")}</span>
                   </div>
-                  <div class="eyebrow">MM TODAY (10D SUM OF 4.5%+ MOVERS &divide; 100)</div>
-                  <div class="sw-mm-big">${fmtNum(mmNow, 2)}</div>
+                  <div class="eyebrow">${usePct ? "MM% TODAY (10D AVG % OF 4.5%+ MOVERS)" : "MM TODAY (10D SUM OF 4.5%+ MOVERS &divide; 100)"}</div>
+                  <div class="sw-mm-big">${fmtNum(mmNow, 2)}${usePct ? "%" : ""}</div>
                 </div>
                 <div class="sw-mm-regime-box ${regimeCls}">
                   <div class="eyebrow">NEXT-SESSION CONTEXT</div>

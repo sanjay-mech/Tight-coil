@@ -1456,7 +1456,7 @@
           <div><span>RS Nifty:</span> ${r.rs_nifty_pct != null ? `${fmtNum(r.rs_nifty_pct)}%` : "-"}</div>
           <div><span>Sector:</span> ${esc(r.sector || "-")}</div>
           <div><span>CoilW%:</span> ${fmtNum(r.coil_width_pct)}%</div>
-          <div><span>Contr:</span> ${fmtNum(r.contraction_ratio)}</div>
+          <div><span>Contr:</span> ${r.contraction_ratio == null || !Number.isFinite(Number(r.contraction_ratio)) ? "N/A" : fmtNum(r.contraction_ratio)}</div>
           <div><span>DryVol:</span> ${r.coil_dry_vol ? "Yes" : "No"}</div>
           <div><span>Conf:</span> ${esc(r.confluence || "-")}</div>
           ${r.rvol_ratio != null ? `<div><span>RVol:</span> ${fmtNum(r.rvol_ratio)}x</div>` : ""}

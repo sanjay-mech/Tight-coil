@@ -538,17 +538,7 @@ def refresh_sector_data(
     preserving seeded JSONs cleanly for feeds/models that cannot be reproduced live.
     """
     sector_dir = Path(sector_dir)
-    holidays: Set[str] = set()
-    hol_path = sector_dir.parent / "nse_holidays.json"
-    if hol_path.exists():
-        try:
-            hdata = json.loads(hol_path.read_text(encoding="utf-8"))
-            if isinstance(hdata, dict):
-                holidays = {str(x) for x in (hdata.get("holidays") or []) if x}
-            elif isinstance(hdata, list):
-                holidays = {str(x) for x in hdata if x}
-        except Exception:
-            holidays = set()
+    holidays = load_nse_holidays(sector_dir.parent.parent.parent / "nse_holidays.json")
 
     now = now_ist()
     d = trade_date or now.date()
@@ -838,7 +828,12 @@ def refresh_sector_data(
             except Exception as ipo_exc:
                 log.warning("IPO vs Main build skipped (%s)", ipo_exc)
             try:
-                mm_payload = compute_market_momentum_payload(close_df=close_df, asof_ymd=data_asof)
+                mm_payload = compute_market_momentum_payload(
+                    close_df=close_df,
+                    asof_ymd=data_asof,
+                    turnover_df=turnover_df if "turnover_df" in locals() else None,
+                    holidays=holidays,
+                )
                 if mm_payload and mm_payload.get("series_30d"):
                     _atomic_write_json(sector_dir / "market_momentum.json", mm_payload, compact=True)
                     summary["updated"].append("market_momentum.json")
@@ -1006,6 +1001,55 @@ def _load_tracked_sector_symbols(
     return sorted(s for s in syms if s)
 
 
+def detect_corporate_action_symbols(
+    existing: "pd.DataFrame",
+    recent: "pd.DataFrame",
+    today_ymd: Optional[str] = None,
+    rel_tol: float = 0.02,
+) -> List[str]:
+    """Return symbols whose already-closed overlapping closes shifted beyond rel_tol.
+
+    After a split or bonus, Yahoo retroactively adjusts historical Close values,
+    creating a mismatch on overlapping completed sessions against the cached parquet.
+    """
+    if existing is None or existing.empty or recent is None or recent.empty:
+        return []
+    common_cols = [c for c in recent.columns if c in existing.columns]
+    if not common_cols:
+        return []
+    common_idx = existing.index.intersection(recent.index)
+    if today_ymd:
+        common_idx = common_idx[common_idx < today_ymd]
+    if len(common_idx) == 0:
+        return []
+    if len(common_idx) >= 2:
+        last_common = common_idx.max()
+        check_idx = common_idx[common_idx < last_common]
+    else:
+        check_idx = common_idx
+    if len(check_idx) == 0:
+        return []
+
+    flagged: List[str] = []
+    for sym in common_cols:
+        old_s = existing.loc[check_idx, sym]
+        new_s = recent.loc[check_idx, sym]
+        for dt_key in check_idx:
+            old_v = old_s.get(dt_key)
+            new_v = new_s.get(dt_key)
+            if old_v is None or new_v is None:
+                continue
+            try:
+                old_f = float(old_v)
+                new_f = float(new_v)
+            except (TypeError, ValueError):
+                continue
+            if old_f > 0 and new_f > 0 and abs(new_f / old_f - 1.0) > rel_tol:
+                flagged.append(sym)
+                break
+    return flagged
+
+
 def fetch_sector_daily_closes(
     symbols: List[str],
     cache_dir: Path,
@@ -1033,7 +1077,9 @@ def fetch_sector_daily_closes(
     missing_syms = [s for s in symbols if s not in existing.columns]
     need_full = existing.empty or len(existing) < 245
 
-    if not need_full and not missing_syms and len(existing.index) > 0 and str(existing.index[-1]) >= today_ymd:
+    # Only skip refresh if we explicitly want cached-only; always refresh today's row
+    # so morning/intraday fetches never freeze stale intraday prices as today's close.
+    if not need_full and not missing_syms and len(existing.index) > 0 and str(existing.index[-1]) > today_ymd:
         return existing[[s for s in symbols if s in existing.columns]].tail(270)
 
     def _download_chunks(sym_list: List[str], period: str) -> pd.DataFrame:
@@ -1088,7 +1134,19 @@ def fetch_sector_daily_closes(
         combined = fresh if existing.empty else existing.combine_first(fresh)
     else:
         recent = _download_chunks(symbols, period="10d")
+        adjusted_syms = detect_corporate_action_symbols(existing, recent, today_ymd=today_ymd)
         combined = existing.copy() if recent.empty else recent.combine_first(existing)
+        if adjusted_syms:
+            log.info(
+                "Detected corporate-action close adjustment for %d symbol(s) (%s); re-downloading 1y history",
+                len(adjusted_syms),
+                ",".join(adjusted_syms[:10]),
+            )
+            full_adj = _download_chunks(adjusted_syms, period="1y")
+            if not full_adj.empty:
+                combined = combined.reindex(combined.index.union(full_adj.index)).sort_index()
+                for sym in full_adj.columns:
+                    combined[sym] = full_adj[sym]
         if missing_syms:
             extra = _download_chunks(missing_syms, period="1y")
             if not extra.empty:
@@ -1500,11 +1558,49 @@ def compute_live_rs_payload(
     liquid_symbols: Optional[Set[str]] = None,
     liquid_only: bool = True,
 ) -> Dict[str, Any]:
-    """Compute weighted multi-horizon RS (1-99 percentile) and 52W High% from 250d closes."""
+    """Compute weighted multi-horizon RS (1-99 percentile) and 52W High% from 250d closes.
+
+    Full-year stocks (>= 250 bars) and short-history stocks (60-249 bars) are
+    ranked in separate percentile pools so short-history stocks do not distort
+    full-year rankings. Short-history stocks use renormalized weights across
+    available horizons and are flagged ``rs_provisional=True`` /
+    ``rs_status="provisional"``.
+    """
+    FULL_YEAR_BARS = 250
+    MIN_RS_BARS = 60
+
+    def _assign_percentiles(scores: Dict[str, float]) -> Dict[str, int]:
+        if not scores:
+            return {}
+        ordered = sorted(scores.items(), key=lambda x: x[1])
+        n = len(ordered)
+        return {
+            sym: max(1, min(99, int(round(1 + (rank_idx / max(1, n - 1)) * 98))))
+            for rank_idx, (sym, _) in enumerate(ordered)
+        }
+
+    def _short_history_score(vals: List[float]) -> Optional[float]:
+        # Use only horizons actually supported by the stock's history, renormalizing weights
+        horizons = ((63, 0.4), (126, 0.2), (189, 0.2), (250, 0.2))
+        w_sum = 0.0
+        weighted = 0.0
+        for lookback, weight in horizons:
+            if len(vals) > lookback:
+                r = _ret_pct(vals, lookback)
+                if r is not None:
+                    weighted += weight * r
+                    w_sum += weight
+        if w_sum <= 0.0:
+            r_avail = _ret_pct(vals, len(vals) - 1)
+            return r_avail
+        return weighted / w_sum
+
     stocks = {k: dict(v) for k, v in (existing_rs.get("stocks") or {}).items()}
     sym_meta = sector_map.get("symbols") or {}
-    raw_scores_all: Dict[str, float] = {}
-    raw_scores_liquid: Dict[str, float] = {}
+    raw_full_all: Dict[str, float] = {}
+    raw_full_liquid: Dict[str, float] = {}
+    raw_short_all: Dict[str, float] = {}
+    raw_short_liquid: Dict[str, float] = {}
     liq_set = {str(s).upper() for s in liquid_symbols} if liquid_symbols else None
 
     for sym in close_df.columns:
@@ -1524,60 +1620,84 @@ def compute_live_rs_payload(
         row["close"] = round(cur, 2)
         row["chg_pct"] = chg_pct
         row["from_52w_pct"] = from_52
+        row["rs_history_bars"] = len(vals)
         if meta.get("industry") and meta["industry"] != "Other":
             row["sector"] = meta["industry"]
         if meta.get("sector") and meta["sector"] != "Other":
             row["parent_sector"] = meta["sector"]
         stocks[sym] = row
 
-        # IBD-style weighted relative strength across 3M/6M/9M/12M (requires >= 60 bars)
-        if len(vals) >= 60:
-            r3 = _ret_pct(vals, min(63, len(vals) - 1)) or 0.0
-            r6 = _ret_pct(vals, min(126, len(vals) - 1)) or r3
-            r9 = _ret_pct(vals, min(189, len(vals) - 1)) or r6
-            r12 = _ret_pct(vals, min(250, len(vals) - 1)) or r9
+        in_liq = liq_set is None or str(sym).upper() in liq_set
+        if len(vals) >= FULL_YEAR_BARS:
+            # IBD-style weighted relative strength across 3M/6M/9M/12M
+            r3 = _ret_pct(vals, 63) or 0.0
+            r6 = _ret_pct(vals, 126) or 0.0
+            r9 = _ret_pct(vals, 189) or 0.0
+            r12 = _ret_pct(vals, min(250, len(vals) - 1)) or 0.0
             score_val = 0.4 * r3 + 0.2 * r6 + 0.2 * r9 + 0.2 * r12
-            raw_scores_all[sym] = score_val
-            if liq_set is None or str(sym).upper() in liq_set:
-                raw_scores_liquid[sym] = score_val
+            raw_full_all[sym] = score_val
+            row["rs_provisional"] = False
+            if in_liq:
+                raw_full_liquid[sym] = score_val
+        elif len(vals) >= MIN_RS_BARS:
+            score_val = _short_history_score(vals)
+            if score_val is not None:
+                raw_short_all[sym] = score_val
+                row["rs_provisional"] = True
+                if in_liq:
+                    raw_short_liquid[sym] = score_val
+            else:
+                row["rs"] = None
+                row["rs_all"] = None
+                row["rs_provisional"] = False
+                row["rs_status"] = "not_rated"
         else:
             row["rs"] = None
             row["rs_all"] = None
+            row["rs_provisional"] = False
             row["rs_status"] = "not_rated"
 
+    all_rated_syms = set(raw_full_all) | set(raw_short_all)
     for sym, row in stocks.items():
-        if sym not in raw_scores_all:
+        if sym not in all_rated_syms:
             row["rs"] = None
             row["rs_all"] = None
+            row["rs_provisional"] = False
             row["rs_status"] = "not_rated"
 
-    if raw_scores_all:
-        ordered_all = sorted(raw_scores_all.items(), key=lambda x: x[1])
-        n_all = len(ordered_all)
-        for rank_idx, (sym, _) in enumerate(ordered_all):
-            pct_all = max(1, min(99, int(round(1 + (rank_idx / max(1, n_all - 1)) * 98))))
-            stocks[sym]["rs_all"] = pct_all
+    # Rank full-year and short-history stocks in separate pools (rs_all)
+    for sym, pct_all in _assign_percentiles(raw_full_all).items():
+        stocks[sym]["rs_all"] = pct_all
+    for sym, pct_all in _assign_percentiles(raw_short_all).items():
+        stocks[sym]["rs_all"] = pct_all
 
-    active_scores = raw_scores_liquid if (liquid_only and liq_set is not None) else raw_scores_all
-    for sym in raw_scores_all:
-        if sym not in active_scores:
+    active_full = raw_full_liquid if (liquid_only and liq_set is not None) else raw_full_all
+    active_short = raw_short_liquid if (liquid_only and liq_set is not None) else raw_short_all
+    active_all_syms = set(active_full) | set(active_short)
+
+    for sym in all_rated_syms:
+        if sym not in active_all_syms:
             stocks[sym]["rs"] = None
             stocks[sym]["rs_status"] = "not_rated"
 
-    if active_scores:
-        ordered = sorted(active_scores.items(), key=lambda x: x[1])
-        n = len(ordered)
-        for rank_idx, (sym, _) in enumerate(ordered):
-            pct = max(1, min(99, int(round(1 + (rank_idx / max(1, n - 1)) * 98))))
-            stocks[sym]["rs"] = pct
-            stocks[sym]["rs_status"] = "rated"
+    for sym, pct in _assign_percentiles(active_full).items():
+        stocks[sym]["rs"] = pct
+        stocks[sym]["rs_status"] = "rated"
+        stocks[sym]["rs_provisional"] = False
+
+    for sym, pct in _assign_percentiles(active_short).items():
+        stocks[sym]["rs"] = pct
+        stocks[sym]["rs_status"] = "provisional"
+        stocks[sym]["rs_provisional"] = True
 
     return {
         "asof": asof_ymd,
         "count": len(stocks),
-        "rated_count": len(active_scores),
-        "rated_all_count": len(raw_scores_all),
-        "liquidity_rule": "MCap > Rs 300 Cr & 30d avg turnover >= Rs 1 Cr (or F&O)" if (liquid_only and liq_set is not None) else "All tracked (>=60 bars)",
+        "rated_count": len(active_full) + len(active_short),
+        "rated_full_count": len(active_full),
+        "rated_provisional_count": len(active_short),
+        "rated_all_count": len(all_rated_syms),
+        "liquidity_rule": "MCap > Rs 300 Cr & 30d avg turnover >= Rs 1 Cr (or F&O)" if (liquid_only and liq_set is not None) else "All tracked (>=60 bars; full >=250b and provisional 60-249b ranked separately)",
         "stocks": stocks,
     }
 
@@ -2688,40 +2808,198 @@ def compute_ipo_vs_main_payload(
     }
 
 
+def load_nse_holidays(path: Optional[Path] = None) -> Set[str]:
+    """Load NSE holiday dates (YYYY-MM-DD) from repo-root nse_holidays.json."""
+    candidates = [path] if path is not None else [Path("nse_holidays.json"), Path(__file__).resolve().parent / "nse_holidays.json"]
+    for p in candidates:
+        if p is None or not Path(p).exists():
+            continue
+        try:
+            hdata = json.loads(Path(p).read_text(encoding="utf-8"))
+            out: Set[str] = set()
+            if isinstance(hdata, list):
+                out = {str(x)[:10] for x in hdata if isinstance(x, str) and len(x) >= 10}
+            elif isinstance(hdata, dict):
+                for val in hdata.values():
+                    if isinstance(val, list):
+                        for item in val:
+                            if isinstance(item, str) and len(item) >= 10:
+                                out.add(item[:10])
+            if out:
+                return out
+        except Exception:
+            continue
+    return set()
+
+
+def load_mm_config(path: Optional[Path] = None) -> Dict[str, Any]:
+    """Load single-source-of-truth Market Momentum thresholds and zones from mm_config.json."""
+    defaults: Dict[str, Any] = {
+        "move_threshold_pct": 4.5,
+        "window_days": 10,
+        "min_periods": 5,
+        "min_turnover_cr": 1.0,
+        "min_coverage_ratio": 0.80,
+        "split_jump_guard_pct": 40.0,
+        "zones": [
+            {"name": "Strong", "min": 25.0, "note": "Broad thrust across multiple sectors", "action": "Size up"},
+            {"name": "Healthy", "min": 15.0, "note": "Constructive momentum participation", "action": "Normal"},
+            {"name": "Moderate", "min": 12.0, "note": "Selective setups working", "action": "Half size"},
+            {"name": "Cautious", "min": 9.5, "note": "Narrow participation, keep risk tight", "action": "Small"},
+            {"name": "Very weak", "min": -9999.0, "note": "Choppy / defensive conditions", "action": "Cash"},
+        ],
+    }
+    p = path or (Path(__file__).resolve().parent / "mm_config.json")
+    if Path(p).exists():
+        try:
+            loaded = json.loads(Path(p).read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                defaults.update(loaded)
+        except Exception:
+            pass
+    return defaults
+
+
+def classify_mm_zone(mm_val: Optional[float], cfg: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    """Classify an MM value using unified zones from mm_config.json."""
+    import math as _math
+    if mm_val is None or (isinstance(mm_val, float) and _math.isnan(mm_val)):
+        return {"zone": "N/A", "zone_note": "Insufficient data", "zone_action": "Wait"}
+    c = cfg or load_mm_config()
+    zones = sorted(list(c.get("zones") or []), key=lambda z: float(z.get("min", -9999.0)), reverse=True)
+    v = float(mm_val)
+    for z in zones:
+        if v >= float(z.get("min", -9999.0)):
+            return {
+                "zone": str(z.get("name") or "Very weak"),
+                "zone_note": str(z.get("note") or ""),
+                "zone_action": str(z.get("action") or ""),
+            }
+    return {"zone": "Very weak", "zone_note": "Choppy / defensive conditions", "zone_action": "Cash"}
+
+
 def compute_market_momentum_payload(
     close_df: "pd.DataFrame",
     asof_ymd: str,
+    turnover_df: Optional["pd.DataFrame"] = None,
+    holidays: Optional[Set[str]] = None,
+    cfg: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Compute 30-session Market Momentum (MM = 10-day SMA of % stocks up >=4.5% daily) and 52W breadth."""
+    """Compute 30-session Market Momentum on valid NSE trading days only.
+
+    Legacy metric (`mm` / `mm_today`): 10-day rolling sum of raw count of stocks up >= 4.5% daily, divided by 100.
+    New percentage metrics (added alongside legacy MM, not replacing it yet):
+      - `mm_up_pct`: 10-day average of (stocks up >= +4.5% / valid stocks) * 100
+      - `mm_down_pct`: 10-day average of (stocks down <= -4.5% / valid stocks) * 100
+      - `mm_net_pct`: `mm_up_pct - mm_down_pct`
+    Unadjusted split/bonus single-day jumps (|ret| >= split_jump_guard_pct) are excluded.
+    Missing values return None (UI renders N/A), never 0 or 0.5.
+    """
     import pandas as pd
 
+    c = cfg or load_mm_config()
+    zones_list = c.get("zones") or []
+    empty_out: Dict[str, Any] = {
+        "asof": asof_ymd,
+        "mm_today": None,
+        "mm_up_pct": None,
+        "mm_down_pct": None,
+        "mm_net_pct": None,
+        "if_flat": None,
+        "pct_52wh": None,
+        "pct_52wl": None,
+        "breadth": None,
+        "zone": "N/A",
+        "zone_note": "Insufficient data",
+        "zone_action": "Wait",
+        "zones": zones_list,
+        "series_30d": [],
+        "last_7d": [],
+    }
     if close_df is None or close_df.empty or len(close_df) < 45:
-        return {"asof": asof_ymd, "series_30d": [], "last_7d": []}
+        return empty_out
 
-    df = close_df.ffill(limit=2)
-    ret_1d = df.pct_change() * 100.0
-    up_45_cnt = (ret_1d >= 4.5).sum(axis=1).astype(float)
-    mm_series = up_45_cnt.rolling(window=10, min_periods=5).sum() / 100.0
+    hols = holidays if holidays is not None else load_nse_holidays()
+    # Filter to valid NSE trading days only (no weekends, no NSE holidays)
+    idx_strs = [str(x)[:10] for x in close_df.index]
+    keep_mask = []
+    for ds in idx_strs:
+        try:
+            d_obj = dt.date.fromisoformat(ds)
+            keep_mask.append(d_obj.weekday() < 5 and ds not in hols)
+        except ValueError:
+            keep_mask.append(False)
+    filtered = close_df.iloc[[i for i, ok in enumerate(keep_mask) if ok]].copy()
+    filtered.index = [idx_strs[i] for i, ok in enumerate(keep_mask) if ok]
+    filtered = filtered[~filtered.index.duplicated(keep="last")].sort_index()
+    if len(filtered) < 45:
+        return empty_out
+
+    df = filtered.ffill(limit=2)
+    ret_1d = df.pct_change(fill_method=None) * 100.0
+
+    thr = float(c.get("move_threshold_pct", 4.5))
+    win = int(c.get("window_days", 10))
+    min_p = int(c.get("min_periods", 5))
+    jump_cap = float(c.get("split_jump_guard_pct", 40.0))
+    min_cov_ratio = float(c.get("min_coverage_ratio", 0.80))
+
+    # Exclude unadjusted split/bonus single-day jumps
+    split_mask = ret_1d.abs() >= jump_cap
+    valid_ret = ret_1d.notna() & (~split_mask)
+
+    # Optional minimum turnover filter (applied only where turnover data exists)
+    if turnover_df is not None and not turnover_df.empty:
+        min_turn = float(c.get("min_turnover_cr", 1.0)) * 1e7
+        t_df = turnover_df.copy()
+        t_df.index = [str(x)[:10] for x in t_df.index]
+        t_aligned = t_df.reindex(index=df.index, columns=df.columns)
+        valid_ret = valid_ret & (t_aligned.isna() | (t_aligned >= min_turn))
+
+    valid_cnt_s = valid_ret.sum(axis=1).astype(float)
+    median_valid = float(valid_cnt_s[valid_cnt_s > 0].median()) if (valid_cnt_s > 0).any() else 0.0
+    valid_cnt_nz = valid_cnt_s.replace(0.0, float("nan"))
+
+    up_45_cnt = ((ret_1d >= thr) & valid_ret).sum(axis=1).astype(float)
+    dn_45_cnt = ((ret_1d <= -thr) & valid_ret).sum(axis=1).astype(float)
+    splits_cnt = split_mask.sum(axis=1).astype(int)
+
+    # Legacy raw-count MM (kept alongside new MM% until user approves switch)
+    mm_series = up_45_cnt.where(valid_cnt_s > 0).rolling(window=win, min_periods=min_p).sum() / 100.0
+    # New percentage-based MM
+    up_pct_daily = (up_45_cnt / valid_cnt_nz) * 100.0
+    dn_pct_daily = (dn_45_cnt / valid_cnt_nz) * 100.0
+    mm_up_pct_s = up_pct_daily.rolling(window=win, min_periods=min_p).mean()
+    mm_dn_pct_s = dn_pct_daily.rolling(window=win, min_periods=min_p).mean()
 
     # 52W rolling high/low (up to 252 sessions) and >50-DMA breadth
     win_52w = min(252, len(df))
-    roll_hi = df.rolling(window=win_52w, min_periods=60).max()
-    roll_lo = df.rolling(window=win_52w, min_periods=60).min()
-    sma_50 = df.rolling(window=50, min_periods=20).mean()
+    min_p_hl = min(60, win_52w)
+    roll_hi = df.rolling(window=win_52w, min_periods=min_p_hl).max()
+    roll_lo = df.rolling(window=win_52w, min_periods=min_p_hl).min()
+    sma_50 = df.rolling(window=50, min_periods=min(20, len(df))).mean()
 
-    tail_len = min(30, len(df) - 10)
+    tail_len = min(30, len(df) - win)
     if tail_len < 5:
-        return {"asof": asof_ymd, "series_30d": [], "last_7d": []}
+        return empty_out
 
     start_pos = len(df) - tail_len
     series_30d: List[Dict[str, Any]] = []
     for pos in range(start_pos, len(df)):
         dt_ymd = str(df.index[pos])[:10]
-        mm_val = float(mm_series.iloc[pos]) if pd.notna(mm_series.iloc[pos]) else 0.0
-        c45 = int(up_45_cnt.iloc[pos])
-        # If tomorrow is flat (0 new 4.5%+ movers), 10-day window keeps only the most recent 9 days
-        prev9 = up_45_cnt.iloc[max(0, pos - 8) : pos + 1].dropna()
-        if_flat = float(prev9.sum() / 100.0) if len(prev9) else 0.0
+        v_cnt = int(valid_cnt_s.iloc[pos])
+        low_cov = bool(median_valid > 0 and v_cnt < median_valid * min_cov_ratio)
+        has_valid = v_cnt > 0
+
+        mm_val = round(float(mm_series.iloc[pos]), 2) if pd.notna(mm_series.iloc[pos]) else None
+        up_p = round(float(mm_up_pct_s.iloc[pos]), 2) if pd.notna(mm_up_pct_s.iloc[pos]) else None
+        dn_p = round(float(mm_dn_pct_s.iloc[pos]), 2) if pd.notna(mm_dn_pct_s.iloc[pos]) else None
+        net_p = round(up_p - dn_p, 2) if (up_p is not None and dn_p is not None) else None
+
+        c45 = int(up_45_cnt.iloc[pos]) if has_valid else None
+        d45 = int(dn_45_cnt.iloc[pos]) if has_valid else None
+        prev9 = up_45_cnt.iloc[max(0, pos - 8) : pos + 1].where(valid_cnt_s.iloc[max(0, pos - 8) : pos + 1] > 0).dropna()
+        if_flat = round(float(prev9.sum() / 100.0), 2) if len(prev9) >= min_p else None
 
         c_row = df.iloc[pos]
         hi_row = roll_hi.iloc[pos]
@@ -2729,45 +3007,58 @@ def compute_market_momentum_payload(
         s50_row = sma_50.iloc[pos]
 
         valid_hl = c_row.notna() & hi_row.notna() & lo_row.notna()
-        n_hl = int(valid_hl.sum()) or 1
-        pct_52wh = float(((c_row[valid_hl] >= hi_row[valid_hl] * 0.999)).sum() / n_hl * 100.0)
-        pct_52wl = float(((c_row[valid_hl] <= lo_row[valid_hl] * 1.001)).sum() / n_hl * 100.0)
+        if valid_hl.any():
+            n_hl = int(valid_hl.sum())
+            pct_52wh = round(float(((c_row[valid_hl] >= hi_row[valid_hl] * 0.999)).sum() / n_hl * 100.0), 2)
+            pct_52wl = round(float(((c_row[valid_hl] <= lo_row[valid_hl] * 1.001)).sum() / n_hl * 100.0), 2)
+        else:
+            pct_52wh = None
+            pct_52wl = None
 
         valid_50 = c_row.notna() & s50_row.notna()
-        breadth = float((c_row[valid_50] > s50_row[valid_50]).mean()) if valid_50.any() else 0.5
+        breadth = round(float((c_row[valid_50] > s50_row[valid_50]).mean()), 2) if valid_50.any() else None
 
         series_30d.append({
             "date": dt_ymd,
-            "mm": round(mm_val, 2),
+            "mm": mm_val,
+            "mm_up_pct": up_p,
+            "mm_down_pct": dn_p,
+            "mm_net_pct": net_p,
             "up_45": c45,
-            "if_flat": round(if_flat, 2),
-            "breadth": round(breadth, 2),
-            "pct_52wh": round(pct_52wh, 2),
-            "pct_52wl": round(pct_52wl, 2),
+            "down_45": d45,
+            "if_flat": if_flat,
+            "breadth": breadth,
+            "pct_52wh": pct_52wh,
+            "pct_52wl": pct_52wl,
+            "valid_stocks": v_cnt,
+            "low_coverage": low_cov,
+            "suspected_splits": int(splits_cnt.iloc[pos]),
         })
 
     latest = series_30d[-1]
-    mm_now = latest["mm"]
-    if mm_now >= 25.0:
-        zone, zone_note = "Strong", "Broad thrust across multiple sectors"
-    elif mm_now >= 15.0:
-        zone, zone_note = "Healthy", "Constructive momentum participation"
-    elif mm_now >= 12.0:
-        zone, zone_note = "Moderate", "Selective setups working"
-    elif mm_now >= 9.5:
-        zone, zone_note = "Cautious", "Narrow participation, keep risk tight"
-    else:
-        zone, zone_note = "Very weak", "Choppy / defensive conditions"
+    active_metric = str(c.get("active_metric") or "mm_up_pct")
+    zone_input = latest["mm_up_pct"] if active_metric == "mm_up_pct" else latest["mm"]
+    z_info = classify_mm_zone(zone_input, c)
+    eff_asof = latest["date"] if (not asof_ymd or asof_ymd > latest["date"] or asof_ymd in hols) else asof_ymd
 
     return {
-        "asof": asof_ymd,
-        "mm_today": mm_now,
+        "asof": eff_asof,
+        "active_metric": active_metric,
+        "mm_today": latest["mm"],
+        "mm_up_pct": latest["mm_up_pct"],
+        "mm_down_pct": latest["mm_down_pct"],
+        "mm_net_pct": latest["mm_net_pct"],
         "if_flat": latest["if_flat"],
         "pct_52wh": latest["pct_52wh"],
         "pct_52wl": latest["pct_52wl"],
         "breadth": latest["breadth"],
-        "zone": zone,
-        "zone_note": zone_note,
+        "valid_stocks": latest["valid_stocks"],
+        "low_coverage": latest["low_coverage"],
+        "suspected_splits": latest["suspected_splits"],
+        "zone": z_info["zone"],
+        "zone_note": z_info["zone_note"],
+        "zone_action": z_info["zone_action"],
+        "zones": zones_list,
         "series_30d": series_30d,
         "last_7d": series_30d[-7:],
     }

@@ -297,7 +297,9 @@
         }
         case "breadth": {
           const d = await fetchCached("data/sector/market_momentum.json");
-          return `<div class="db-kpi">MM <b>${d.mm_today ?? "N/A"}</b> · ${esc(d.zone || "—")}</div>
+          const usePct = d.active_metric === "mm_up_pct" && d.mm_up_pct != null;
+          const mmTxt = usePct ? `MM% <b>${d.mm_up_pct}%</b>` : `MM <b>${d.mm_today ?? "N/A"}</b>`;
+          return `<div class="db-kpi">${mmTxt} · ${esc(d.zone || "—")}</div>
                   <div class="db-meta">${esc(d.zone_note || "")}</div>
                   <div class="db-meta">52W High: ${d.pct_52wh ?? "N/A"}% · 52W Low: ${d.pct_52wl ?? "N/A"}% · Breadth: ${d.breadth ?? "N/A"}</div>`;
         }
