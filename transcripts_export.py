@@ -176,10 +176,12 @@ def _create_nse_session(timeout: int = 15) -> requests.Session:
 
 
 _GEMINI_MODEL_CACHE: Optional[str] = None
+_GEMINI_CONSEC_FAILS: int = 0
+_GEMINI_MAX_CONSEC_FAILS: int = 3
 _GEMINI_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
     "gemini-flash-latest",
     "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
 )
 
@@ -189,15 +191,18 @@ def summarize_transcript_with_gemini(
     text: str,
     api_key: Optional[str] = None,
     model: Optional[str] = None,
-    timeout: int = 30,
+    timeout: int = 12,
 ) -> Optional[Dict[str, Any]]:
     """Optional backend-only Gemini summarizer grounded strictly in official NSE PDF text.
 
     Reads ``GEMINI_API_KEY`` (and optional ``GEMINI_MODEL``) from environment if omitted.
-    Automatically tries fallback Flash model aliases on HTTP 404 and caches the first
-    working model for the rest of the process. Never logs secret values.
+    Automatically tries fallback Flash model aliases on HTTP 404, caches the first
+    working model, and trips a circuit breaker after 3 consecutive failures (429/503/timeout)
+    so batch jobs never stall or hit workflow timeouts. Never logs secret values.
     """
-    global _GEMINI_MODEL_CACHE
+    global _GEMINI_MODEL_CACHE, _GEMINI_CONSEC_FAILS
+    if _GEMINI_CONSEC_FAILS >= _GEMINI_MAX_CONSEC_FAILS:
+        return None
     key = (api_key or os.environ.get("GEMINI_API_KEY") or "").strip()
     if not key or not text or len(text.strip()) < 100:
         return None
@@ -252,7 +257,10 @@ def summarize_transcript_with_gemini(
                 continue
             if r.status_code != 200:
                 last_code = r.status_code
+                _GEMINI_CONSEC_FAILS += 1
                 log.warning("Gemini summary skipped for %s (%s HTTP %s); using keyword fallback", symbol, cand_model, r.status_code)
+                if _GEMINI_CONSEC_FAILS >= _GEMINI_MAX_CONSEC_FAILS:
+                    log.warning("Gemini circuit breaker tripped after %d consecutive failures; using keyword fallback for remaining symbols", _GEMINI_CONSEC_FAILS)
                 return None
 
             data = r.json()
@@ -272,6 +280,7 @@ def summarize_transcript_with_gemini(
             if not lines:
                 return None
             _GEMINI_MODEL_CACHE = cand_model
+            _GEMINI_CONSEC_FAILS = 0
             return {
                 "key_lines": lines,
                 "guidance": g,
@@ -280,9 +289,13 @@ def summarize_transcript_with_gemini(
             }
 
         log.warning("Gemini summary skipped for %s (all models returned HTTP %s); using keyword fallback", symbol, last_code)
+        _GEMINI_CONSEC_FAILS += 1
         return None
     except Exception as exc:
+        _GEMINI_CONSEC_FAILS += 1
         log.warning("Gemini summary failed for %s (%s); using keyword fallback", symbol, type(exc).__name__)
+        if _GEMINI_CONSEC_FAILS >= _GEMINI_MAX_CONSEC_FAILS:
+            log.warning("Gemini circuit breaker tripped after %d consecutive failures; using keyword fallback for remaining symbols", _GEMINI_CONSEC_FAILS)
         return None
 
 
