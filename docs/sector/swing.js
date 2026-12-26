@@ -1001,11 +1001,23 @@
                 ${segs.map((sg) => `<span class="sw-flow-leg-item"><span class="sw-flow-dot" style="background:${segColors[sg.name] || "#2563eb"}"></span>${esc(sg.name.replace(" Cap", " cap"))}</span>`).join("")}
               </div>`;
 
+            const allWeak = segs.length > 0 && segs.every((sg) => sg.trend !== "Up");
+            const totalStocks = segs.reduce((acc, sg) => acc + Number(sg.count || 0), 0);
+            const avgAbove20 = totalStocks > 0
+              ? segs.reduce((acc, sg) => acc + Number(sg.above_20dma_pct || 0) * Number(sg.count || 0), 0) / totalStocks
+              : null;
+            const flowHeadline = allWeak
+              ? "MONEY IS LEAVING THE MARKET"
+              : `MONEY IS FLOWING INTO ${esc((leaderSeg.name || "Large Cap").toUpperCase())}S`;
+            const flowSub = allWeak
+              ? `Every segment is weak. ${esc(leaderSeg.name)} held up best${avgAbove20 != null ? `, but only ${Math.round(avgAbove20)}% of liquid stocks are above their 20-day average` : ""}.`
+              : `${esc(leaderSeg.name)} scored ${esc(leaderSeg.points)} of ${esc(maxPts)} points${esc(hlText)}.`;
+
             return `
               <div class="sw-flow-banner">
                 <div class="eyebrow">WHERE IS THE MONEY GOING? &middot; CLOSE-BASIS</div>
-                <div class="sw-flow-headline">MONEY IS FLOWING INTO ${esc((leaderSeg.name || "Large Cap").toUpperCase())}S</div>
-                <p class="sw-flow-sub">${esc(leaderSeg.name)} scored ${esc(leaderSeg.points)} of ${esc(maxPts)} points${esc(hlText)}.</p>
+                <div class="sw-flow-headline">${flowHeadline}</div>
+                <p class="sw-flow-sub">${flowSub}</p>
                 <p class="hint" style="margin:2px 0 0;">Large cap = Nifty 100 &middot; Mid = Midcap 150 &middot; Small = Smallcap 250 &middot; Micro = Microcap 250.</p>
               </div>
 
@@ -1017,9 +1029,10 @@
                     : sg.trend === "Mixed"
                       ? `<span class="sw-neu-txt">Mixed</span>`
                       : `<span class="neg">&#10005; Not up</span>`;
+                  const showLeadPill = Boolean(sg.leading && !allWeak);
                   return `
-                    <div class="sw-flow-card${sg.leading ? " is-leading" : ""}">
-                      ${sg.leading ? `<span class="sw-flow-lead-pill">MONEY FLOWING HERE</span>` : ""}
+                    <div class="sw-flow-card${showLeadPill ? " is-leading" : ""}">
+                      ${showLeadPill ? `<span class="sw-flow-lead-pill">MONEY FLOWING HERE</span>` : ""}
                       <div class="sw-flow-card-head">
                         <span class="sw-flow-dot" style="background:${col}"></span>
                         <strong>${esc(sg.name.replace(" Cap", " cap"))}</strong>
