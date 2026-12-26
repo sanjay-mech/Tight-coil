@@ -905,7 +905,12 @@ def build_fundamentals_export(
         # Compute metrics first for all peers, then apply weighted peer-relative scoring
         metrics_by_sym: Dict[str, Dict[str, Any]] = {}
         for gp in group_profs:
-            metrics_by_sym[gp["symbol"]] = compute_company_metrics(gp, peer_med_yoy, cfg, transcript_text=_transcript(gp["symbol"]))
+            m = compute_company_metrics(gp, peer_med_yoy, cfg, transcript_text=_transcript(gp["symbol"]))
+            tinfo = _transcript_info(gp["symbol"]) or {}
+            if tinfo.get("ai_guidance") in ("Yes", "No", "Not clear"):
+                m["guidance_label"] = tinfo["ai_guidance"]
+                m["guidance_reason"] = str(tinfo.get("ai_guidance_reason") or "Gemini summary from NSE PDF")
+            metrics_by_sym[gp["symbol"]] = m
         all_peer_metrics = list(metrics_by_sym.values())
 
         peer_rows: List[Dict[str, Any]] = []

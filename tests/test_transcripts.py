@@ -44,3 +44,9 @@ def test_extract_key_lines_picks_financial_and_guidance_sentences() -> None:
     assert any("guidance" in ln.lower() for ln in lines)
     assert all("safe harbor" not in ln.lower() for ln in lines)
     assert all("outing" not in ln.lower() for ln in lines)
+
+
+def test_summarize_transcript_with_gemini_returns_none_without_key(monkeypatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert te.summarize_transcript_with_gemini("PGIL", "Some long transcript text " * 20) is None
+

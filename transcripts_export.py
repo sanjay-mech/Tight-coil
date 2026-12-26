@@ -14,6 +14,7 @@ import datetime as dt
 import io
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -173,6 +174,79 @@ def _create_nse_session(timeout: int = 15) -> requests.Session:
     return s
 
 
+def summarize_transcript_with_gemini(
+    symbol: str,
+    text: str,
+    api_key: Optional[str] = None,
+    model: str = "gemini-2.5-flash",
+    timeout: int = 30,
+) -> Optional[Dict[str, Any]]:
+    """Optional backend-only Gemini summarizer grounded strictly in official NSE PDF text.
+
+    Reads ``GEMINI_API_KEY`` from environment if ``api_key`` is omitted. Never logs
+    secret values. Returns ``None`` on missing key, network failure, or malformed output
+    so callers automatically fall back to keyword extraction.
+    """
+    key = (api_key or os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key or not text or len(text.strip()) < 100:
+        return None
+
+    excerpt = re.sub(r"\s+", " ", text).strip()[:28000]
+    prompt = (
+        f"You are summarizing an official NSE earnings call transcript/presentation for {symbol}. "
+        "Use ONLY facts present in the text below. Do NOT invent numbers, dates, or quotes. "
+        "Return strict JSON with this exact schema:\n"
+        '{"key_lines": ["up to 6 crisp factual bullet sentences with numbers when present"], '
+        '"guidance": "Yes" | "No" | "Not clear", '
+        '"guidance_reason": "one short factual sentence explaining why"}\n\n'
+        f"TRANSCRIPT TEXT:\n{excerpt}"
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "responseMimeType": "application/json",
+        },
+    }
+    try:
+        r = requests.post(
+            url,
+            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+            json=body,
+            timeout=timeout,
+        )
+        if r.status_code != 200:
+            log.warning("Gemini summary skipped for %s (HTTP %s); using keyword fallback", symbol, r.status_code)
+            return None
+        data = r.json()
+        raw_txt = data["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(raw_txt)
+        if not isinstance(parsed, dict):
+            return None
+        lines = [
+            str(x).strip()
+            for x in (parsed.get("key_lines") or [])
+            if isinstance(x, str) and len(str(x).strip()) >= 15
+        ][:6]
+        g = str(parsed.get("guidance") or "Not clear").strip()
+        if g not in ("Yes", "No", "Not clear"):
+            g = "Not clear"
+        g_reason = str(parsed.get("guidance_reason") or "").strip()[:220]
+        if not lines:
+            return None
+        return {
+            "key_lines": lines,
+            "guidance": g,
+            "guidance_reason": g_reason,
+            "summary_source": f"gemini:{model}",
+        }
+    except Exception as exc:
+        log.warning("Gemini summary failed for %s (%s); using keyword fallback", symbol, type(exc).__name__)
+        return None
+
+
 def fetch_symbol_transcript(
     symbol: str,
     cache_dir: Path = DEFAULT_CACHE_DIR,
@@ -250,6 +324,16 @@ def fetch_symbol_transcript(
         text = ""
 
     key_lines = extract_key_lines(text, max_lines=6)
+    summary_source = "keyword"
+    ai_guidance: Optional[str] = None
+    ai_guidance_reason: Optional[str] = None
+    if os.environ.get("GEMINI_API_KEY") and text:
+        ai_res = summarize_transcript_with_gemini(sym, text)
+        if ai_res:
+            key_lines = ai_res["key_lines"]
+            summary_source = ai_res["summary_source"]
+            ai_guidance = ai_res["guidance"]
+            ai_guidance_reason = ai_res["guidance_reason"]
     kind = picked.get("kind") or "Transcript"
     d_lbl = picked.get("date_label") or ""
     payload = {
@@ -261,6 +345,9 @@ def fetch_symbol_transcript(
         "url": pdf_url,
         "subject": picked.get("subject") or "",
         "key_lines": key_lines,
+        "summary_source": summary_source,
+        "ai_guidance": ai_guidance,
+        "ai_guidance_reason": ai_guidance_reason,
         "text_excerpt": text[:20000] if text else "",
         "source": "nse_filing_pdf",
         "fetched_at": today.isoformat(),
