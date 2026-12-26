@@ -48,7 +48,10 @@ def test_slice1_and_2_reconciliation_and_worked_example():
         },
     }
     recon = pf.reconcile_participant_changes(cur, prev)
-    assert recon["status"] == "reconciled"
+    # M-44: only 1 of 6 instrument groups present -> status is "partial"
+    assert recon["status"] == "partial"
+    assert recon["checked_groups"] == 1
+    assert recon["expected_groups"] == 6
     assert recon["groups"]["fut_idx"]["total_long_chg"] == -4855
     assert recon["groups"]["fut_idx"]["total_short_chg"] == -4855
 

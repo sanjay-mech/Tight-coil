@@ -114,3 +114,55 @@ def test_realtime_first_midday_cumulative_volume_sets_baseline_only_h40():
     df15 = eng.get_dataframe("ACME", "15m", include_incomplete=True)
     assert len(df15) == 1
     assert float(df15["volume"].iloc[0]) == 500.0
+
+
+def test_realtime_weekly_bar_only_closes_on_last_trading_day_h41(tmp_path):
+    import json
+    hol_p = tmp_path / "holidays.json"
+    hol_p.write_text(json.dumps(["2026-12-25"]), encoding="utf-8")
+    eng = RealtimeCandleEngine(holidays_path=hol_p)
+    mon = dt.datetime(2026, 12, 21, 15, 0, 0, tzinfo=IST)
+    eng.ingest_tick(
+        NormalizedTick(
+            symbol="INFY", exchange="NSE", instrument_token="2",
+            last_price=1500.0, last_quantity=10, cumulative_volume=1000,
+            exchange_timestamp=mon.astimezone(UTC), receive_timestamp=mon.astimezone(UTC),
+        )
+    )
+    # Monday close must NOT finalize weekly bar
+    eng.close_session(dt.date(2026, 12, 21))
+    assert len(eng.get_dataframe("INFY", "1w", include_incomplete=False)) == 0
+    # Thursday Dec 24 close (since Friday Dec 25 is holiday) SHOULD finalize weekly bar
+    eng.close_session(dt.date(2026, 12, 24))
+    assert len(eng.get_dataframe("INFY", "1w", include_incomplete=False)) == 1
+
+
+def test_telegram_router_strict_private_target_h42():
+    from admin_realtime import AdminSignalRecord, TelegramAlertRouter
+
+    sent = []
+    router = TelegramAlertRouter(
+        private_chat_id="123456",
+        public_channel_id="@tradematricx",
+        sender_fn=lambda dest, msg: (sent.append(dest) or True),
+    )
+    sig = AdminSignalRecord(
+        signal_id="sig-1",
+        symbol="TCS",
+        timeframe="15m",
+        setup="breakout",
+        candle_identity="2026-12-24",
+        rule_version="v1",
+        state="BREAKOUT",
+        close=4000.0,
+        breakout_level=3990.0,
+        stop_loss=3950.0,
+        reasons=["test"],
+        updated_at_utc="2026-12-24T10:00:00Z",
+    )
+    r_bad = router.send_signal_alert(sig, is_delayed=False, target_chat_id="999999")
+    assert r_bad["sent"] is False
+    assert r_bad["reason"] == "blocked_realtime_non_private_target"
+    r_ok = router.send_signal_alert(sig, is_delayed=False, target_chat_id="123456")
+    assert r_ok["sent"] is True
+    assert sent == ["123456"]

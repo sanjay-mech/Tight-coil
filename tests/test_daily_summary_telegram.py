@@ -143,9 +143,10 @@ def test_preview_builds_message_without_sending_or_writing_state(tmp_path: Path)
     assert res["counts"] == {"new_breakouts": 2, "ipos_moved_ready": 2, "negative_filings": 1}
 
     msg = res["message"]
-    assert "DIVISLAB" in msg
-    assert "WEEKLYBO" in msg
-    assert "OLDONE" not in msg
+    bo_msg = res.get("breakouts_message") or ""
+    assert "DIVISLAB" in bo_msg
+    assert "WEEKLYBO" in bo_msg
+    assert "OLDONE" not in bo_msg
     assert "NEWREADY" in msg
     assert "FRESHREADY" in msg
     assert "STAYAVOID" not in msg
@@ -239,7 +240,8 @@ def test_deduplicates_repeat_send_for_same_date(tmp_path: Path):
     )
     assert first["sent"] is True
     assert first["mode"] == "sent"
-    assert len(calls) == 1
+    # Breakout Alerts and Daily Market Wrap are sent as 2 separate messages (e17f86f9)
+    assert len(calls) == 2
     assert st.exists()
 
     second = dst.post_daily_summary(
@@ -254,7 +256,7 @@ def test_deduplicates_repeat_send_for_same_date(tmp_path: Path):
     assert second["sent"] is False
     assert second["mode"] == "skipped"
     assert any("duplicate_date" in r for r in second["skip_reasons"])
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_failed_send_does_not_mark_state_sent(tmp_path: Path):

@@ -34,7 +34,7 @@ def test_events_30_day_window_grouping_and_dedupe(tmp_path):
         sector_dir=tmp_path,
         fetch_live=False,
     )
-    assert payload["counts"] == {"total": 4, "results": 2, "lockin": 2}
+    assert payload["counts"] == {"total": 4, "results": 2, "lockin": 2, "fno": 0}
     dates = [g["date"] for g in payload["groups"]]
     assert dates == ["2026-12-28", "2027-01-05", "2027-01-20"]
     assert len(payload["groups"][0]["events"]) == 2

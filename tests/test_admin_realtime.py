@@ -73,7 +73,8 @@ def test_candle_construction_sessions_holidays_and_incomplete_bars():
     assert len(df_15m) == 2
     assert bool(df_15m.iloc[0]["is_complete"]) is True
     assert bool(df_15m.iloc[1]["is_complete"]) is False
-    assert df_15m.iloc[0]["volume"] == 7000.0
+    # H-40: first cumulative tick (5000) sets baseline only -> 09:15 bar delta = 7000 - 5000 = 2000
+    assert df_15m.iloc[0]["volume"] == 2000.0
     assert df_15m.iloc[1]["volume"] == 2000.0
 
     # close_session marks active bar complete

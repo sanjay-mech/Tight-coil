@@ -216,12 +216,30 @@ class RealtimeCandleEngine:
                 updated.append((sym, tf, closed_prev))
             return updated
 
+    def _is_last_trading_day_of_week(self, d: dt.date) -> bool:
+        """Return True when no later weekday in the same ISO week is a trading day."""
+        friday = d + dt.timedelta(days=(4 - d.weekday()))
+        cur = d + dt.timedelta(days=1)
+        while cur <= friday:
+            probe = dt.datetime.combine(cur, dt.time(10, 0), tzinfo=IST)
+            if self.session_bounds(probe) is not None:
+                return False
+            cur += dt.timedelta(days=1)
+        return True
+
     def close_session(self, session_date: Optional[dt.date] = None) -> List[Tuple[str, str]]:
-        """Mark active candles for session_date (or all active) as complete at session close."""
+        """Mark active candles for session_date complete; weekly bar only on week's last trading day."""
         closed: List[Tuple[str, str]] = []
         with self._lock:
             for (sym, tf), bts in list(self._active_bucket.items()):
-                if session_date is not None and bts.date() != session_date:
+                eff_date = session_date or bts.date()
+                if tf == "1w":
+                    # Only finalize weekly bar on the week's actual last trading day (H-41)
+                    if bts.isocalendar()[:2] != eff_date.isocalendar()[:2]:
+                        continue
+                    if not self._is_last_trading_day_of_week(eff_date):
+                        continue
+                elif session_date is not None and bts.date() != session_date:
                     continue
                 bar = (self._candles.get((sym, tf)) or {}).get(bts)
                 if bar is not None and not bar.is_complete:
@@ -463,10 +481,14 @@ class TelegramAlertRouter:
     ) -> Dict[str, Any]:
         """Dispatch alert enforcing destination rules, tags, and deduplication."""
         dest = str(target_chat_id or (self.public_channel_id if is_delayed else self.private_chat_id)).strip()
-        if not is_delayed and dest == self.public_channel_id:
-            return {"sent": False, "reason": "blocked_realtime_to_public_channel"}
         if not dest:
             return {"sent": False, "reason": "missing_destination"}
+        if not is_delayed:
+            # Strict equality to configured private chat ID (H-42)
+            if dest == self.public_channel_id:
+                return {"sent": False, "reason": "blocked_realtime_to_public_channel"}
+            if not self.private_chat_id or dest != self.private_chat_id:
+                return {"sent": False, "reason": "blocked_realtime_non_private_target"}
 
         dedup_key = (dest, signal.signal_id, signal.state)
         if dedup_key in self._sent_keys:
