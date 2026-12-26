@@ -686,16 +686,16 @@
   }
 
   .mobile-bottom-bar .mnav-item.mnav-scans-center .mnav-scans-fab {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
     background: var(--yellow);
     border: 2.5px solid var(--edge);
-    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-top: -18px;
+    margin-top: -12px;
     color: #15130F;
   }
 
@@ -881,3 +881,27 @@
 [data-theme="dark"] .db-tiny.neg { color: #FCA5A5; }
 [data-theme="dark"] .db-sec-bar i { background: #22D3EE; }
 [data-theme="dark"] .db-tab.active { box-shadow: 0 2px 0 rgba(255, 255, 255, 0.25); }
+
+/* === Mobile UI Audit Fixes: compact toolbar & quick-links === */
+@media (max-width: 720px) {
+  .db-actions,
+  .db-act-group {
+    gap: 6px !important;
+  }
+  .db-actions button,
+  .db-act-group button {
+    padding: 6px 10px !important;
+    font-size: 11.5px !important;
+    min-height: 34px !important;
+  }
+  .db-w-head {
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+  }
+  .db-quick-links {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+}

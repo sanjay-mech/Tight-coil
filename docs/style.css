@@ -9249,3 +9249,55 @@ details[open] > :not(summary) {
 }
 
 
+
+/* === Mobile UI Audit Fixes (360px - 640px) === */
+@media (max-width: 640px) {
+  .mobile-header {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    gap: 6px !important;
+    overflow: hidden !important;
+  }
+  .mobile-header .mobile-header-left {
+    gap: 6px !important;
+    flex-shrink: 0 !important;
+    min-width: 0 !important;
+  }
+  .mobile-header .brand-title {
+    font-size: 13.5px !important;
+  }
+  .mobile-header .mobile-header-actions {
+    gap: 4px !important;
+    flex: 1 1 auto !important;
+    justify-content: flex-end !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 122px) !important;
+  }
+  .mobile-header .icon-sq {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
+    flex-shrink: 0 !important;
+  }
+  .mobile-header .status-pill,
+  .mobile-header .mkt-pill,
+  .mobile-header #mktStatusMob {
+    font-size: 10px !important;
+    padding: 3px 7px !important;
+    max-width: 96px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    flex-shrink: 1 !important;
+  }
+  .quotes-strip,
+  .view-tabs {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  .quotes-strip::-webkit-scrollbar,
+  .view-tabs::-webkit-scrollbar {
+    display: none !important;
+  }
+}
