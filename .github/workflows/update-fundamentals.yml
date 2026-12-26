@@ -2,8 +2,8 @@ name: Update Fundamentals & Transcripts
 
 on:
   schedule:
-    # Weekly Sunday 03:30 UTC (09:00 IST)
-    - cron: "30 3 * * 0"
+    # Daily at 12:30 UTC (18:00 IST)
+    - cron: "30 12 * * *"
   workflow_dispatch:
 
 permissions:

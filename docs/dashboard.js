@@ -542,7 +542,7 @@
           }
           const riskPct = ((riskRs / acct) * 100).toFixed(2);
           return `<div class="db-kpi"><b>${openItems.length}</b> open / ${items.length} total &middot; Risk <b>₹${Math.round(riskRs).toLocaleString("en-IN")}</b> (${riskPct}%)</div>
-                  ${noStop.length ? `<div class="db-meta" style="color:#DC2626;font-weight:700;">&#9888; No stop set: ${esc(noStop.join(", "))}</div>` : ""}
+                  ${noStop.length ? `<div class="db-meta" style="color:var(--down);font-weight:700;">&#9888; No stop set: ${esc(noStop.join(", "))}</div>` : ""}
                   <div class="db-list">${items.slice(-3).reverse().map((t) => `<div class="db-row"><span>${symBtn(t.symbol || "—")}</span><span class="db-tiny">${esc(t.status || t.date || "")}</span></div>`).join("")}</div>`;
         }
         default:

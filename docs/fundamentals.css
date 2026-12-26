@@ -104,6 +104,23 @@
   outline: none;
 }
 
+.fd-sf input:focus-visible,
+.fd-sf button:focus-visible,
+.fd-acts a:focus-visible,
+.fd-acts button:focus-visible,
+.fd-tb tbody tr:focus-visible {
+  outline: 2.5px solid var(--blue, #2563eb);
+  outline-offset: 2px;
+}
+
+/* Impeccable Operate-mode polish: crisp tabular numerals across all data tables */
+.fd-tb td,
+.fd-tb th,
+.fd-rk b,
+.fd-pie-val {
+  font-variant-numeric: tabular-nums;
+}
+
 .fd-sf button {
   height: 38px;
   padding: 0 16px;
