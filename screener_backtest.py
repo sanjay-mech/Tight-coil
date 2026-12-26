@@ -61,24 +61,31 @@ def _summarize_returns(records: List[Dict[str, Any]], horizons: Sequence[int]) -
     for h in horizons:
         col = f"ret_{h}"
         vals = df[col].dropna()
-        summary[f"hit_{h}"] = float((vals > 0).mean() * 100.0) if len(vals) else 0.0
-        summary[f"avg_{h}"] = float(vals.mean()) if len(vals) else 0.0
-        summary[f"med_{h}"] = float(vals.median()) if len(vals) else 0.0
-        lo, hi = _bootstrap_mean_ci95(vals.to_numpy(dtype=float))
-        summary[f"ci95_{h}_lo"] = lo
-        summary[f"ci95_{h}_hi"] = hi
+        if len(vals):
+            summary[f"hit_{h}"] = float((vals > 0).mean() * 100.0)
+            summary[f"avg_{h}"] = float(vals.mean())
+            summary[f"med_{h}"] = float(vals.median())
+            lo, hi = _bootstrap_mean_ci95(vals.to_numpy(dtype=float))
+            summary[f"ci95_{h}_lo"] = lo
+            summary[f"ci95_{h}_hi"] = hi
+        else:
+            summary[f"hit_{h}"] = None
+            summary[f"avg_{h}"] = None
+            summary[f"med_{h}"] = None
+            summary[f"ci95_{h}_lo"] = None
+            summary[f"ci95_{h}_hi"] = None
         if f"excess_{h}" in df.columns:
             ex = df[f"excess_{h}"].dropna()
             if len(ex) > 0:
                 summary[f"excess_avg_{h}"] = float(ex.mean())
-                summary[f"nifty_avg_{h}"] = float(df[f"nifty_{h}"].dropna().mean()) if f"nifty_{h}" in df.columns else 0.0
+                summary[f"nifty_avg_{h}"] = float(df[f"nifty_{h}"].dropna().mean()) if f"nifty_{h}" in df.columns else None
         if f"ret_excl_gap_{h}" in df.columns:
             eg = df[f"ret_excl_gap_{h}"].dropna()
             if len(eg) > 0:
                 summary[f"excl_gap_avg_{h}"] = float(eg.mean())
     mdd = df["max_dd_10"].dropna()
-    summary["avg_mdd_10"] = float(mdd.mean()) if len(mdd) else 0.0
-    summary["med_mdd_10"] = float(mdd.median()) if len(mdd) else 0.0
+    summary["avg_mdd_10"] = float(mdd.mean()) if len(mdd) else None
+    summary["med_mdd_10"] = float(mdd.median()) if len(mdd) else None
     return summary
 
 
@@ -103,18 +110,35 @@ def _compute_forward_frame(
     prev_c = c.shift(1)
     with np.errstate(divide="ignore", invalid="ignore"):
         step_factor = np.where(same_day, c / prev_c, c / o)
+        entry_bar_factor = c.shift(-1) / o.shift(-1)
     step_factor = np.where(np.isfinite(step_factor) & (step_factor > 0), step_factor, 1.0)
+    entry_bar_factor = np.where(np.isfinite(entry_bar_factor) & (entry_bar_factor > 0), entry_bar_factor, 1.0)
     cum_intraday = pd.Series(np.cumprod(step_factor), index=df_ind.index)
 
-    # When entry_mode == "next_open", step i+1 starts intraday from open[i+1] if overnight gap crossed;
-    # cum_intraday[i+1] / cum_intraday[i] ALREADY uses close[i+1]/open[i+1] on day change, and close[i+1]/close[i] same day.
+    # For next_open entry, step i+1 ALWAYS starts from open[i+1] (never prior close[i])
     for h in horizons:
         fwd[f"ret_{h}"] = ((c.shift(-h) - entry_px) / entry_px * 100.0) - cost_pct
         if timeframe in ("15m", "1h"):
-            fwd[f"ret_excl_gap_{h}"] = ((cum_intraday.shift(-h) / cum_intraday - 1.0) * 100.0) - cost_pct
+            if entry_mode == "next_open":
+                if h == 1:
+                    factor_h = entry_bar_factor
+                else:
+                    factor_h = entry_bar_factor * (cum_intraday.shift(-h) / cum_intraday.shift(-1))
+                fwd[f"ret_excl_gap_{h}"] = ((factor_h - 1.0) * 100.0) - cost_pct
+            else:
+                fwd[f"ret_excl_gap_{h}"] = ((cum_intraday.shift(-h) / cum_intraday - 1.0) * 100.0) - cost_pct
 
     fut_min_low = pd.concat([df_ind["low"].shift(-k) for k in range(1, max_h + 1)], axis=1).min(axis=1)
-    fwd["max_dd_10"] = np.minimum(0.0, (fut_min_low - entry_px) / entry_px * 100.0)
+    mae = np.minimum(0.0, (fut_min_low - entry_px) / entry_px * 100.0)
+    fwd["max_dd_10"] = mae  # legacy alias (entry-relative MAE)
+    fwd[f"max_mae_{max_h}"] = mae
+
+    # True peak-to-trough close drawdown over [entry, i+1..i+max_h]
+    close_mat = pd.concat([entry_px] + [c.shift(-k) for k in range(1, max_h + 1)], axis=1).to_numpy(dtype=float)
+    run_peak = np.maximum.accumulate(close_mat, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dd_mat = (close_mat / run_peak - 1.0) * 100.0
+    fwd[f"close_mdd_{max_h}"] = np.where(np.all(np.isfinite(close_mat), axis=1), np.nanmin(dd_mat, axis=1), np.nan)
     return fwd
 
 

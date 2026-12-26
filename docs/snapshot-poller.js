@@ -22,6 +22,7 @@
       row.timestamp || "",
       row.close ?? "",
       row.pct_change ?? "",
+      row.rsi_14 ?? row.rsi ?? "",
       row.breakout_level ?? "",
       row.stop_loss ?? "",
       row.readiness_score ?? "",
@@ -93,6 +94,7 @@
     if (!Number.isFinite(asOfMs)) return "STALE";
     const threshold = Number.isFinite(Number(staleAfterSeconds)) ? Number(staleAfterSeconds) : 2700;
     const ageSec = (nowMs - asOfMs) / 1000;
+    if (ageSec < -5) return "STALE";
     return ageSec > threshold ? "STALE" : "DELAYED";
   }
 
@@ -106,7 +108,9 @@
     let timerId = null;
 
     function isEnabled() {
-      return Boolean(config.PUBLIC_DELAYED_ENABLED && String(config.snapshot_base_url || "").trim());
+      const flag = config.PUBLIC_DELAYED_ENABLED;
+      const enabled = flag === true || flag === "true" || flag === "1";
+      return Boolean(enabled && String(config.snapshot_base_url || "").trim());
     }
 
     async function pollOnce() {
@@ -122,6 +126,18 @@
         const resp = await fetchImpl(url, { headers, cache: "no-store" });
         if (resp.status === 304) {
           const statusLabel = evaluateSnapshotStatus(lastGood, nowFn(), config.stale_after_seconds);
+          const prevStatus = lastGood && lastGood.status;
+          if (lastGood && typeof lastGood === "object") {
+            lastGood.status = statusLabel;
+          }
+          if (prevStatus !== statusLabel && typeof options.onUpdate === "function" && lastGood) {
+            options.onUpdate(lastGood, {
+              etag: lastEtag,
+              changedCount: 0,
+              changedSymbols: [],
+              snapshotStatus: statusLabel,
+            });
+          }
           return { status: 304, changed: false, etag: lastEtag, snapshotStatus: statusLabel };
         }
         if (!resp.ok) {

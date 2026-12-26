@@ -1,5 +1,5 @@
 /* TradeMatrix Service Worker — Network-First with Safe Offline Fallback */
-const CACHE_NAME = "tradematrix-v20261226a";
+const CACHE_NAME = "tradematrix-v20261227a";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -43,16 +43,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   // Same-origin only; never intercept external APIs or analytics
   if (url.origin !== self.location.origin) return;
-  // Never cache sw.js itself so updates propagate immediately
-  if (url.pathname.endsWith("/sw.js") || url.pathname === "/sw.js") return;
+  // Never cache sw.js, admin, or auth paths
+  if (
+    url.pathname.endsWith("/sw.js") ||
+    url.pathname === "/sw.js" ||
+    url.pathname.includes("/admin") ||
+    url.pathname.includes("/auth")
+  ) return;
 
   // Network-first for HTML, JS, CSS, and data/*.json so updates never get stuck
   event.respondWith(
     fetch(req, { cache: "no-cache" })
       .then((resp) => {
-        if (resp && resp.ok && resp.type === "basic") {
+        const cc = (resp && resp.headers && resp.headers.get("Cache-Control") || "").toLowerCase();
+        const cacheable = resp && resp.ok && resp.type === "basic" && !cc.includes("no-store") && !cc.includes("private");
+        if (cacheable) {
           const copy = resp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy).catch(() => {}));
+          event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(req, copy).catch(() => {})));
         }
         return resp;
       })
