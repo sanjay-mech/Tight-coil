@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-_LEGACY_DIR = Path(__file__).resolve().parent / "legacy"
+_LEGACY_DIR = Path(__file__).resolve().parent.parent / "legacy"
 if str(_LEGACY_DIR) not in sys.path:
     sys.path.insert(0, str(_LEGACY_DIR))
 
@@ -1315,7 +1315,7 @@ def test_secret_redaction_filter_masks_credentials_and_tokens(
     assert "[REDACTED]" in msg
 
     # Verify SRI integrity attribute present on html2canvas in dashboard source
-    dash_src = (Path(__file__).parent / "legacy" / "dashboard.py").read_text(encoding="utf-8")
+    dash_src = (Path(__file__).resolve().parent.parent / "legacy" / "dashboard.py").read_text(encoding="utf-8")
     assert 'integrity="sha384-' in dash_src
     assert "time.sleep(" not in dash_src
 
@@ -1452,7 +1452,7 @@ def test_bse_suffix_young_ipo_3_to_n_coil_and_separate_universes(
         assert resolve_universe("All NSE Stocks", fno_path=all_path) == ["NEWIPO", "OLDCO"]
         assert resolve_universe("Young IPOs (< 1 Year)", fno_path=ipo_path) == ["NEWIPO"]
     # Verify sidebar remains clean (no extra sliders added)
-    assert "coil_min_bars" not in (Path(__file__).parent / "legacy" / "dashboard.py").read_text(encoding="utf-8")
+    assert "coil_min_bars" not in (Path(__file__).resolve().parent.parent / "legacy" / "dashboard.py").read_text(encoding="utf-8")
 
 
 def test_export_site_generates_summary_and_charts(
@@ -2581,11 +2581,11 @@ def test_chart_trimming_round_trip_preserves_ema200_levels_and_rsi() -> None:
     # Verify JS unpackChartTf handles both compact c2 and legacy dicts cleanly
     import json
     import subprocess
-    app_js = (Path(__file__).parent / "docs" / "app.js").read_text(encoding="utf-8")
+    app_js = (Path(__file__).resolve().parent.parent / "docs" / "app.js").read_text(encoding="utf-8")
     # Extract unpackChartTf function safely via Node VM test on trimmed payload
     js_check = f"""
     const fs = require('fs');
-    const src = fs.readFileSync({json.dumps(str(Path(__file__).parent / "docs" / "app.js"))}, 'utf8');
+    const src = fs.readFileSync({json.dumps(str(Path(__file__).resolve().parent.parent / "docs" / "app.js"))}, 'utf8');
     const fnMatch = src.match(/function unpackChartTf\\(tfData\\)[\\s\\S]*?^  \\}}/m);
     if (!fnMatch) throw new Error('unpackChartTf not found');
     const unpack = eval('(' + fnMatch[0].replace('function unpackChartTf', 'function') + ')');
@@ -2612,7 +2612,7 @@ def test_export_disclaimer_leading_filter_and_ci_workflows() -> None:
     import json
     import subprocess
 
-    root = Path(__file__).parent
+    root = Path(__file__).resolve().parent.parent
     alerts_js = root / "docs" / "alerts.js"
     app_js = root / "docs" / "app.js"
     sector_js = root / "docs" / "sector.js"
