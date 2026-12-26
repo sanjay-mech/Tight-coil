@@ -1110,11 +1110,26 @@ def append_signals_log(
         changed = True
 
     if changed:
+        def _csv_safe(val: object) -> object:
+            if not isinstance(val, str) or not val:
+                return val
+            ch = val[0]
+            if ch in ("=", "@", "\t", "\r"):
+                return "'" + val
+            if ch in ("+", "-"):
+                try:
+                    float(val)
+                    return val
+                except ValueError:
+                    return "'" + val
+            return val
+
+        safe_rows = [{k: _csv_safe(v) for k, v in r.items()} for r in existing_rows]
         tmp = csv_path.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=SIGNALS_LOG_FIELDS, extrasaction="ignore")
             writer.writeheader()
-            writer.writerows(existing_rows)
+            writer.writerows(safe_rows)
         tmp.replace(csv_path)
 
     return transitions

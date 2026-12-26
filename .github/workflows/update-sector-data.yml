@@ -7,8 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 concurrency:
   group: update-tight-coil-sector-data
@@ -18,9 +17,12 @@ jobs:
   sector-export:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Check NSE holiday (exit early on scheduled market holidays)
         id: holiday_check
@@ -35,7 +37,7 @@ jobs:
 
       - name: Set up Python
         if: steps.holiday_check.outputs.skip != 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
           cache: "pip"
@@ -53,7 +55,7 @@ jobs:
 
       - name: Set up Node.js
         if: steps.holiday_check.outputs.skip != 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
 
@@ -65,7 +67,7 @@ jobs:
 
       - name: Restore sector 1D close cache
         if: steps.holiday_check.outputs.skip != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: cache/sector
           key: tightcoil-sector-1d-v1-${{ github.run_id }}
@@ -96,7 +98,7 @@ jobs:
 
       - name: Save sector 1D close cache
         if: always() && steps.holiday_check.outputs.skip != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: cache/sector
           key: tightcoil-sector-1d-v1-${{ github.run_id }}
