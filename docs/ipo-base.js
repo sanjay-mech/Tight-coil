@@ -22,9 +22,12 @@
     detailLoading: false,
     rsMap: {},
     bandsMap: {},
+    newsFlags: {},
+    eventFlags: {},
     showEma9: true,
     showEma21: true,
     showEma50: false,
+    showPocketVol: true,
     chartLogScale: false,
     chartExpanded: false,
     btFilter: "ALL",
@@ -149,11 +152,13 @@
     state.error = null;
     renderLoading(container);
     try {
-      const [resp, listsResp, rsResp, bandsResp] = await Promise.all([
+      const [resp, listsResp, rsResp, bandsResp, newsResp, evResp] = await Promise.all([
         fetch("data/ipo_base_summary.json", { cache: "no-store" }),
         fetch("data/ipo_lists.json", { cache: "no-store" }).catch(() => null),
         fetch("data/sector/rs.json", { cache: "no-store" }).catch(() => null),
         fetch("data/sector/price_bands.json", { cache: "no-store" }).catch(() => null),
+        fetch("data/news_filings.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch("data/events.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.summary = await resp.json();
@@ -171,6 +176,39 @@
         const bd = await bandsResp.json();
         state.bandsMap = (bd && bd.bands) || {};
       }
+      const nFlags = {};
+      if (newsResp && newsResp.tabs) {
+        ["ipos", "swing", "weekly"].forEach((tabKey) => {
+          (newsResp.tabs[tabKey] || []).forEach((it) => {
+            const sym = String(it.symbol || "").toUpperCase();
+            if (!sym || (it.sentiment !== "Positive" && it.sentiment !== "Negative")) return;
+            const prev = nFlags[sym];
+            if (!prev || (prev.sentiment !== "Negative" && it.sentiment === "Negative")) {
+              nFlags[sym] = { sentiment: it.sentiment, subject: String(it.subject || ""), time: String(it.time_ist || "") };
+            }
+          });
+        });
+      }
+      state.newsFlags = nFlags;
+
+      const eFlags = {};
+      if (evResp && Array.isArray(evResp.groups)) {
+        evResp.groups.forEach((g) => {
+          (g.events || []).forEach((ev) => {
+            const sym = String(ev.symbol || "").toUpperCase();
+            if (!sym) return;
+            const dShort = String(g.label || ev.date || "").replace(/^[A-Za-z]+,\s*/, "").replace(/\s+\d{4}$/, "");
+            eFlags[sym] = eFlags[sym] || {};
+            if (ev.type === "results" && !eFlags[sym].results) {
+              eFlags[sym].results = { label: `Results ${dShort}`, date: ev.date };
+            }
+            if (ev.type === "lockin" && !eFlags[sym].lockin) {
+              eFlags[sym].lockin = { label: `Lock-in – ${dShort}`, date: ev.date };
+            }
+          });
+        });
+      }
+      state.eventFlags = eFlags;
       const cfg = state.summary.config || {};
       state.calc.stopPct = Number(cfg.stop_default_pct ?? 5.0);
       state.calc.riskPct = Number(cfg.risk_default_pct ?? 1.0);
@@ -194,6 +232,22 @@
       const b = Number(state.bandsMap[up]);
       if (b === 0) parts.push(`<span class="tc-ckt-badge tc-ckt-none">No ckt</span>`);
       else if (Number.isFinite(b) && b > 0) parts.push(`<span class="tc-ckt-badge">Ckt ${b}%</span>`);
+    }
+    const nf = (state.newsFlags || {})[up];
+    if (nf) {
+      const tip = esc(`${nf.sentiment} filing (${nf.time}): ${nf.subject}`);
+      if (nf.sentiment === "Negative") {
+        parts.push(`<a href="?view=news" class="tc-news-flag is-neg" title="${tip}" onclick="event.stopPropagation()">&#9660; News</a>`);
+      } else {
+        parts.push(`<a href="?view=news" class="tc-news-flag is-pos" title="${tip}" onclick="event.stopPropagation()">&#9650; News</a>`);
+      }
+    }
+    const ef = (state.eventFlags || {})[up];
+    if (ef && ef.results) {
+      parts.push(`<a href="?view=events" class="tc-ev-flag is-res" title="Upcoming ${esc(ef.results.label)} (${esc(ef.results.date)})" onclick="event.stopPropagation()">&#9733; ${esc(ef.results.label)}</a>`);
+    }
+    if (ef && ef.lockin) {
+      parts.push(`<a href="?view=events" class="tc-ev-flag is-lock" title="Anchor ${esc(ef.lockin.label)} (${esc(ef.lockin.date)})" onclick="event.stopPropagation()">${esc(ef.lockin.label)}</a>`);
     }
     return parts.join(" ");
   }
@@ -243,6 +297,16 @@
     }
     if (r.momentum_group) {
       out.push(`<span class="ipol-badge ipol-momentum">&#9733; momentum group</span>`);
+    }
+    const up = String(r.symbol || "").toUpperCase();
+    const nf = (state.newsFlags || {})[up];
+    if (nf) {
+      const tip = esc(`${nf.sentiment} filing (${nf.time}): ${nf.subject}`);
+      out.push(
+        nf.sentiment === "Negative"
+          ? `<a href="?view=news" class="tc-news-flag is-neg" title="${tip}" onclick="event.stopPropagation()">&#9660; News</a>`
+          : `<a href="?view=news" class="tc-news-flag is-pos" title="${tip}" onclick="event.stopPropagation()">&#9650; News</a>`
+      );
     }
     return out.join("");
   }
@@ -603,18 +667,177 @@
     });
     candles.setData(bars.map((b) => ({ time: tsOf(b), open: b.open, high: b.high, low: b.low, close: b.close })));
 
+    const volScaleMargins = { top: 0.72, bottom: 0.0 };
     const volSeries = chart.addHistogramSeries({
       priceFormat: { type: "volume" },
-      priceScaleId: "",
-      scaleMargins: { top: 0.8, bottom: 0 },
+      priceScaleId: "vol",
     });
-    volSeries.setData(
-      bars.map((b) => ({
-        time: tsOf(b),
-        value: b.volume,
-        color: b.close >= b.open ? (isLight ? "rgba(22, 163, 74, 0.35)" : "rgba(38, 166, 154, 0.4)") : (isLight ? "rgba(220, 38, 38, 0.35)" : "rgba(239, 83, 80, 0.4)"),
-      }))
-    );
+    chart.priceScale("vol").applyOptions({
+      scaleMargins: volScaleMargins,
+      borderVisible: false,
+    });
+
+    const pvStripEl = container.querySelector("#ipobPvStrip");
+    const pvStatsByTime = new Map();
+    const renderPvStrip = (timeKey) => {
+      if (!pvStripEl) return;
+      if (!state.showPocketVol || !bars.length) {
+        pvStripEl.style.display = "none";
+        pvStripEl.innerHTML = "";
+        return;
+      }
+      const stat = pvStatsByTime.get(String(timeKey)) || pvStatsByTime.get(String(tsOf(bars[bars.length - 1])));
+      if (!stat) {
+        pvStripEl.style.display = "none";
+        return;
+      }
+      const fmtVolL = (v) => {
+        if (!Number.isFinite(v) || v <= 0) return "0";
+        if (v >= 1e7) return `${(v / 1e7).toFixed(2)} Cr`;
+        if (v >= 1e5) return `${(v / 1e5).toFixed(2)} L`;
+        if (v >= 1e3) return `${(v / 1e3).toFixed(1)} K`;
+        return String(Math.round(v));
+      };
+      const isDark = !isLight;
+      const rvolNum = stat.rvolPct;
+      const rvolOk = rvolNum != null && rvolNum >= 100;
+      const greyBg = isDark ? "rgba(148,163,184,0.18)" : "rgba(100,116,139,0.16)";
+      const greyFg = isDark ? "#e2e8f0" : "#334155";
+      const greenBg = isDark ? "rgba(38,166,154,0.22)" : "rgba(38,166,154,0.18)";
+      const greenFg = isDark ? "#5eead4" : "#0f766e";
+      const redBg = isDark ? "rgba(239,83,80,0.22)" : "rgba(239,83,80,0.16)";
+      const redFg = isDark ? "#fca5a5" : "#991b1b";
+      const tagBadge = stat.tag
+        ? `<span style="padding:2px 7px;border-radius:5px;background:${stat.tag === "PP" ? "rgba(33,150,243,0.18)" : stat.tag === "DRY" ? "rgba(255,152,0,0.20)" : greyBg};color:${stat.tag === "PP" ? "#1e88e5" : stat.tag === "DRY" ? "#c2410c" : greyFg};">${stat.tag === "PP" ? "Pocket Pivot" : stat.tag === "DRY" ? "Dry Vol" : stat.tag}</span>`
+        : "";
+      pvStripEl.style.display = "flex";
+      pvStripEl.innerHTML = [
+        `<span style="padding:2px 8px;border-radius:5px;background:${greyBg};color:${greyFg};">Vol ${fmtVolL(stat.vol)}</span>`,
+        stat.avgValCr != null ? `<span style="padding:2px 8px;border-radius:5px;background:${greenBg};color:${greenFg};">Avg &#8377;Vol: ${stat.avgValCr.toFixed(2)} Cr</span>` : "",
+        rvolNum != null ? `<span style="padding:2px 8px;border-radius:5px;background:${rvolOk ? greenBg : redBg};color:${rvolOk ? greenFg : redFg};">RVol: ${Math.round(rvolNum)}%</span>` : "",
+        tagBadge,
+      ].filter(Boolean).join("");
+    };
+
+    if (state.showPocketVol) {
+      const mutedColor = isLight ? "#525866" : "#475569";
+      const smaData = [];
+      let rollingSum = 0;
+      let rollingValSum = 0;
+      const coloredCandles = [];
+      const volBars = [];
+      let maxVolQIdx = -1;
+      let maxVolQVal = -1;
+      let minVolQIdx = -1;
+      let minVolQVal = Infinity;
+      const qStart = Math.max(0, bars.length - 63);
+      let maxVolYIdx = -1;
+      let maxVolYVal = -1;
+      const yStart = Math.max(0, bars.length - 252);
+
+      bars.forEach((b, i) => {
+        const t = tsOf(b);
+        const v = Number(b.volume || 0);
+        const closePx = Number(b.close || 0);
+        rollingSum += v;
+        rollingValSum += v * closePx;
+        if (i >= 50) {
+          const old = bars[i - 50];
+          rollingSum -= Number(old.volume || 0);
+          rollingValSum -= Number(old.volume || 0) * Number(old.close || 0);
+        }
+        const winLen = Math.min(i + 1, 50);
+        const sma50 = winLen > 0 ? rollingSum / winLen : 0;
+        const avgValCr = winLen > 0 ? (rollingValSum / winLen) / 1e7 : null;
+        if (sma50 > 0) smaData.push({ time: t, value: sma50 });
+
+        if (i >= qStart && v > maxVolQVal) { maxVolQVal = v; maxVolQIdx = i; }
+        if (i >= qStart && v > 0 && v < minVolQVal) { minVolQVal = v; minVolQIdx = i; }
+        if (i >= yStart && v > maxVolYVal) { maxVolYVal = v; maxVolYIdx = i; }
+
+        const prevClose = i > 0 ? Number(bars[i - 1].close) : Number(b.open);
+        const isUp = closePx >= prevClose;
+
+        let maxDown10 = 0;
+        for (let j = Math.max(0, i - 10); j < i; j++) {
+          const pjPrev = j > 0 ? Number(bars[j - 1].close) : Number(bars[j].open);
+          if (Number(bars[j].close) < pjPrev) {
+            const djv = Number(bars[j].volume || 0);
+            if (djv > maxDown10) maxDown10 = djv;
+          }
+        }
+        const isPocketPivot = isUp && maxDown10 > 0 && v > maxDown10;
+        let color = mutedColor;
+        let tag = "";
+        if (isPocketPivot) {
+          color = "#2196f3";
+          tag = "PP";
+        } else if (sma50 > 0 && v > sma50) {
+          color = isUp ? "#26a69a" : "#ef5350";
+          tag = isUp ? "High Up" : "High Dn";
+        } else if (sma50 > 0 && v <= sma50 * 0.25) {
+          color = "#ff9800";
+          tag = "DRY";
+        }
+        pvStatsByTime.set(String(t), {
+          vol: v,
+          avgValCr,
+          rvolPct: sma50 > 0 ? (v / sma50) * 100 : null,
+          tag,
+        });
+        volBars.push({ time: t, value: v, color });
+        coloredCandles.push({
+          time: t,
+          open: b.open,
+          high: b.high,
+          low: b.low,
+          close: b.close,
+          color,
+          wickColor: color,
+          borderColor: color,
+        });
+      });
+
+      candles.setData(coloredCandles);
+      volSeries.setData(volBars);
+
+      if (typeof volSeries.setMarkers === "function") {
+        const vMarkers = [];
+        if (maxVolYIdx >= 0 && maxVolYIdx === maxVolQIdx && bars.length >= 120) {
+          vMarkers.push({ time: tsOf(bars[maxVolYIdx]), position: "aboveBar", color: "#1e88e5", shape: "circle", text: "HVY" });
+        } else if (maxVolQIdx >= 0) {
+          vMarkers.push({ time: tsOf(bars[maxVolQIdx]), position: "aboveBar", color: "#1e88e5", shape: "circle", text: "HVQ" });
+        }
+        if (minVolQIdx >= 0 && minVolQIdx !== maxVolQIdx) {
+          vMarkers.push({ time: tsOf(bars[minVolQIdx]), position: "aboveBar", color: "#ff9800", shape: "circle", text: "Q" });
+        }
+        vMarkers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+        volSeries.setMarkers(vMarkers);
+      }
+
+      if (smaData.length) {
+        const volSmaSeries = chart.addLineSeries({
+          priceScaleId: "vol",
+          color: isLight ? "rgba(180,83,9,0.55)" : "rgba(251,191,36,0.75)",
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle ? LightweightCharts.LineStyle.Dashed : 2,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          title: "Vol SMA50",
+        });
+        volSmaSeries.setData(smaData);
+      }
+      renderPvStrip(tsOf(bars[bars.length - 1]));
+    } else {
+      volSeries.setData(
+        bars.map((b) => ({
+          time: tsOf(b),
+          value: b.volume,
+          color: b.close >= b.open ? (isLight ? "rgba(22, 163, 74, 0.35)" : "rgba(38, 166, 154, 0.4)") : (isLight ? "rgba(220, 38, 38, 0.35)" : "rgba(239, 83, 80, 0.4)"),
+        }))
+      );
+      renderPvStrip(null);
+    }
 
     const emas = (is1h ? payload.emas_1h : payload.emas) || {};
     function addEma(key, color, width) {
@@ -689,11 +912,13 @@
     chart.subscribeCrosshairMove((param) => {
       if (!param || param.time == null) {
         updateHud(bars[bars.length - 1], bars.length - 1);
+        renderPvStrip(tsOf(bars[bars.length - 1]));
         return;
       }
       const b = barByTime.get(param.time);
       const idx = idxByTime.get(param.time);
       if (b) updateHud(b, idx);
+      renderPvStrip(param.time);
     });
 
     chart.timeScale().fitContent();
@@ -765,6 +990,7 @@
             <button type="button" class="ipob-ct-btn${state.showEma9 ? " active" : ""}" id="ipobToggleEma9">EMA 9</button>
             <button type="button" class="ipob-ct-btn${state.showEma21 ? " active" : ""}" id="ipobToggleEma21">EMA 21</button>
             <button type="button" class="ipob-ct-btn${state.showEma50 ? " active" : ""}" id="ipobToggleEma50">EMA 50</button>
+            <button type="button" class="ipob-ct-btn${state.showPocketVol ? " active" : ""}" id="ipobTogglePocketVol" title="Simple Volume with Pocket Pivots (color-matched candles + HVQ/HVY/Q + Vol SMA50)">Pocket Pivot Vol</button>
             <button type="button" class="ipob-ct-btn${state.chartLogScale ? " active" : ""}" id="ipobToggleLog">Log</button>
             <button type="button" class="ipob-ct-btn" id="ipobChartReset">Reset</button>
             <button type="button" class="ipob-ct-btn${state.chartExpanded ? " active" : ""}" id="ipobChartExpand">${state.chartExpanded ? "Shrink" : "Expand"}</button>
@@ -778,12 +1004,14 @@
           <div class="ipob-chart-hud" id="ipobChartHud"></div>
           <div class="ipob-chart-box" id="ipobChartBox"></div>
         </div>
+        <div id="ipobPvStrip" class="pv-pill-strip" aria-label="Pocket pivot volume summary" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 4px 2px;font-size:11.5px;font-weight:700;"></div>
         <div class="ipob-legend">
           ${state.showEma9 ? `<span><span class="ipob-dot" style="background:#D97706"></span>EMA 9 / Quiet Day</span>` : ""}
           ${state.showEma21 ? `<span><span class="ipob-dot" style="background:#2563EB"></span>EMA 21</span>` : ""}
           ${state.showEma50 ? `<span><span class="ipob-dot" style="background:#9333EA"></span>EMA 50</span>` : ""}
           <span><span class="ipob-dot" style="background:#16A34A"></span>Breakout / 2R Target</span>
           <span><span class="ipob-dot" style="background:#DC2626"></span>Stop / Caution</span>
+          ${state.showPocketVol ? `<span><span class="ipob-dot" style="background:#2196f3"></span>PP Vol</span><span><span class="ipob-dot" style="background:#26a69a"></span>High Up</span><span><span class="ipob-dot" style="background:#ef5350"></span>High Dn</span><span><span class="ipob-dot" style="background:#ff9800"></span>Dry Vol</span>` : ""}
         </div>
 
         <div class="ipob-grid-2">
@@ -1221,6 +1449,10 @@
 
     container.querySelector("#ipobToggleEma50")?.addEventListener("click", () => {
       state.showEma50 = !state.showEma50;
+      renderAll(container);
+    });
+    container.querySelector("#ipobTogglePocketVol")?.addEventListener("click", () => {
+      state.showPocketVol = !state.showPocketVol;
       renderAll(container);
     });
 
