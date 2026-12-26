@@ -1107,6 +1107,87 @@ def collect_fundamentals_universe(
     return sorted(syms)
 
 
+def update_missing_fundamentals_for_summary(
+    summary_path: Path = Path("docs/data/summary.json"),
+    out_dir: Path = DEFAULT_OUT_DIR,
+    sector_map_path: Path = DEFAULT_SECTOR_MAP_PATH,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    max_new_symbols: int = 20,
+    fetch_transcripts: bool = True,
+) -> Dict[str, Any]:
+    """Incrementally generate Fundamentals JSONs for any NEW Breakout / Coiling Watchlist
+    symbols not yet present in ``docs/data/fundamentals/index.json``.
+
+    Preserves all existing symbols in ``index.json`` and caps per-run work to
+    ``max_new_symbols`` so the 30-minute scan job stays fast.
+    """
+    if not summary_path.exists():
+        return {"added": [], "skipped": "no_summary"}
+
+    idx_path = out_dir / "index.json"
+    existing_idx = _read_json(idx_path, default={}) or {}
+    existing_syms: Set[str] = {
+        str(it.get("symbol") or "").upper()
+        for it in (existing_idx.get("symbols") or [])
+        if it.get("symbol")
+    }
+
+    sd = _read_json(summary_path, default={}) or {}
+    active_syms: Set[str] = set()
+    for res in (sd.get("results") or {}).values():
+        if not isinstance(res, dict):
+            continue
+        for bucket in ("breakouts", "coiling_watchlist"):
+            for row in (res.get(bucket) or []):
+                s = str((row or {}).get("symbol") or "").strip().upper()
+                if s:
+                    active_syms.add(s)
+
+    missing = sorted(s for s in active_syms if s not in existing_syms or not (out_dir / f"{s}.json").exists())
+    if not missing:
+        return {"added": [], "missing_count": 0}
+
+    batch = missing[:max_new_symbols]
+    log.info("Auto-updating fundamentals for %d new Breakout/Watchlist symbol(s): %s", len(batch), ",".join(batch))
+
+    if fetch_transcripts:
+        try:
+            import transcripts_export as _te
+            sess = _te._create_nse_session()
+            for s in batch:
+                _te.fetch_symbol_transcript(s, session=sess)
+        except Exception as exc:
+            log.warning("Transcript auto-fetch skipped (%s)", exc)
+
+    # Expand with same-industry peers if cached so peer comparisons work accurately
+    new_idx = build_fundamentals_export(
+        symbols=batch,
+        sector_map_path=sector_map_path,
+        cache_dir=cache_dir,
+        out_dir=out_dir,
+    )
+
+    # Merge new entries back into the full existing index.json (never shrink it!)
+    merged_map: Dict[str, Dict[str, Any]] = {
+        str(it["symbol"]).upper(): it
+        for it in (existing_idx.get("symbols") or [])
+        if it.get("symbol")
+    }
+    for it in (new_idx.get("symbols") or []):
+        if it.get("symbol"):
+            merged_map[str(it["symbol"]).upper()] = it
+
+    merged_list = sorted(merged_map.values(), key=lambda x: str(x.get("symbol") or ""))
+    merged_idx = {
+        "updated_at_ist": new_idx.get("updated_at_ist") or existing_idx.get("updated_at_ist"),
+        "disclaimer": new_idx.get("disclaimer") or existing_idx.get("disclaimer"),
+        "count": len(merged_list),
+        "symbols": merged_list,
+    }
+    _atomic_write_json(idx_path, merged_idx)
+    return {"added": batch, "missing_count": len(missing), "total_indexed": len(merged_list)}
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     parser = argparse.ArgumentParser(description="Build Stage 3 Fundamentals JSON files.")

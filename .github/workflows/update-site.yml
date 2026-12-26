@@ -274,6 +274,28 @@ jobs:
           t_end=$(date +%s)
           echo "- **Commit & Push ($TARGET_BRANCH)**: $((t_end - t_start))s" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Auto-update fundamentals for new Breakouts & Coiling Watchlist
+        if: success() && steps.check_active.outputs.skip != 'true' && inputs.telegram_test != true
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -m pip install --quiet pypdf
+          python -c "import fundamentals_export as fe; print(fe.update_missing_fundamentals_for_summary())"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/fundamentals/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): auto-update fundamentals for new breakout/watchlist symbols"
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin main
+              if git push; then
+                break
+              fi
+              sleep 3
+            done
+          fi
+
       - name: Trigger Cloudflare Pages deploy
         if: success() && steps.check_active.outputs.skip != 'true'
         env:
