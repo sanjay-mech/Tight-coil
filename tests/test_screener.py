@@ -896,22 +896,26 @@ def test_tick_aggregator_ws_memory_merge_and_sdk_attrs(tmp_path: Path, monkeypat
     bar_1030 = pd.Timestamp("2026-12-03 10:30", tz=IST)
     assert merged.loc[bar_1015, "open"] == pytest.approx(100.0)
     assert merged.loc[bar_1015, "high"] == pytest.approx(102.0)
-    assert merged.loc[bar_1015, "volume"] == pytest.approx(1250.0)
+    # H-08: first cumulative tick (1000) & reset (200) establish baseline only -> deltas are 250 and 0
+    assert merged.loc[bar_1015, "volume"] == pytest.approx(250.0)
     assert merged.loc[bar_1030, "close"] == pytest.approx(103.0)
-    assert merged.loc[bar_1030, "volume"] == pytest.approx(200.0)
+    assert merged.loc[bar_1030, "volume"] == pytest.approx(0.0)
 
     # Forming bar via WS must NOT be saved to disk cache
     prov = _make_provider_with_fake_client(tmp_path, object())
     prov.use_websocket = True
     prov._ws_updater = object()  # type: ignore[assignment]
+    # Include a current-session bar so H-17 bar-date freshness matches 2026-12-03
+    base_df.loc[pd.Timestamp("2026-12-03 10:15", tz=IST)] = [99.0, 100.5, 98.5, 100.0, 500.0]
     prov.cache.save("HAL", "15m", base_df, mtime=dt.datetime(2026, 12, 3, 10, 31, tzinfo=IST))
     prov._tick_aggregator.on_tick("HAL", {"ltp": 105.0, "volume": 1500.0, "ts": dt.datetime(2026, 12, 3, 10, 32, tzinfo=IST)})
     prov._tick_aggregator.on_tick("HAL", {"ltp": 106.0, "volume": 1700.0, "ts": dt.datetime(2026, 12, 3, 10, 34, tzinfo=IST)})
 
     out1 = prov.fetch_ohlcv("HAL", "15m", lookback_days=5)
     out2 = prov.fetch_ohlcv("HAL", "15m", lookback_days=5)
-    assert out1.loc[bar_1030, "volume"] == pytest.approx(1700.0)
-    assert out2.loc[bar_1030, "volume"] == pytest.approx(1700.0)  # no duplicate _apply_ws_tick doubling
+    # H-08: first tick (1500) sets baseline -> 1700 - 1500 = 200.0 delta
+    assert out1.loc[bar_1030, "volume"] == pytest.approx(200.0)
+    assert out2.loc[bar_1030, "volume"] == pytest.approx(200.0)  # no duplicate _apply_ws_tick doubling
     disk_df = prov.cache.load("HAL", "15m")
     assert disk_df is not None and bar_1030 not in disk_df.index
 
@@ -927,6 +931,8 @@ def test_bar_boundary_skip_and_batch_ohlc_quotes(tmp_path: Path, monkeypatch: py
         {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 1000.0},
         index=idx,
     )
+    # Include a current-session bar so H-17 bar-date freshness matches 2026-12-03
+    df_seed.loc[pd.Timestamp("2026-12-03 10:00", tz=IST)] = [100.0, 101.0, 99.0, 100.5, 1000.0]
     quote_chunks: List[int] = []
 
     class FakeBatchClient:
@@ -1894,7 +1900,8 @@ def test_phase10_7d_forward_testing_trades(tmp_path):
 
     assert out["overall"]["target_hits"] == 1
     assert out["overall"]["sl_hits"] == 1
-    assert out["overall"]["win_rate_7d_pct"] == pytest.approx(66.7, abs=0.2)
+    # H-21: only resolved trades (TARGETWIN, SLHIT) count in win_rate_7d_pct -> 1/2 = 50.0%
+    assert out["overall"]["win_rate_7d_pct"] == pytest.approx(50.0, abs=0.2)
 
 
 def test_phase11_weekly_timeframe(tmp_path, monkeypatch):

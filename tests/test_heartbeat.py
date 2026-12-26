@@ -49,7 +49,7 @@ def test_heartbeat_passes_when_fresh_and_alerts_private_when_overdue(tmp_path: P
     # Fresh summary (10 min old)
     fresh_utc = (now - dt.timedelta(minutes=10)).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     (tmp_path / "summary.json").write_text(
-        json.dumps({"generated_at_utc": fresh_utc, "scan_status": "ok"}),
+        json.dumps({"generated_at_utc": fresh_utc, "scan_status": "ok", "evaluated_count": 100}),
         encoding="utf-8",
     )
     res_ok = export_site.check_pipeline_heartbeat(tmp_path, max_age_minutes=45, now_ist_dt=now, holidays_path=hol_path)
