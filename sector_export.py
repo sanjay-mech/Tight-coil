@@ -1137,12 +1137,23 @@ def compute_live_rs_payload(
     def _assign_percentiles(scores: Dict[str, float]) -> Dict[str, int]:
         if not scores:
             return {}
-        ordered = sorted(scores.items(), key=lambda x: x[1])
+        ordered = sorted(scores.items(), key=lambda x: (x[1], x[0]))
         n = len(ordered)
-        return {
-            sym: max(1, min(99, int(round(1 + (rank_idx / max(1, n - 1)) * 98))))
-            for rank_idx, (sym, _) in enumerate(ordered)
-        }
+        if n == 1:
+            return {ordered[0][0]: 50}
+        out: Dict[str, int] = {}
+        i = 0
+        while i < n:
+            j = i
+            val = ordered[i][1]
+            while j + 1 < n and ordered[j + 1][1] == val:
+                j += 1
+            avg_rank = (i + j) / 2.0
+            pct = max(1, min(99, int(round(1 + (avg_rank / (n - 1)) * 98))))
+            for k in range(i, j + 1):
+                out[ordered[k][0]] = pct
+            i = j + 1
+        return out
 
     def _short_history_score(vals: List[float]) -> Optional[float]:
         # Use only horizons actually supported by the stock's history, renormalizing weights
@@ -1166,7 +1177,7 @@ def compute_live_rs_payload(
     raw_full_liquid: Dict[str, float] = {}
     raw_short_all: Dict[str, float] = {}
     raw_short_liquid: Dict[str, float] = {}
-    liq_set = {str(s).upper() for s in liquid_symbols} if liquid_symbols else None
+    liq_set = {str(s).upper() for s in liquid_symbols} if liquid_symbols is not None else None
 
     for sym in close_df.columns:
         ser = close_df[sym].dropna()

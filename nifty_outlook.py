@@ -79,20 +79,27 @@ def compute_nifty_reference_ranges(
 
 def compute_range_hit_rate(records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Tally how often next-session actual high/low stayed inside the computed reference range."""
-    valid = [
-        r for r in records
-        if r.get("range_low") is not None
-        and r.get("range_high") is not None
-        and r.get("actual_low") is not None
-        and r.get("actual_high") is not None
-    ]
+    import math
+
+    valid = []
+    for r in records:
+        vals = (r.get("range_low"), r.get("range_high"), r.get("actual_low"), r.get("actual_high"))
+        if any(v is None for v in vals):
+            continue
+        try:
+            rl, rh, al, ah = (float(v) for v in vals)
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(x) for x in (rl, rh, al, ah)):
+            continue
+        if rh < rl or ah < al:
+            continue
+        valid.append((rl, rh, al, ah))
+
     n = len(valid)
     if n == 0:
         return {"sample_size": 0, "hits": 0, "hit_pct": None}
-    hits = sum(
-        1 for r in valid
-        if float(r["actual_low"]) >= float(r["range_low"]) and float(r["actual_high"]) <= float(r["range_high"])
-    )
+    hits = sum(1 for rl, rh, al, ah in valid if al >= rl and ah <= rh)
     return {
         "sample_size": n,
         "hits": hits,

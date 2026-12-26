@@ -38,12 +38,19 @@ def compute_sector_bursts(
 ) -> List[Dict[str, Any]]:
     """Aggregate per-symbol latest % changes by industry and return burst groups."""
     groups: Dict[str, Dict[str, Any]] = {}
+    seen_syms = set()
     for m in movers:
-        sym = str(m.get("symbol") or "").upper()
+        sym = str(m.get("symbol") or "").strip().upper()
         pct = m.get("pct_chg")
         close = m.get("close")
-        if not sym or pct is None or close is None:
+        if not sym or sym in seen_syms or pct is None or close is None:
             continue
+        try:
+            pct_raw = float(pct)
+            close_raw = float(close)
+        except (TypeError, ValueError):
+            continue
+        seen_syms.add(sym)
         meta = sector_symbols.get(sym) or {}
         industry = str(meta.get("industry") or "").strip()
         parent = str(meta.get("sector") or "").strip()
@@ -53,7 +60,12 @@ def compute_sector_bursts(
         if g is None:
             g = {"industry": industry, "parent_sector": parent, "rows": []}
             groups[industry] = g
-        g["rows"].append({"symbol": sym, "close": round(float(close), 2), "pct_chg": round(float(pct), 2)})
+        g["rows"].append({
+            "symbol": sym,
+            "close": round(close_raw, 2),
+            "pct_chg": round(pct_raw, 2),
+            "_pct_raw": pct_raw,
+        })
 
     bursts: List[Dict[str, Any]] = []
     for g in groups.values():
@@ -61,12 +73,16 @@ def compute_sector_bursts(
         total = len(rows)
         if total < min_up_count:
             continue
-        up_rows = [r for r in rows if r["pct_chg"] > 0]
-        burst_rows = [r for r in rows if r["pct_chg"] >= min_pct_chg]
+        up_rows = [r for r in rows if r["_pct_raw"] > 0.0]
+        burst_rows = [r for r in rows if r["_pct_raw"] >= min_pct_chg]
         if len(burst_rows) < min_up_count:
             continue
-        avg_chg = sum(r["pct_chg"] for r in rows) / total
-        burst_rows.sort(key=lambda r: (-r["pct_chg"], r["symbol"]))
+        avg_chg = sum(r["_pct_raw"] for r in rows) / total
+        burst_rows.sort(key=lambda r: (-r["_pct_raw"], r["symbol"]))
+        clean_leaders = [
+            {"symbol": r["symbol"], "close": r["close"], "pct_chg": r["pct_chg"]}
+            for r in burst_rows[:max_leaders]
+        ]
         bursts.append({
             "industry": g["industry"],
             "parent_sector": g["parent_sector"],
@@ -75,7 +91,7 @@ def compute_sector_bursts(
             "up_2pct_count": len(burst_rows),
             "breadth_pct": round(len(up_rows) / total * 100.0, 1),
             "avg_chg_pct": round(avg_chg, 2),
-            "leaders": burst_rows[:max_leaders],
+            "leaders": clean_leaders,
         })
 
     bursts.sort(key=lambda b: (-b["up_2pct_count"], -b["avg_chg_pct"], -b["breadth_pct"], b["industry"]))

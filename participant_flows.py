@@ -51,11 +51,22 @@ def reconcile_participant_changes(
             "ok": ok,
         }
 
-    status = "reconciled" if (checked_any and all_ok) else ("unreconciled" if checked_any else "unavailable")
+    checked_count = len(groups)
+    expected_count = len(INSTRUMENT_GROUPS)
+    if checked_count == 0:
+        status = "unavailable"
+    elif not all_ok:
+        status = "unreconciled"
+    elif checked_count < expected_count:
+        status = "partial"
+    else:
+        status = "reconciled"
     return {
         "date": cur_entry.get("date"),
         "prev_date": prev_entry.get("date"),
         "status": status,
+        "checked_groups": checked_count,
+        "expected_groups": expected_count,
         "tolerance": tolerance,
         "groups": groups,
     }

@@ -126,13 +126,17 @@ def compute_market_momentum_payload(
         return empty_out
 
     hols = holidays if holidays is not None else load_nse_holidays()
-    # Filter to valid NSE trading days only (no weekends, no NSE holidays)
+    cutoff_ymd = str(asof_ymd or "")[:10]
+    # Filter to valid NSE trading days <= asof_ymd (no weekends, holidays, or future leakage)
     idx_strs = [str(x)[:10] for x in close_df.index]
     keep_mask = []
     for ds in idx_strs:
         try:
             d_obj = dt.date.fromisoformat(ds)
-            keep_mask.append(d_obj.weekday() < 5 and ds not in hols)
+            ok = d_obj.weekday() < 5 and ds not in hols
+            if cutoff_ymd and ds > cutoff_ymd:
+                ok = False
+            keep_mask.append(ok)
         except ValueError:
             keep_mask.append(False)
     filtered = close_df.iloc[[i for i, ok in enumerate(keep_mask) if ok]].copy()
@@ -140,6 +144,10 @@ def compute_market_momentum_payload(
     filtered = filtered[~filtered.index.duplicated(keep="last")].sort_index()
     if len(filtered) < 45:
         return empty_out
+
+    # Track real observed pairs BEFORE ffill so missing quotes never fabricate zero returns
+    observed_mask = filtered.notna()
+    observed_pair = observed_mask & observed_mask.shift(1).fillna(False)
 
     df = filtered.ffill(limit=2)
     ret_1d = df.pct_change(fill_method=None) * 100.0
@@ -150,9 +158,9 @@ def compute_market_momentum_payload(
     jump_cap = float(c.get("split_jump_guard_pct", 40.0))
     min_cov_ratio = float(c.get("min_coverage_ratio", 0.80))
 
-    # Exclude unadjusted split/bonus single-day jumps
+    # Exclude unadjusted split/bonus single-day jumps and synthetic ffilled rows
     split_mask = ret_1d.abs() >= jump_cap
-    valid_ret = ret_1d.notna() & (~split_mask)
+    valid_ret = ret_1d.notna() & observed_pair & (~split_mask)
 
     # Optional minimum turnover filter (applied only where turnover data exists)
     if turnover_df is not None and not turnover_df.empty:
