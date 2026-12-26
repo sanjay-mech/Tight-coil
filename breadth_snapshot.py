@@ -48,16 +48,28 @@ def build_aggregate_breadth_snapshot(
                 "score": row.get("score"),
             })
 
+    read_asof = str((read_payload or {}).get("asof") or "").strip()
+    idx_asof = str((indices_payload or {}).get("asof") or "").strip()
+    total_stocks = int((read_payload or {}).get("total_stocks") or 0)
+    eff_state = str(state or "FINAL").upper()
+    data_skew = bool(read_asof and idx_asof and read_asof[:10] != idx_asof[:10])
+    # Never claim FINAL/DELAYED on mixed dates or missing breadth data (H-55)
+    if data_skew or not read_asof or total_stocks <= 0:
+        eff_state = "STALE"
+
     return {
         "schema_version": 1,
         "basis": "intraday" if str(basis).lower() == "intraday" else "close",
-        "state": str(state or "FINAL").upper(),
-        "delay_minutes": int(delay_minutes) if str(state or "").upper() == "DELAYED" else 0,
-        "asof": (read_payload or {}).get("asof") or now.strftime("%Y-%m-%d"),
+        "state": eff_state,
+        "data_skew": data_skew,
+        "delay_minutes": int(delay_minutes) if eff_state == "DELAYED" else 0,
+        "asof": read_asof or None,
+        "indices_asof": idx_asof or None,
         "asof_ist": now.strftime("%Y-%m-%d %H:%M IST"),
+        "generated_at_ist": now.strftime("%Y-%m-%d %H:%M IST"),
         "breadth": {
-            "total_stocks": int((read_payload or {}).get("total_stocks") or 0),
-            "verdict": (read_payload or {}).get("verdict") or "Mixed",
+            "total_stocks": total_stocks,
+            "verdict": (read_payload or {}).get("verdict") or "Unknown",
             "p50": today.get("p50"),
             "h1": today.get("h1"),
             "l1": today.get("l1"),

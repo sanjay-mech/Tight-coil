@@ -20,9 +20,34 @@ IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 EXCLUDED_INDUSTRIES = {"", "other", "unclassified", "unknown", "n/a", "-"}
 
 
-def is_market_hours_ist(now_dt: Optional[dt.datetime] = None) -> bool:
+def _load_holiday_dates(holidays_path: Optional[Path] = Path("nse_holidays.json")) -> set[str]:
+    if not holidays_path or not Path(holidays_path).exists():
+        return set()
+    try:
+        data = json.loads(Path(holidays_path).read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return {str(x)[:10] for x in data if x}
+        if isinstance(data, dict):
+            out: set[str] = set()
+            for v in data.values():
+                if isinstance(v, list):
+                    out.update(str(x)[:10] for x in v if x)
+                elif isinstance(v, dict):
+                    out.update(str(k)[:10] for k in v.keys())
+            return out
+    except Exception:
+        return set()
+    return set()
+
+
+def is_market_hours_ist(
+    now_dt: Optional[dt.datetime] = None,
+    holidays_path: Optional[Path] = Path("nse_holidays.json"),
+) -> bool:
     cur = now_dt or dt.datetime.now(IST)
     if cur.weekday() >= 5:
+        return False
+    if cur.strftime("%Y-%m-%d") in _load_holiday_dates(holidays_path):
         return False
     mins = cur.hour * 60 + cur.minute
     return (9 * 60 + 15) <= mins <= (15 * 60 + 30)

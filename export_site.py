@@ -851,11 +851,10 @@ def _compute_nifty_rs_for_tf(
     if df_n is None or len(df_n) < bars_period + 1:
         return {}
     try:
-        n_base = float(df_n["close"].iloc[-(bars_period + 1)])
-        n_last = float(df_n["close"].iloc[-1])
-        if n_base <= 0:
+        n_ser = pd.to_numeric(df_n["close"], errors="coerce").dropna()
+        n_ser = n_ser[~n_ser.index.duplicated(keep="last")].sort_index()
+        if len(n_ser) < bars_period + 1:
             return {}
-        nifty_ret = (n_last / n_base - 1.0) * 100.0
     except Exception:
         return {}
 
@@ -865,9 +864,25 @@ def _compute_nifty_rs_for_tf(
             df_s = provider.fetch_ohlcv(sym, tf, lookback_days=min(int(lookback_days), 120), refresh_cache=False)
             if df_s is None or len(df_s) < bars_period + 1:
                 continue
-            s_base = float(df_s["close"].iloc[-(bars_period + 1)])
-            s_last = float(df_s["close"].iloc[-1])
-            if s_base > 0:
+            s_ser = pd.to_numeric(df_s["close"], errors="coerce").dropna()
+            s_ser = s_ser[~s_ser.index.duplicated(keep="last")].sort_index()
+            # Align strictly on common timestamps/dates (H-20)
+            if tf in ("1d", "1w"):
+                s_key = pd.Series(s_ser.to_numpy(dtype=float), index=[str(x)[:10] for x in s_ser.index])
+                n_key = pd.Series(n_ser.to_numpy(dtype=float), index=[str(x)[:10] for x in n_ser.index])
+                s_key = s_key[~s_key.index.duplicated(keep="last")]
+                n_key = n_key[~n_key.index.duplicated(keep="last")]
+            else:
+                s_key, n_key = s_ser, n_ser
+            joined = pd.concat([s_key.rename("s"), n_key.rename("n")], axis=1, join="inner").dropna()
+            if len(joined) < bars_period + 1:
+                continue
+            s_base = float(joined["s"].iloc[-(bars_period + 1)])
+            s_last = float(joined["s"].iloc[-1])
+            n_base = float(joined["n"].iloc[-(bars_period + 1)])
+            n_last = float(joined["n"].iloc[-1])
+            if s_base > 0 and n_base > 0:
+                nifty_ret = (n_last / n_base - 1.0) * 100.0
                 rs_out[sym] = round(((s_last / s_base - 1.0) * 100.0) - nifty_ret, 2)
         except Exception:
             continue
@@ -2160,12 +2175,22 @@ def check_pipeline_heartbeat(
             data = json.loads(sum_path.read_text(encoding="utf-8"))
             if str(data.get("scan_status") or "").lower() == "failed":
                 reason = "last scan_status is failed"
+            elif int(data.get("evaluated_count") or 0) <= 0:
+                reason = "evaluated_count is 0 during market hours"
             utc_s = str(data.get("generated_at_utc") or "").strip()
             if utc_s:
-                gen_dt = dt.datetime.fromisoformat(utc_s.replace("Z", "+00:00")).astimezone(IST)
-                age_min = max(0.0, (now - gen_dt).total_seconds() / 60.0)
-                if age_min > max_age_minutes:
-                    reason = f"last refresh {age_min:.0f}m ago (> {max_age_minutes}m)"
+                gen_raw = dt.datetime.fromisoformat(utc_s.replace("Z", "+00:00"))
+                if gen_raw.tzinfo is None:
+                    reason = "generated_at_utc is naive (missing timezone)"
+                else:
+                    gen_dt = gen_raw.astimezone(IST)
+                    raw_age = (now - gen_dt).total_seconds() / 60.0
+                    if raw_age < -1.0:
+                        reason = f"generated_at_utc is in the future ({-raw_age:.1f}m ahead)"
+                    else:
+                        age_min = max(0.0, raw_age)
+                        if not reason and age_min > max_age_minutes:
+                            reason = f"last refresh {age_min:.0f}m ago (> {max_age_minutes}m)"
             elif not reason:
                 reason = "generated_at_utc missing"
         except Exception as exc:
