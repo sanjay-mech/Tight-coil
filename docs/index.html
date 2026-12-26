@@ -42,7 +42,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="preload" href="style.css?v=20261226g" as="style" />
   <link rel="preload" href="alerts.js?v=20261216a" as="script" />
-  <link rel="preload" href="app.js?v=20261226h" as="script" />
+  <link rel="preload" href="app.js?v=20261226p" as="script" />
   <link rel="stylesheet" href="style.css?v=20261226h" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
@@ -739,6 +739,7 @@
                   <label for="showCoil"><input type="checkbox" id="showCoil" checked /> Coil / Wedge</label>
                   <label for="showPivots"><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
                   <label for="showRsi"><input type="checkbox" id="showRsi" checked /> RSI (14)</label>
+                  <label for="showPocketVol" title="Simple Volume with Pocket Pivots: Blue=Pocket Pivot (up vol > max down vol in 10 bars), Green/Red=Above 50-bar Vol SMA, Orange=Dry Vol (<=25% of SMA50), Slate=Normal. Colors both price candles and volume bars."><input type="checkbox" id="showPocketVol" checked /> Simple Volume with Pocket Pivots</label>
                   <span class="kbd-nav-hint" title="Flip charts with keyboard arrows"><kbd>&uarr;</kbd><kbd>&darr;</kbd> flip</span>
                 </div>
                 <div class="chart-legend" id="chartLegend" aria-label="Chart overlay legend"></div>
@@ -757,6 +758,7 @@
                   <div id="tvChart" class="chart-canvas">
                     <div class="skeleton skeleton-chart"></div>
                   </div>
+                  <div id="pocketVolStrip" class="pv-pill-strip" aria-label="Pocket pivot volume summary" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px 4px;font-size:11.5px;font-weight:700;"></div>
                   <div id="chartMetrics" class="metrics-strip"></div>
                   <div id="inspectorSectorBlock" class="sd-inspector-block hidden" aria-label="Sectors context"></div>
                 </div>
@@ -932,6 +934,6 @@
   <script src="news.js?v=20261226e"></script>
   <script src="events.js?v=20261226a"></script>
   <script src="dashboard.js?v=20261226d"></script>
-  <script src="app.js?v=20261226m"></script>
+  <script src="app.js?v=20261226p"></script>
 </body>
 </html>

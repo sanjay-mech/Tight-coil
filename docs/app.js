@@ -262,6 +262,7 @@
     const showCoil = Boolean(document.getElementById("showCoil")?.checked);
     const showPivots = Boolean(document.getElementById("showPivots")?.checked);
     const showRsi = Boolean(document.getElementById("showRsi")?.checked);
+    const showPocketVol = Boolean(document.getElementById("showPocketVol")?.checked);
 
     const swatches = [
       ["showEmas", "EMA 9", pal.ema9, showEmas],
@@ -274,6 +275,10 @@
       ["showCoil", "Coil / Wedge", pal.coil, showCoil],
       ["showPivots", "Pivots", pal.pivotP, showPivots],
       ["showRsi", "RSI(14)", pal.ema200, showRsi],
+      ["showPocketVol", "PP Vol", "#2962ff", showPocketVol],
+      ["showPocketVol", "Vol>SMA50 (Up)", "#26a69a", showPocketVol],
+      ["showPocketVol", "Vol>SMA50 (Dn)", "#ef5350", showPocketVol],
+      ["showPocketVol", "Dry Vol", "#ff9800", showPocketVol],
     ];
     el.innerHTML = swatches
       .map(
@@ -3185,23 +3190,192 @@
     }
 
     const showRsi = Boolean(document.getElementById("showRsi")?.checked && tfData.rsi14 && tfData.rsi14.length);
+    const showPocketVol = Boolean(document.getElementById("showPocketVol")?.checked);
+    const pvStripEl = document.getElementById("pocketVolStrip");
 
     if (showRsi) {
-      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.36 } });
+      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.34 } });
+    } else {
+      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.24 } });
     }
 
+    const volScaleMargins = showRsi ? { top: 0.70, bottom: 0.18 } : { top: 0.78, bottom: 0.0 };
     const volSeries = chart.addHistogramSeries({
       priceFormat: { type: "volume" },
-      priceScaleId: "",
-      scaleMargins: showRsi ? { top: 0.66, bottom: 0.21 } : { top: 0.8, bottom: 0 },
+      priceScaleId: "vol",
     });
-    volSeries.setData(
-      tfData.candles.map((c) => ({
-        time: c.time,
-        value: c.volume,
-        color: c.close >= c.open ? pal.upVol : pal.downVol,
-      }))
-    );
+    chart.priceScale("vol").applyOptions({
+      scaleMargins: volScaleMargins,
+      borderVisible: false,
+    });
+
+    const pvStatsByTime = new Map();
+    const renderPvStrip = (timeKey) => {
+      if (!pvStripEl) return;
+      if (!showPocketVol || !tfData.candles.length) {
+        pvStripEl.style.display = "none";
+        pvStripEl.innerHTML = "";
+        return;
+      }
+      const stat = pvStatsByTime.get(String(timeKey)) || pvStatsByTime.get(String(tfData.candles[tfData.candles.length - 1].time));
+      if (!stat) {
+        pvStripEl.style.display = "none";
+        return;
+      }
+      const fmtVolL = (v) => {
+        if (!Number.isFinite(v) || v <= 0) return "0";
+        if (v >= 1e7) return `${(v / 1e7).toFixed(2)} Cr`;
+        if (v >= 1e5) return `${(v / 1e5).toFixed(2)} L`;
+        if (v >= 1e3) return `${(v / 1e3).toFixed(1)} K`;
+        return String(Math.round(v));
+      };
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const rvolNum = stat.rvolPct;
+      const rvolOk = rvolNum != null && rvolNum >= 100;
+      const greyBg = isDark ? "rgba(148,163,184,0.18)" : "rgba(100,116,139,0.16)";
+      const greyFg = isDark ? "#e2e8f0" : "#334155";
+      const greenBg = isDark ? "rgba(38,166,154,0.22)" : "rgba(38,166,154,0.18)";
+      const greenFg = isDark ? "#5eead4" : "#0f766e";
+      const redBg = isDark ? "rgba(239,83,80,0.22)" : "rgba(239,83,80,0.16)";
+      const redFg = isDark ? "#fca5a5" : "#991b1b";
+      const tagBadge = stat.tag
+        ? `<span style="padding:2px 7px;border-radius:5px;background:${stat.tag === "PP" ? "rgba(33,150,243,0.18)" : stat.tag === "DRY" ? "rgba(255,152,0,0.20)" : greyBg};color:${stat.tag === "PP" ? "#1e88e5" : stat.tag === "DRY" ? "#c2410c" : greyFg};">${stat.tag === "PP" ? "Pocket Pivot" : stat.tag === "DRY" ? "Dry Vol" : stat.tag}</span>`
+        : "";
+      pvStripEl.style.display = "flex";
+      pvStripEl.innerHTML = [
+        `<span style="padding:2px 8px;border-radius:5px;background:${greyBg};color:${greyFg};">Vol ${fmtVolL(stat.vol)}</span>`,
+        stat.avgValCr != null ? `<span style="padding:2px 8px;border-radius:5px;background:${greenBg};color:${greenFg};">Avg &#8377;Vol: ${stat.avgValCr.toFixed(2)} Cr</span>` : "",
+        rvolNum != null ? `<span style="padding:2px 8px;border-radius:5px;background:${rvolOk ? greenBg : redBg};color:${rvolOk ? greenFg : redFg};">RVol: ${Math.round(rvolNum)}%</span>` : "",
+        tagBadge,
+      ].filter(Boolean).join("");
+    };
+
+    if (showPocketVol) {
+      const candles = tfData.candles;
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const mutedColor = isDark ? "#475569" : "#525866";
+      const smaData = [];
+      let rollingSum = 0;
+      let rollingValSum = 0;
+      const coloredCandles = [];
+      const volBars = [];
+      let maxVolQIdx = -1;
+      let maxVolQVal = -1;
+      let minVolQIdx = -1;
+      let minVolQVal = Infinity;
+      const qStart = Math.max(0, candles.length - 63);
+      let maxVolYIdx = -1;
+      let maxVolYVal = -1;
+      const yStart = Math.max(0, candles.length - 252);
+
+      candles.forEach((c, i) => {
+        const v = Number(c.volume || 0);
+        const closePx = Number(c.close || 0);
+        rollingSum += v;
+        rollingValSum += v * closePx;
+        if (i >= 50) {
+          const old = candles[i - 50];
+          rollingSum -= Number(old.volume || 0);
+          rollingValSum -= Number(old.volume || 0) * Number(old.close || 0);
+        }
+        const winLen = Math.min(i + 1, 50);
+        const sma50 = winLen > 0 ? rollingSum / winLen : 0;
+        const avgValCr = winLen > 0 ? (rollingValSum / winLen) / 1e7 : null;
+        if (sma50 > 0) smaData.push({ time: c.time, value: sma50 });
+
+        if (i >= qStart && v > maxVolQVal) { maxVolQVal = v; maxVolQIdx = i; }
+        if (i >= qStart && v > 0 && v < minVolQVal) { minVolQVal = v; minVolQIdx = i; }
+        if (i >= yStart && v > maxVolYVal) { maxVolYVal = v; maxVolYIdx = i; }
+
+        const prevClose = i > 0 ? Number(candles[i - 1].close) : Number(c.open);
+        const isUp = closePx >= prevClose;
+
+        // Pocket Pivot: up-day volume > highest down-day volume in prior 10 sessions
+        let maxDown10 = 0;
+        for (let j = Math.max(0, i - 10); j < i; j++) {
+          const pjPrev = j > 0 ? Number(candles[j - 1].close) : Number(candles[j].open);
+          if (Number(candles[j].close) < pjPrev) {
+            const djv = Number(candles[j].volume || 0);
+            if (djv > maxDown10) maxDown10 = djv;
+          }
+        }
+        const isPocketPivot = isUp && maxDown10 > 0 && v > maxDown10;
+        let color = mutedColor;
+        let tag = "";
+        if (isPocketPivot) {
+          color = "#2196f3";
+          tag = "PP";
+        } else if (sma50 > 0 && v > sma50) {
+          color = isUp ? "#26a69a" : "#ef5350";
+          tag = isUp ? "High Up" : "High Dn";
+        } else if (sma50 > 0 && v <= sma50 * 0.25) {
+          color = "#ff9800";
+          tag = "DRY";
+        }
+        pvStatsByTime.set(String(c.time), {
+          vol: v,
+          avgValCr,
+          rvolPct: sma50 > 0 ? (v / sma50) * 100 : null,
+          tag,
+        });
+        volBars.push({ time: c.time, value: v, color });
+        coloredCandles.push({
+          time: c.time,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          color,
+          wickColor: color,
+          borderColor: color,
+        });
+      });
+
+      volSeries.setData(volBars);
+      if (typeof candleSeries.setData === "function" && candleSeries.seriesType && candleSeries.seriesType() === "Candlestick") {
+        candleSeries.setData(coloredCandles);
+      } else if (typeof candleSeries.setData === "function") {
+        candleSeries.setData(coloredCandles);
+      }
+
+      // HVQ / HVY / Dry-Q markers on volume pane (matching TradingView script)
+      if (typeof volSeries.setMarkers === "function") {
+        const vMarkers = [];
+        if (maxVolYIdx >= 0 && maxVolYIdx === maxVolQIdx && candles.length >= 120) {
+          vMarkers.push({ time: candles[maxVolYIdx].time, position: "aboveBar", color: "#1e88e5", shape: "circle", text: "HVY" });
+        } else if (maxVolQIdx >= 0) {
+          vMarkers.push({ time: candles[maxVolQIdx].time, position: "aboveBar", color: "#1e88e5", shape: "circle", text: "HVQ" });
+        }
+        if (minVolQIdx >= 0 && minVolQIdx !== maxVolQIdx) {
+          vMarkers.push({ time: candles[minVolQIdx].time, position: "aboveBar", color: "#ff9800", shape: "circle", text: "Q" });
+        }
+        vMarkers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+        volSeries.setMarkers(vMarkers);
+      }
+
+      if (smaData.length) {
+        const volSmaSeries = chart.addLineSeries({
+          priceScaleId: "vol",
+          color: isDark ? "rgba(251,191,36,0.75)" : "rgba(180,83,9,0.55)",
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          title: "Vol SMA50",
+        });
+        volSmaSeries.setData(smaData);
+      }
+      renderPvStrip(candles[candles.length - 1]?.time);
+    } else {
+      volSeries.setData(
+        tfData.candles.map((c) => ({
+          time: c.time,
+          value: c.volume,
+          color: c.close >= c.open ? pal.upVol : pal.downVol,
+        }))
+      );
+      renderPvStrip(null);
+    }
 
     if (showRsi) {
       const rsiSeries = chart.addLineSeries({
@@ -3373,10 +3547,12 @@
       chart.subscribeCrosshairMove((param) => {
         if (!param || !param.time) {
           renderHud(lastC, prevC);
+          renderPvStrip(lastC?.time);
           return;
         }
         const hit = barByTime.get(String(param.time));
         if (hit) renderHud(hit.b, hit.prev);
+        renderPvStrip(param.time);
       });
     }
     if (payload.close_only) {
@@ -4474,7 +4650,7 @@
       });
     });
 
-    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi"].forEach((id) => {
+    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi", "showPocketVol"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", () => {
         renderChartLegend();
         if (!state.selectedSymbol) return;
