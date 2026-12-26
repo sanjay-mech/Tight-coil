@@ -435,14 +435,17 @@ def fetch_screener_quarters_fallback(
 
 def _needs_yoy_backfill(profile: Dict[str, Any]) -> bool:
     qs = profile.get("quarters") or []
-    if not qs:
+    if len(qs) < 6:
         return True
     yq = _find_yoy_quarter(qs, 0)
-    if yq is None:
+    prev_yq = _find_yoy_quarter(qs, 1)
+    if yq is None or prev_yq is None:
         return True
     if qs[0].get("sales_cr") is None or yq.get("sales_cr") is None:
         return True
     if qs[0].get("pat_cr") is None or yq.get("pat_cr") is None:
+        return True
+    if qs[1].get("sales_cr") is None or prev_yq.get("sales_cr") is None:
         return True
     return False
 
