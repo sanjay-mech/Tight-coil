@@ -799,7 +799,7 @@
   // =========================================================================
 
   async function renderSwingView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/swing.js?v=20261216c");
+    await app()?.loadScriptOnce?.("sector/swing.js?v=20261226g");
     if (typeof window.TightCoilSector?._renderSwingView === "function") {
       return window.TightCoilSector._renderSwingView(host, opts);
     }
