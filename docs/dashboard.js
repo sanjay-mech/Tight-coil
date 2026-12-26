@@ -1,0 +1,824 @@
+(function () {
+  "use strict";
+
+  const STORE_KEY = "tightcoil-dashboards-v1";
+  const STARRED_KEY = "tightcoil-starred";
+  const JOURNAL_KEY = "tightcoil-journal";
+  const HOLDINGS_KEY = "tightcoil-holdings";
+  const LINKED_TYPES = new Set(["chart", "fundamentals", "results"]);
+  const DEFAULT_SYMBOL = "PGIL";
+
+  const WIDGET_DEFS = [
+    { type: "breakouts", title: "Scanner Breakouts", group: "Scanner", nav: "scanner", desc: "Triggered 1D & 1W coil breakouts", defaultSize: "M" },
+    { type: "coiling", title: "Coiling Watchlist", group: "Scanner", nav: "watchlist", desc: "Tight stocks nearing breakout", defaultSize: "M" },
+    { type: "near_misses", title: "Near Misses", group: "Scanner", nav: "nearmisses", desc: "Closest contenders failing 1 rule", defaultSize: "M" },
+    { type: "signals_log", title: "Signals Log", group: "Scanner", nav: "signals", desc: "Most recent triggered signals", defaultSize: "M" },
+    { type: "track_record", title: "Track Record", group: "Scanner", nav: "outcomes", desc: "Historical signal stats & IPO perf", defaultSize: "M" },
+
+    { type: "top_sectors", title: "Top Sectors", group: "Sectors", nav: "sectors", desc: "Strongest 7 sectors ranked", defaultSize: "M" },
+    { type: "leaders", title: "Leaders & Laggards", group: "Sectors", nav: "leaders", desc: "Fastest & weakest industries", defaultSize: "M" },
+    { type: "clusters", title: "High Clusters", group: "Sectors", nav: "clusters", desc: "Groups near 3M highs", defaultSize: "S" },
+    { type: "breadth", title: "Breadth", group: "Sectors", nav: "explorer", desc: "Market momentum & 52W highs/lows", defaultSize: "S" },
+    { type: "rotation", title: "Rotation", group: "Sectors", nav: "rotation", desc: "Weekly sector RRG quadrants", defaultSize: "M" },
+    { type: "fii_dii", title: "FII / DII Flow", group: "Sectors", nav: "fii_dii", desc: "Latest cash net flows & VIX", defaultSize: "S" },
+
+    { type: "watchlist", title: "My Watchlist", group: "Trading", nav: "watchlist", desc: "Starred stocks & saved holdings", defaultSize: "S" },
+    { type: "swing_setups", title: "Swing Setups", group: "Trading", nav: "swing", desc: "Daily swing setup groups", defaultSize: "M" },
+    { type: "position_size", title: "Position Size", group: "Trading", nav: "tools", desc: "Quick risk-based share calculator", defaultSize: "S" },
+    { type: "journal", title: "Journal", group: "Trading", nav: "journal", desc: "Recent logged trades", defaultSize: "S" },
+
+    { type: "young_ipos", title: "Young IPOs (Base)", group: "IPOs & Research", nav: "ipo_base", desc: "2M IPO base setups summary", defaultSize: "M" },
+    { type: "ipo_ready", title: "IPO Ready", group: "IPOs & Research", nav: "ipo_base", desc: "Above listing, tight 10D range", defaultSize: "M" },
+    { type: "ipo_watch", title: "IPO Watch", group: "IPOs & Research", nav: "ipo_base", desc: "Pulled back >=10% from high", defaultSize: "S" },
+    { type: "ipo_avoid", title: "IPO Avoid", group: "IPOs & Research", nav: "ipo_base", desc: "Below listing-day close", defaultSize: "S" },
+
+    { type: "chart", title: "Chart", group: "Linked Symbol", nav: "fundamentals", desc: "Mini quarterly trend & chart link", defaultSize: "M", linked: true },
+    { type: "fundamentals", title: "Fundamentals", group: "Linked Symbol", nav: "fundamentals", desc: "Rank, score, Sales/PAT YoY & ROE", defaultSize: "M", linked: true },
+    { type: "results", title: "Results", group: "Linked Symbol", nav: "events", desc: "Next results or SEBI deadline", defaultSize: "S", linked: true },
+
+    { type: "news", title: "News (NSE Filings)", group: "News & Events", nav: "news", desc: "Positive & Negative filing highlights", defaultSize: "M" },
+    { type: "events", title: "Events Calendar", group: "News & Events", nav: "events", desc: "Upcoming results & lock-ins (30d)", defaultSize: "S" },
+  ];
+
+  const DEF_MAP = new Map(WIDGET_DEFS.map((w) => [w.type, w]));
+
+  const QUICK_LINKS = [
+    { label: "Scanner", nav: "scanner" },
+    { label: "Sectors", nav: "sectors" },
+    { label: "Swing", nav: "swing" },
+    { label: "IPO Base", nav: "ipo_base" },
+    { label: "Fundamentals", nav: "fundamentals" },
+    { label: "News", nav: "news" },
+    { label: "Events", nav: "events" },
+  ];
+
+  const cache = new Map();
+  let observer = null;
+  let undoStack = [];
+  let dragId = null;
+  let modalOpen = false;
+  let state = loadState();
+
+  function uid(prefix) {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function defaultState() {
+    const id = "tab_main";
+    return {
+      activeTabId: id,
+      locked: false,
+      linkedSymbol: DEFAULT_SYMBOL,
+      tabs: [
+        {
+          id,
+          name: "My Dashboard",
+          widgets: [
+            { id: "w_top_sectors", type: "top_sectors", size: "M" },
+            { id: "w_breakouts", type: "breakouts", size: "M" },
+            { id: "w_watchlist", type: "watchlist", size: "S" },
+            { id: "w_swing_setups", type: "swing_setups", size: "M" },
+            { id: "w_ipo_ready", type: "ipo_ready", size: "M" },
+          ],
+        },
+      ],
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+      if (raw && Array.isArray(raw.tabs) && raw.tabs.length) {
+        if (!raw.tabs.some((t) => t.id === raw.activeTabId)) raw.activeTabId = raw.tabs[0].id;
+        raw.linkedSymbol = String(raw.linkedSymbol || DEFAULT_SYMBOL).toUpperCase();
+        raw.locked = Boolean(raw.locked);
+        return raw;
+      }
+    } catch (e) {}
+    return defaultState();
+  }
+
+  function saveState() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function pushUndo() {
+    undoStack.push(JSON.stringify(state));
+    if (undoStack.length > 25) undoStack.shift();
+  }
+
+  function activeTab() {
+    return state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
+  }
+
+  function hasLinkedWidget(tab) {
+    return Boolean(tab && tab.widgets.some((w) => LINKED_TYPES.has(w.type)));
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtPct(v) {
+    if (v == null || Number.isNaN(Number(v))) return "N/A";
+    const n = Number(v);
+    return `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+  }
+
+  function fmtCr(v) {
+    if (v == null || Number.isNaN(Number(v))) return "N/A";
+    const n = Number(v);
+    const sign = n < 0 ? "-" : "";
+    return `${sign}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
+  }
+
+  function getStarred() {
+    try {
+      const a = JSON.parse(localStorage.getItem(STARRED_KEY) || "[]");
+      return Array.isArray(a) ? a.map((s) => String(s).toUpperCase()) : [];
+    } catch (e) { return []; }
+  }
+
+  function getHoldings() {
+    try {
+      const a = JSON.parse(localStorage.getItem(HOLDINGS_KEY) || "[]");
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+
+  function getJournal() {
+    try {
+      const a = JSON.parse(localStorage.getItem(JOURNAL_KEY) || "[]");
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+
+  async function fetchCached(url) {
+    if (cache.has(url)) return cache.get(url);
+    const p = fetch(url, { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .catch((err) => {
+        cache.delete(url);
+        throw err;
+      });
+    cache.set(url, p);
+    return p;
+  }
+
+  function symBtn(sym) {
+    const up = String(sym || "").toUpperCase();
+    return `<button type="button" class="db-sym" data-db-sym="${esc(up)}">${esc(up)}</button>`;
+  }
+
+  function miniSparkline(quarters) {
+    const pts = (quarters || []).slice().reverse().filter((q) => q.sales_cr != null);
+    if (pts.length < 2) return `<div class="db-empty">Quarterly chart data N/A.</div>`;
+    const vals = pts.map((q) => Number(q.sales_cr));
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const span = Math.max(1, max - min);
+    const w = 240;
+    const h = 64;
+    const coords = pts.map((q, i) => {
+      const x = Math.round((i / (pts.length - 1)) * (w - 16) + 8);
+      const y = Math.round(h - 10 - ((Number(q.sales_cr) - min) / span) * (h - 20));
+      return `${x},${y}`;
+    }).join(" ");
+    const latest = pts[pts.length - 1];
+    return `
+      <svg viewBox="0 0 ${w} ${h}" class="db-spark" aria-label="Quarterly sales trend">
+        <polyline fill="none" stroke="#6D28D9" stroke-width="2.5" stroke-linejoin="round" points="${coords}" />
+        ${pts.map((q, i) => {
+          const x = Math.round((i / (pts.length - 1)) * (w - 16) + 8);
+          const y = Math.round(h - 10 - ((Number(q.sales_cr) - min) / span) * (h - 20));
+          return `<circle cx="${x}" cy="${y}" r="3" fill="#6D28D9" />`;
+        }).join("")}
+      </svg>
+      <div class="db-meta">Latest sales: <b>${esc(latest.label)}</b> · ₹${Number(latest.sales_cr).toLocaleString("en-IN", { maximumFractionDigits: 1 })} Cr</div>`;
+  }
+
+  async function renderWidgetBody(type) {
+    const linked = state.linkedSymbol || DEFAULT_SYMBOL;
+    try {
+      switch (type) {
+        case "breakouts": {
+          const s = await fetchCached("data/summary.json");
+          const d1 = (s.results && s.results["1d"] && s.results["1d"].breakouts) || [];
+          const w1 = (s.results && s.results["1w"] && s.results["1w"].breakouts) || [];
+          const rows = [...d1.slice(0, 6), ...w1.slice(0, 3)].slice(0, 8);
+          return rows.length
+            ? `<div class="db-kpi"><b>${d1.length}</b> 1D · <b>${w1.length}</b> 1W</div>
+               <div class="db-chip-row">${rows.map((r) => `${symBtn(r.symbol)}<span class="db-tiny ${Number(r.pct_change) >= 0 ? "pos" : "neg"}">${fmtPct(r.pct_change)}</span>`).join("")}</div>
+               <div class="db-meta">Updated: ${esc(s.generated_at_ist || "N/A")}</div>`
+            : `<div class="db-empty">No active breakouts in latest scan.</div>`;
+        }
+        case "coiling": {
+          const s = await fetchCached("data/summary.json");
+          const wl = (s.results && s.results["1d"] && s.results["1d"].watchlist) || [];
+          return wl.length
+            ? `<div class="db-kpi"><b>${wl.length}</b> coiling (1D)</div>
+               <div class="db-chip-row">${wl.slice(0, 8).map((r) => symBtn(r.symbol)).join("")}</div>`
+            : `<div class="db-empty">No coiling stocks on 1D right now.</div>`;
+        }
+        case "near_misses": {
+          const s = await fetchCached("data/summary.json");
+          const nm = (s.results && s.results["1d"] && s.results["1d"].near_misses) || [];
+          return nm.length
+            ? `<div class="db-kpi"><b>${nm.length}</b> near misses (1D)</div>
+               <div class="db-chip-row">${nm.slice(0, 8).map((r) => symBtn(r.symbol)).join("")}</div>`
+            : `<div class="db-empty">No near misses available.</div>`;
+        }
+        case "signals_log": {
+          const s = await fetchCached("data/summary.json");
+          const sigs = s.recent_signals || [];
+          return sigs.length
+            ? `<div class="db-list">${sigs.slice(0, 5).map((r) => `
+                <div class="db-row"><span>${symBtn(r.symbol)} <span class="db-tiny">${esc(String(r.timeframe || "").toUpperCase())}</span></span><span class="db-tiny">${esc(r.date || r.timestamp || "")}</span></div>`).join("")}</div>`
+            : `<div class="db-empty">No logged signals yet.</div>`;
+        }
+        case "track_record": {
+          const [s, perf] = await Promise.all([
+            fetchCached("data/summary.json"),
+            fetchCached("data/ipo_lists_perf.json").catch(() => null),
+          ]);
+          const ov = (s.signal_outcomes && s.signal_outcomes.overall) || {};
+          const ipoReady = perf && perf.lists && perf.lists.ready && perf.lists.ready["5d"];
+          return `<div class="db-kpi"><b>${ov.count ?? "N/A"}</b> signals · 5b win <b>${ov.win_rate_5b_pct != null ? ov.win_rate_5b_pct + "%" : "N/A"}</b></div>
+                  <div class="db-meta">Avg 5b ret: ${ov.avg_ret_5b_pct != null ? fmtPct(ov.avg_ret_5b_pct) : "N/A"} · Target hits: ${ov.target_hits ?? 0} · SL hits: ${ov.sl_hits ?? 0}</div>
+                  ${ipoReady ? `<div class="db-meta">IPO Ready 5d: ${ipoReady.completed}/${ipoReady.total} completed (${ipoReady.pending} pending)</div>` : ""}`;
+        }
+        case "top_sectors": {
+          const d = await fetchCached("data/sector/sectors.json");
+          const top = (d.top_sectors || []).slice(0, 7);
+          return top.length
+            ? `<div class="db-list">${top.map((t) => `
+                <div class="db-row">
+                  <span><b>#${t.rank}</b> ${esc(t.sector)}</span>
+                  <span class="db-tiny ${Number(t.ret_1m_pct) >= 0 ? "pos" : "neg"}">Score ${t.score} · 1M ${fmtPct(t.ret_1m_pct)}</span>
+                </div>`).join("")}</div>
+               <div class="db-meta">As of ${esc(d.asof || "N/A")}</div>`
+            : `<div class="db-empty">No sector ranking data.</div>`;
+        }
+        case "leaders": {
+          const d = await fetchCached("data/sector/leaders.json");
+          const ind = ((d.groups && d.groups.industries) || []).slice();
+          if (!ind.length) return `<div class="db-empty">No leaders/laggards data.</div>`;
+          const sorted = ind.sort((a, b) => Number(b.ret_1m_pct || -999) - Number(a.ret_1m_pct || -999));
+          const lead = sorted.slice(0, 3);
+          const lag = sorted.slice(-2).reverse();
+          return `<div class="db-list">
+            ${lead.map((x) => `<div class="db-row"><span>▲ ${esc(x.name)}</span><span class="db-tiny pos">${fmtPct(x.ret_1m_pct)}</span></div>`).join("")}
+            ${lag.map((x) => `<div class="db-row"><span>▼ ${esc(x.name)}</span><span class="db-tiny neg">${fmtPct(x.ret_1m_pct)}</span></div>`).join("")}
+          </div>`;
+        }
+        case "clusters": {
+          const d = await fetchCached("data/sector/clusters.json");
+          const rows = (d.industries || []).slice(0, 5);
+          return rows.length
+            ? `<div class="db-list">${rows.map((r) => `<div class="db-row"><span>${esc(r.name)}</span><span class="db-tiny">${r.h3m_count}/${r.total} (${r.h3m_pct}%)</span></div>`).join("")}</div>`
+            : `<div class="db-empty">No cluster data.</div>`;
+        }
+        case "breadth": {
+          const d = await fetchCached("data/sector/market_momentum.json");
+          return `<div class="db-kpi">MM <b>${d.mm_today ?? "N/A"}</b> · ${esc(d.zone || "—")}</div>
+                  <div class="db-meta">${esc(d.zone_note || "")}</div>
+                  <div class="db-meta">52W High: ${d.pct_52wh ?? "N/A"}% · 52W Low: ${d.pct_52wl ?? "N/A"}% · Breadth: ${d.breadth ?? "N/A"}</div>`;
+        }
+        case "rotation": {
+          const d = await fetchCached("data/sector/rrg.json");
+          const secs = (d.weekly && d.weekly.sectors) || {};
+          const entries = Object.entries(secs).slice(0, 6);
+          if (!entries.length) return `<div class="db-empty">No rotation data.</div>`;
+          return `<div class="db-list">${entries.map(([name, pts]) => {
+            const last = Array.isArray(pts) && pts.length ? pts[pts.length - 1] : [100, 100];
+            const quad = last[0] >= 100 && last[1] >= 100 ? "Leading" : last[0] >= 100 ? "Weakening" : last[1] >= 100 ? "Improving" : "Lagging";
+            const cls = quad === "Leading" ? "pos" : quad === "Lagging" ? "neg" : "";
+            return `<div class="db-row"><span>${esc(name)}</span><span class="db-tiny ${cls}">${quad} (${last[0].toFixed(1)}, ${last[1].toFixed(1)})</span></div>`;
+          }).join("")}</div>`;
+        }
+        case "fii_dii": {
+          const d = await fetchCached("data/fii_dii.json");
+          const lc = d.latest_cash || {};
+          const fiiNet = lc.fii ? lc.fii.net : null;
+          const diiNet = lc.dii ? lc.dii.net : null;
+          const vix = d.india_vix ? d.india_vix.last : null;
+          return `<div class="db-list">
+            <div class="db-row"><span>FII Cash</span><span class="db-tiny ${Number(fiiNet) >= 0 ? "pos" : "neg"}">${fmtCr(fiiNet)}</span></div>
+            <div class="db-row"><span>DII Cash</span><span class="db-tiny ${Number(diiNet) >= 0 ? "pos" : "neg"}">${fmtCr(diiNet)}</span></div>
+            <div class="db-row"><span>India VIX</span><span class="db-tiny">${vix ?? "N/A"} ${d.india_vix && d.india_vix.regime ? `(${esc(d.india_vix.regime)})` : ""}</span></div>
+          </div>
+          <div class="db-meta">As of ${esc(d.asof || "N/A")}</div>`;
+        }
+        case "watchlist": {
+          const stars = getStarred();
+          const holdings = getHoldings();
+          return `<div class="db-kpi"><b>${stars.length}</b> starred · <b>${holdings.length}</b> holdings</div>
+                  ${stars.length ? `<div class="db-chip-row">${stars.slice(0, 12).map(symBtn).join("")}</div>` : `<div class="db-empty">Star stocks in any view to see them here.</div>`}`;
+        }
+        case "swing_setups": {
+          const d = await fetchCached("data/sector/setups-daily.json");
+          const grps = (d.groups || []).slice(0, 5);
+          return grps.length
+            ? `<div class="db-kpi"><b>${d.count ?? 0}</b> daily swing setups</div>
+               <div class="db-list">${grps.map((g) => `<div class="db-row"><span>${esc(g.sector)}${g.in_top7 ? ' <span class="db-tag">TOP 7</span>' : ""}</span><span class="db-tiny">${g.count} stocks</span></div>`).join("")}</div>
+               <div class="db-chip-row">${(grps[0].symbols || []).slice(0, 6).map(symBtn).join("")}</div>`
+            : `<div class="db-empty">No daily swing setups loaded.</div>`;
+        }
+        case "young_ipos": {
+          const d = await fetchCached("data/ipo_base_summary.json");
+          const c = d.counts || {};
+          const rows = (d.rows || []).slice(0, 6);
+          return `<div class="db-kpi"><b>${c.Triggered || 0}</b> Triggered · <b>${c.Ready || 0}</b> Ready · <b>${c.Forming || 0}</b> Forming</div>
+                  <div class="db-chip-row">${rows.map((r) => symBtn(r.symbol)).join("")}</div>
+                  <div class="db-meta">${d.universe_count || 0} young IPOs (≤2M) · ${esc(d.generated_at_ist || "")}</div>`;
+        }
+        case "ipo_ready":
+        case "ipo_watch":
+        case "ipo_avoid": {
+          const key = type === "ipo_ready" ? "ready" : type === "ipo_watch" ? "watch" : "avoid";
+          const d = await fetchCached("data/ipo_lists.json");
+          const list = (d.lists && d.lists[key]) || [];
+          const label = key === "ready" ? "● Ready" : key === "watch" ? "◆ Watch" : "▼ Avoid";
+          return list.length
+            ? `<div class="db-kpi"><b>${list.length}</b> ${label}</div>
+               <div class="db-chip-row">${list.slice(0, 10).map((r) => symBtn(r.symbol)).join("")}</div>
+               <div class="db-meta">Snapshot: ${esc(d.snapshot_date || d.asof || "N/A")}</div>`
+            : `<div class="db-empty">No stocks in ${label} right now.</div>`;
+        }
+        case "chart": {
+          const d = await fetchCached(`data/fundamentals/${encodeURIComponent(linked)}.json`);
+          const target = (d.peers || []).find((p) => p.is_target);
+          return `<div class="db-row"><span><b>${esc(linked)}</b> · ${esc(d.industry || "")}</span><button type="button" class="db-link-btn" data-db-drawer="${esc(linked)}">Full chart &rarr;</button></div>
+                  ${miniSparkline(target && target.quarters)}`;
+        }
+        case "fundamentals": {
+          const d = await fetchCached(`data/fundamentals/${encodeURIComponent(linked)}.json`);
+          const m = d.metrics || {};
+          return `<div class="db-kpi"><b>${esc(linked)}</b> · Rank <b>#${esc(d.rank)}/${esc(d.group_size)}</b> · Score <b>${d.score ?? "N/A"}</b></div>
+                  <div class="db-list">
+                    <div class="db-row"><span>Sales YoY</span><span class="db-tiny">${fmtPct(m.sales_yoy_pct)}</span></div>
+                    <div class="db-row"><span>PAT YoY</span><span class="db-tiny">${fmtPct(m.pat_yoy_pct)}</span></div>
+                    <div class="db-row"><span>ROE</span><span class="db-tiny">${m.roe_pct != null ? m.roe_pct.toFixed(1) + "%" : "N/A"} (${esc(m.roe_trend_label || "—")})</span></div>
+                  </div>
+                  <div class="db-meta">${esc(d.latest_quarter || "")} · Ranks compare numbers only.</div>`;
+        }
+        case "results": {
+          const d = await fetchCached(`data/fundamentals/${encodeURIComponent(linked)}.json`);
+          const ri = d.results_info || {};
+          const tag = ri.is_announced ? `<span class="db-tag neg">Announced</span>` : `<span class="db-tag">SEBI deadline</span>`;
+          return `<div class="db-kpi"><b>${esc(linked)}</b> ${tag}</div>
+                  <div class="db-meta">${esc(ri.label || "N/A")} ${ri.days_left != null ? `(${ri.days_left} days left)` : ""}</div>`;
+        }
+        case "news": {
+          const d = await fetchCached("data/news_filings.json");
+          const all = []
+            .concat((d.tabs && d.tabs.ipos) || [], (d.tabs && d.tabs.swing) || [], (d.tabs && d.tabs.weekly) || [])
+            .filter((x) => x.sentiment === "Negative" || x.sentiment === "Positive");
+          const seen = new Set();
+          const top = [];
+          for (const it of all) {
+            const k = `${it.symbol}|${it.subject}|${String(it.an_dt || "").slice(0, 10)}`;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            top.push(it);
+            if (top.length >= 5) break;
+          }
+          return top.length
+            ? `<div class="db-list">${top.map((n) => `
+                <div class="db-row"><span>${symBtn(n.symbol)} <span class="db-tiny ${n.sentiment === "Negative" ? "neg" : "pos"}">${n.sentiment === "Negative" ? "▼" : "▲"} ${esc(n.subject)}</span></span></div>`).join("")}</div>
+               <div class="db-meta">Automatic tags · read original filing first.</div>`
+            : `<div class="db-empty">No highlighted filings.</div>`;
+        }
+        case "events": {
+          const d = await fetchCached("data/events.json");
+          const groups = d.groups || [];
+          const flat = [];
+          for (const g of groups) {
+            for (const ev of (g.events || [])) {
+              flat.push({ date: g.label || g.date, ...ev });
+              if (flat.length >= 5) break;
+            }
+            if (flat.length >= 5) break;
+          }
+          return flat.length
+            ? `<div class="db-list">${flat.map((ev) => `<div class="db-row"><span>${symBtn(ev.symbol)} <span class="db-tiny">${esc(ev.type || "Results")}</span></span><span class="db-tiny">${esc(ev.date)}</span></div>`).join("")}</div>`
+            : `<div class="db-empty">No upcoming events in next 30 days.</div>`;
+        }
+        case "position_size": {
+          return `<form class="db-calc" data-db-calc="1">
+            <label>Capital (₹) <input type="number" name="cap" value="100000" min="100" step="1000" /></label>
+            <label>Risk (%) <input type="number" name="risk" value="1" min="0.1" max="10" step="0.1" /></label>
+            <label>Entry (₹) <input type="number" name="entry" value="500" min="1" step="0.5" /></label>
+            <label>Stop (₹) <input type="number" name="stop" value="475" min="0.1" step="0.5" /></label>
+            <div class="db-calc-out" data-db-calc-out="1">Qty: <b>40</b> · Invest: ₹20,000 · Loss: ₹1,000</div>
+          </form>`;
+        }
+        case "journal": {
+          const items = getJournal();
+          return items.length
+            ? `<div class="db-kpi"><b>${items.length}</b> trades logged</div>
+               <div class="db-list">${items.slice(-4).reverse().map((t) => `<div class="db-row"><span>${symBtn(t.symbol || "—")}</span><span class="db-tiny">${esc(t.status || t.date || "")}</span></div>`).join("")}</div>`
+            : `<div class="db-empty">No journal entries yet. Open Journal to log your first trade.</div>`;
+        }
+        default:
+          return `<div class="db-empty">Widget ready.</div>`;
+      }
+    } catch (err) {
+      if (LINKED_TYPES.has(type)) {
+        return `<div class="db-empty">No pre-computed ${esc(type)} for <b>${esc(linked)}</b> yet. <button type="button" class="db-link-btn" data-db-drawer="${esc(linked)}">Open chart &rarr;</button></div>`;
+      }
+      return `<div class="db-empty">Could not load data (${esc(err.message || "error")}).</div>`;
+    }
+  }
+
+  function sizeSpan(size) {
+    if (size === "L") return "db-size-l";
+    if (size === "S") return "db-size-s";
+    return "db-size-m";
+  }
+
+  function bindWidgetCalc(card) {
+    const form = card.querySelector("[data-db-calc]");
+    if (!form) return;
+    const out = form.querySelector("[data-db-calc-out]");
+    const compute = () => {
+      const cap = Math.max(0, Number(form.cap.value) || 0);
+      const riskPct = Math.max(0, Number(form.risk.value) || 0);
+      const entry = Math.max(0, Number(form.entry.value) || 0);
+      const stop = Math.max(0, Number(form.stop.value) || 0);
+      if (entry <= stop || entry <= 0) {
+        out.textContent = "Stop must be below entry.";
+        return;
+      }
+      const riskAmt = cap * (riskPct / 100);
+      const qty = Math.floor(riskAmt / (entry - stop));
+      const inv = qty * entry;
+      const loss = qty * (entry - stop);
+      out.innerHTML = `Qty: <b>${qty}</b> · Invest: ₹${Math.round(inv).toLocaleString("en-IN")} · Loss: ₹${Math.round(loss).toLocaleString("en-IN")}`;
+    };
+    form.addEventListener("input", compute);
+    compute();
+  }
+
+  function hydrateWidget(container, widgetEl) {
+    if (!widgetEl || widgetEl.getAttribute("data-loaded") === "1") return;
+    const type = widgetEl.getAttribute("data-type");
+    const body = widgetEl.querySelector(".db-w-body");
+    if (!body) return;
+    widgetEl.setAttribute("data-loaded", "1");
+    body.innerHTML = `<div class="db-loading">Loading…</div>`;
+    renderWidgetBody(type).then((html) => {
+      body.innerHTML = html;
+      bindWidgetCalc(body);
+      bindBodyInteractions(container, body);
+    });
+  }
+
+  function refreshLinkedWidgets(container) {
+    container.querySelectorAll(".db-widget").forEach((el) => {
+      const t = el.getAttribute("data-type");
+      if (LINKED_TYPES.has(t)) {
+        el.setAttribute("data-loaded", "0");
+        const pill = el.querySelector(".db-linked-sym");
+        if (pill) pill.textContent = state.linkedSymbol;
+        hydrateWidget(container, el);
+      }
+    });
+  }
+
+  function bindBodyInteractions(container, scope) {
+    scope.querySelectorAll("[data-db-sym]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sym = btn.getAttribute("data-db-sym");
+        if (!sym) return;
+        const tab = activeTab();
+        if (hasLinkedWidget(tab)) {
+          state.linkedSymbol = sym.toUpperCase();
+          saveState();
+          refreshLinkedWidgets(container);
+        } else if (window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
+          window.TightCoilApp.selectSymbol(sym, "1d");
+        }
+      });
+    });
+    scope.querySelectorAll("[data-db-drawer]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sym = btn.getAttribute("data-db-drawer");
+        if (sym && window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
+          window.TightCoilApp.selectSymbol(sym, "1d");
+        }
+      });
+    });
+  }
+
+  function setupLazyObserver(container) {
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    const cards = container.querySelectorAll(".db-widget");
+    if (typeof IntersectionObserver !== "function") {
+      cards.forEach((c) => hydrateWidget(container, c));
+      return;
+    }
+    observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) {
+          hydrateWidget(container, e.target);
+          observer.unobserve(e.target);
+        }
+      }
+    }, { rootMargin: "160px 0px" });
+    cards.forEach((c) => observer.observe(c));
+  }
+
+  function renderAddModal() {
+    if (!modalOpen) return "";
+    const groups = {};
+    for (const def of WIDGET_DEFS) {
+      (groups[def.group] = groups[def.group] || []).push(def);
+    }
+    return `
+      <div class="db-modal-backdrop" id="dbModalBackdrop">
+        <div class="db-modal" role="dialog" aria-modal="true" aria-label="Add widget">
+          <div class="db-modal-head">
+            <strong>Add Widget (${WIDGET_DEFS.length})</strong>
+            <button type="button" class="press btn-sm" id="dbModalClose">Close &times;</button>
+          </div>
+          <div class="db-modal-body">
+            ${Object.entries(groups).map(([grp, defs]) => `
+              <div class="db-grp">
+                <div class="db-grp-title">${esc(grp)}</div>
+                <div class="db-grp-grid">
+                  ${defs.map((d) => `
+                    <button type="button" class="db-add-item" data-db-add="${esc(d.type)}">
+                      <strong>${d.linked ? '<span class="db-link-dot" title="Linked to symbol taps"></span> ' : ""}${esc(d.title)}</strong>
+                      <span>${esc(d.desc)}</span>
+                    </button>`).join("")}
+                </div>
+              </div>`).join("")}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function render(container) {
+    if (!container) return;
+    const tab = activeTab();
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const linkedPresent = hasLinkedWidget(tab);
+
+    container.innerHTML = `
+      <div class="db-wrap">
+        <div class="db-head card-frame">
+          <div class="db-head-left">
+            <h2 class="db-title">My Dashboard</h2>
+            <p class="db-sub">
+              Customize tabs and widgets (saved in this browser).
+              ${linkedPresent
+                ? `Tapping a symbol updates blue-dot widgets (<b id="dbLinkedBadge">${esc(state.linkedSymbol)}</b>).`
+                : `Tapping a symbol opens the chart drawer. Add Chart/Fundamentals/Results to link in place.`}
+            </p>
+          </div>
+          <div class="db-head-actions">
+            <button type="button" class="press btn-sm" id="dbThemeBtn" title="Toggle light/dark mode">${isDark ? "&#9728; Light" : "&#9790; Dark"}</button>
+            <button type="button" class="press btn-sm db-add-btn" id="dbOpenAddBtn" ${state.locked ? "disabled" : ""}>+ Widget</button>
+            <button type="button" class="press btn-sm" id="dbUndoBtn" ${undoStack.length ? "" : "disabled"}>Undo</button>
+            <button type="button" class="press btn-sm${state.locked ? " is-locked" : ""}" id="dbLockBtn">${state.locked ? "&#128274; Locked" : "&#128275; Lock"}</button>
+            <button type="button" class="press btn-sm" id="dbResetBtn">Reset</button>
+          </div>
+        </div>
+
+        <div class="db-quick-links">
+          ${QUICK_LINKS.map((l) => `<button type="button" class="press db-ql-btn" data-db-go="${esc(l.nav)}">${esc(l.label)}</button>`).join("")}
+        </div>
+
+        <div class="db-tabs-bar" role="tablist" aria-label="Dashboard tabs">
+          ${state.tabs.map((t) => `
+            <button type="button" role="tab" aria-selected="${t.id === tab.id ? "true" : "false"}" class="db-tab${t.id === tab.id ? " active" : ""}" data-db-tab="${esc(t.id)}">${esc(t.name)}</button>
+          `).join("")}
+          <button type="button" class="db-tab-act" id="dbAddTabBtn" title="Add tab">+ Tab</button>
+          <button type="button" class="db-tab-act" id="dbRenTabBtn" title="Rename active tab">Rename</button>
+          ${state.tabs.length > 1 ? `<button type="button" class="db-tab-act db-tab-del" id="dbDelTabBtn" title="Delete active tab">Delete</button>` : ""}
+        </div>
+
+        <div class="db-grid${state.locked ? " is-locked" : ""}" id="dbGrid">
+          ${tab.widgets.length ? tab.widgets.map((w, idx) => {
+            const def = DEF_MAP.get(w.type) || { title: w.type, nav: "scanner" };
+            return `
+              <article class="db-widget card-frame ${sizeSpan(w.size)}" data-id="${esc(w.id)}" data-type="${esc(w.type)}" draggable="${state.locked ? "false" : "true"}">
+                <header class="db-w-head">
+                  <div class="db-w-title">
+                    ${def.linked ? `<span class="db-link-dot" title="Symbol-linked widget"></span>` : ""}
+                    <strong>${esc(def.title)}</strong>
+                    ${def.linked ? `<span class="db-linked-sym">${esc(state.linkedSymbol)}</span>` : ""}
+                  </div>
+                  <div class="db-w-ctrl">
+                    ${state.locked ? "" : `
+                      <button type="button" class="db-mini-btn db-mv-btn" data-db-move="-1" data-wid="${esc(w.id)}" title="Move up" ${idx === 0 ? "disabled" : ""}>&uarr;</button>
+                      <button type="button" class="db-mini-btn db-mv-btn" data-db-move="1" data-wid="${esc(w.id)}" title="Move down" ${idx === tab.widgets.length - 1 ? "disabled" : ""}>&darr;</button>
+                      ${["S", "M", "L"].map((sz) => `<button type="button" class="db-mini-btn${w.size === sz ? " active" : ""}" data-db-size="${sz}" data-wid="${esc(w.id)}" title="Resize ${sz}">${sz}</button>`).join("")}
+                      <button type="button" class="db-mini-btn db-rm-btn" data-db-rm="${esc(w.id)}" title="Remove widget">&times;</button>
+                    `}
+                    <button type="button" class="db-mini-btn db-open-btn" data-db-go="${esc(def.nav)}" title="Open full view">Open &rarr;</button>
+                  </div>
+                </header>
+                <div class="db-w-body"><div class="db-loading">Waiting to scroll into view…</div></div>
+              </article>`;
+          }).join("") : `<div class="card-frame db-empty-tab">No widgets in this tab. Click <b>+ Widget</b> to add one.</div>`}
+        </div>
+
+        <p class="db-disclaimer">Education only, not investment advice, not SEBI-registered.</p>
+      </div>
+      ${renderAddModal()}
+    `;
+
+    // Bind top actions
+    container.querySelector("#dbThemeBtn")?.addEventListener("click", () => {
+      document.getElementById("themeToggle")?.click();
+      setTimeout(() => render(container), 20);
+    });
+    container.querySelector("#dbOpenAddBtn")?.addEventListener("click", () => {
+      if (state.locked) return;
+      modalOpen = true;
+      render(container);
+    });
+    container.querySelector("#dbModalClose")?.addEventListener("click", () => {
+      modalOpen = false;
+      render(container);
+    });
+    container.querySelector("#dbModalBackdrop")?.addEventListener("click", (e) => {
+      if (e.target.id === "dbModalBackdrop") { modalOpen = false; render(container); }
+    });
+    container.querySelectorAll("[data-db-add]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const type = btn.getAttribute("data-db-add");
+        const def = DEF_MAP.get(type);
+        if (!def) return;
+        pushUndo();
+        activeTab().widgets.push({ id: uid("w"), type, size: def.defaultSize || "M" });
+        modalOpen = false;
+        saveState();
+        render(container);
+      });
+    });
+
+    container.querySelector("#dbUndoBtn")?.addEventListener("click", () => {
+      if (!undoStack.length) return;
+      try { state = JSON.parse(undoStack.pop()); saveState(); } catch (e) {}
+      render(container);
+    });
+    container.querySelector("#dbLockBtn")?.addEventListener("click", () => {
+      state.locked = !state.locked;
+      saveState();
+      render(container);
+    });
+    container.querySelector("#dbResetBtn")?.addEventListener("click", () => {
+      pushUndo();
+      state = defaultState();
+      saveState();
+      render(container);
+    });
+
+    // Tabs
+    container.querySelectorAll("[data-db-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeTabId = btn.getAttribute("data-db-tab");
+        saveState();
+        render(container);
+      });
+    });
+    container.querySelector("#dbAddTabBtn")?.addEventListener("click", () => {
+      const name = window.prompt("New dashboard tab name:", `Tab ${state.tabs.length + 1}`);
+      if (!name || !name.trim()) return;
+      pushUndo();
+      const id = uid("tab");
+      state.tabs.push({ id, name: name.trim().slice(0, 24), widgets: [] });
+      state.activeTabId = id;
+      saveState();
+      render(container);
+    });
+    container.querySelector("#dbRenTabBtn")?.addEventListener("click", () => {
+      const cur = activeTab();
+      const name = window.prompt("Rename dashboard tab:", cur.name);
+      if (!name || !name.trim()) return;
+      pushUndo();
+      cur.name = name.trim().slice(0, 24);
+      saveState();
+      render(container);
+    });
+    container.querySelector("#dbDelTabBtn")?.addEventListener("click", () => {
+      if (state.tabs.length <= 1) return;
+      pushUndo();
+      const curId = state.activeTabId;
+      state.tabs = state.tabs.filter((t) => t.id !== curId);
+      state.activeTabId = state.tabs[0].id;
+      saveState();
+      render(container);
+    });
+
+    // Navigation buttons
+    container.querySelectorAll("[data-db-go]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nav = btn.getAttribute("data-db-go");
+        if (nav && window.TightCoilApp && typeof window.TightCoilApp.goTo === "function") {
+          window.TightCoilApp.goTo(nav);
+        }
+      });
+    });
+
+    // Widget controls (resize / move / remove)
+    container.querySelectorAll("[data-db-size]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-wid");
+        const sz = btn.getAttribute("data-db-size");
+        const w = activeTab().widgets.find((x) => x.id === id);
+        if (!w || w.size === sz) return;
+        pushUndo();
+        w.size = sz;
+        saveState();
+        render(container);
+      });
+    });
+    container.querySelectorAll("[data-db-move]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-wid");
+        const delta = Number(btn.getAttribute("data-db-move"));
+        const list = activeTab().widgets;
+        const i = list.findIndex((x) => x.id === id);
+        const j = i + delta;
+        if (i < 0 || j < 0 || j >= list.length) return;
+        pushUndo();
+        const tmp = list[i];
+        list[i] = list[j];
+        list[j] = tmp;
+        saveState();
+        render(container);
+      });
+    });
+    container.querySelectorAll("[data-db-rm]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-db-rm");
+        pushUndo();
+        activeTab().widgets = activeTab().widgets.filter((x) => x.id !== id);
+        saveState();
+        render(container);
+      });
+    });
+
+    // Drag & drop (desktop, when unlocked)
+    if (!state.locked) {
+      container.querySelectorAll(".db-widget").forEach((card) => {
+        card.addEventListener("dragstart", () => {
+          dragId = card.getAttribute("data-id");
+          card.classList.add("is-dragging");
+        });
+        card.addEventListener("dragend", () => {
+          dragId = null;
+          card.classList.remove("is-dragging");
+          container.querySelectorAll(".db-widget.is-over").forEach((x) => x.classList.remove("is-over"));
+        });
+        card.addEventListener("dragover", (e) => {
+          if (!dragId || dragId === card.getAttribute("data-id")) return;
+          e.preventDefault();
+          card.classList.add("is-over");
+        });
+        card.addEventListener("dragleave", () => card.classList.remove("is-over"));
+        card.addEventListener("drop", (e) => {
+          e.preventDefault();
+          const targetId = card.getAttribute("data-id");
+          if (!dragId || !targetId || dragId === targetId) return;
+          const list = activeTab().widgets;
+          const fromIdx = list.findIndex((x) => x.id === dragId);
+          const toIdx = list.findIndex((x) => x.id === targetId);
+          if (fromIdx < 0 || toIdx < 0) return;
+          pushUndo();
+          const [moved] = list.splice(fromIdx, 1);
+          list.splice(toIdx, 0, moved);
+          saveState();
+          render(container);
+        });
+      });
+    }
+
+    setupLazyObserver(container);
+  }
+
+  window.TightCoilDashboard = {
+    render,
+    setLinkedSymbol(sym, container) {
+      if (!sym) return;
+      state.linkedSymbol = String(sym).toUpperCase();
+      saveState();
+      if (container) refreshLinkedWidgets(container);
+    },
+    getWidgetCount: () => WIDGET_DEFS.length,
+  };
+})();

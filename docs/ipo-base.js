@@ -3,6 +3,9 @@
 
   const state = {
     summary: null,
+    ipoLists: null,
+    ipoListsError: null,
+    listExpanded: { avoid: false, ready: true, watch: false },
     loading: false,
     error: null,
     activeTab: "scanner",
@@ -146,13 +149,20 @@
     state.error = null;
     renderLoading(container);
     try {
-      const [resp, rsResp, bandsResp] = await Promise.all([
+      const [resp, listsResp, rsResp, bandsResp] = await Promise.all([
         fetch("data/ipo_base_summary.json", { cache: "no-store" }),
+        fetch("data/ipo_lists.json", { cache: "no-store" }).catch(() => null),
         fetch("data/sector/rs.json", { cache: "no-store" }).catch(() => null),
         fetch("data/sector/price_bands.json", { cache: "no-store" }).catch(() => null),
       ]);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.summary = await resp.json();
+      if (listsResp && listsResp.ok) {
+        state.ipoLists = await listsResp.json();
+        state.ipoListsError = null;
+      } else {
+        state.ipoListsError = listsResp ? `HTTP ${listsResp.status}` : "Could not load IPO lists.";
+      }
       if (rsResp && rsResp.ok) {
         const rd = await rsResp.json();
         state.rsMap = (rd && rd.stocks) || {};
@@ -186,6 +196,212 @@
       else if (Number.isFinite(b) && b > 0) parts.push(`<span class="tc-ckt-badge">Ckt ${b}%</span>`);
     }
     return parts.join(" ");
+  }
+
+  const STARRED_KEY = "tightcoil-starred";
+
+  function getStarredSet() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(STARRED_KEY) || "[]");
+      return new Set(Array.isArray(arr) ? arr.map((s) => String(s).toUpperCase()) : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function toggleStarSym(sym) {
+    const up = String(sym || "").toUpperCase();
+    if (!up) return false;
+    const set = getStarredSet();
+    const next = !set.has(up);
+    if (next) set.add(up);
+    else set.delete(up);
+    try {
+      localStorage.setItem(STARRED_KEY, JSON.stringify(Array.from(set)));
+    } catch (e) {}
+    const badge = document.getElementById("starredCountBadge");
+    if (badge) badge.textContent = String(set.size);
+    return next;
+  }
+
+  function renderIpoListBadges(r) {
+    const out = [];
+    if (r.rs != null && Number.isFinite(Number(r.rs))) {
+      out.push(`<span class="ipol-badge ipol-rs">RS ${Math.round(Number(r.rs))}</span>`);
+    }
+    if (r.circuit_band != null && Number.isFinite(Number(r.circuit_band))) {
+      const b = Number(r.circuit_band);
+      out.push(b === 0
+        ? `<span class="ipol-badge ipol-ckt">No ckt</span>`
+        : `<span class="ipol-badge ipol-ckt">Ckt ${b}%</span>`);
+    }
+    if (r.results_label) {
+      out.push(`<span class="ipol-badge ipol-results">&#9733; ${esc(r.results_label)}</span>`);
+    }
+    if (r.lockin_label) {
+      out.push(`<span class="ipol-badge ipol-lockin">${esc(r.lockin_label)}</span>`);
+    }
+    if (r.momentum_group) {
+      out.push(`<span class="ipol-badge ipol-momentum">&#9733; momentum group</span>`);
+    }
+    return out.join("");
+  }
+
+  function renderChangesBox(data) {
+    const ch = data && data.changes;
+    if (!ch) return "";
+    const labelOf = (k) => (k === "avoid" ? "Avoid" : k === "ready" ? "Ready" : k === "watch" ? "Watch" : String(k || ""));
+    const clsOf = (k) => (k === "avoid" ? "ipol-chg-avoid" : k === "ready" ? "ipol-chg-ready" : "ipol-chg-watch");
+
+    const holidayNote = ch.skipped_holiday
+      ? `<div class="ipol-chg-note">Market closed / NSE holiday (${esc(ch.holiday_date || "")}) — showing latest saved trading day snapshot (${esc(ch.date || "N/A")}).</div>`
+      : "";
+
+    if (ch.is_first_day) {
+      return `
+        <section class="ipol-chg-box" aria-label="What changed today">
+          <div class="ipol-chg-head">
+            <strong>What changed today</strong>
+            <span class="ipob-mono ipol-chg-date">Snapshot ${esc(ch.date || data.snapshot_date || "N/A")}</span>
+          </div>
+          ${holidayNote}
+          <div class="ipol-chg-empty">First snapshot saved (${esc(ch.date || "today")}). Daily added, moved, and removed changes will appear after the next trading day.</div>
+        </section>`;
+    }
+
+    const added = ch.added || [];
+    const moved = ch.moved || [];
+    const removed = ch.removed || [];
+    const hasAny = added.length || moved.length || removed.length;
+
+    return `
+      <section class="ipol-chg-box" aria-label="What changed today">
+        <div class="ipol-chg-head">
+          <strong>What changed today</strong>
+          <span class="ipob-mono ipol-chg-date">${esc(ch.prev_date || "—")} &rarr; ${esc(ch.date || "—")} &middot; ${data.history_days_count || 1} day(s) tracked</span>
+        </div>
+        ${holidayNote}
+        ${!hasAny ? `<div class="ipol-chg-empty">No stocks added, moved, or removed compared with ${esc(ch.prev_date || "the previous session")}.</div>` : `
+          <div class="ipol-chg-groups">
+            ${moved.length ? `
+              <div class="ipol-chg-group">
+                <div class="ipol-chg-label">Moved (${moved.length})</div>
+                <div class="ipol-chg-pills">
+                  ${moved.slice(0, 20).map((m) => `<button type="button" class="ipol-chg-pill" data-ipol-sym="${esc(m.symbol)}"><strong>${esc(m.symbol)}</strong> <span class="${clsOf(m.from)}">${labelOf(m.from)}</span> &rarr; <span class="${clsOf(m.to)}">${labelOf(m.to)}</span></button>`).join("")}
+                </div>
+              </div>` : ""}
+            ${added.length ? `
+              <div class="ipol-chg-group">
+                <div class="ipol-chg-label">Added (${added.length})</div>
+                <div class="ipol-chg-pills">
+                  ${added.slice(0, 20).map((a) => `<button type="button" class="ipol-chg-pill" data-ipol-sym="${esc(a.symbol)}"><strong>${esc(a.symbol)}</strong> <span class="${clsOf(a.to)}">+ ${labelOf(a.to)}</span></button>`).join("")}
+                </div>
+              </div>` : ""}
+            ${removed.length ? `
+              <div class="ipol-chg-group">
+                <div class="ipol-chg-label">Removed (${removed.length})</div>
+                <div class="ipol-chg-pills">
+                  ${removed.slice(0, 20).map((r) => `<button type="button" class="ipol-chg-pill" data-ipol-sym="${esc(r.symbol)}"><strong>${esc(r.symbol)}</strong> <span class="${clsOf(r.from)}">&minus; ${labelOf(r.from)}</span></button>`).join("")}
+                </div>
+              </div>` : ""}
+          </div>`}
+      </section>`;
+  }
+
+  function renderIpoListsSection() {
+    if (state.ipoListsError) {
+      return `<div class="ipob-card ipol-state">Could not load IPO Lists (${esc(state.ipoListsError)}).</div>`;
+    }
+    const data = state.ipoLists;
+    if (!data || !data.lists) return "";
+
+    const starred = getStarredSet();
+    const defs = [
+      {
+        key: "avoid",
+        sym: "&#9660;",
+        title: "Avoid",
+        dotCls: "ipol-dot-red",
+        cardCls: "ipol-card-avoid",
+        subtitle: "Below its listing-day price — not swing material now.",
+      },
+      {
+        key: "ready",
+        sym: "&#9679;",
+        title: "Ready",
+        dotCls: "ipol-dot-green",
+        cardCls: "ipol-card-ready",
+        subtitle: `At or above listing-day close with a tight ≤ ${data.config?.ready_max_range_pct ?? 8}% high-low range over the last ${data.config?.ready_lookback_sessions ?? 10} sessions.`,
+      },
+      {
+        key: "watch",
+        sym: "&#9670;",
+        title: "Watch",
+        dotCls: "ipol-dot-amber",
+        cardCls: "ipol-card-watch",
+        subtitle: "Above listing, but pulled back from its high. Wait for a new tight range.",
+      },
+    ];
+
+    const cards = defs.map((def) => {
+      const rows = data.lists[def.key] || [];
+      if (!rows.length) return ""; // Hide empty card
+      const expanded = Boolean(state.listExpanded[def.key]);
+      const limit = 12;
+      const shown = expanded ? rows : rows.slice(0, limit);
+      const hasMore = rows.length > limit;
+      return `
+        <section class="ipol-card ${def.cardCls}" aria-label="${esc(def.title)} IPO list">
+          <div class="ipol-head">
+            <div>
+              <h3 class="ipol-title">
+                <span class="ipol-dot ${def.dotCls}" aria-hidden="true"></span>
+                <span aria-hidden="true">${def.sym}</span> ${esc(def.title)}
+                <span class="ipol-count">${rows.length}</span>
+              </h3>
+              <p class="ipol-sub">${esc(def.subtitle)}</p>
+            </div>
+            ${hasMore ? `<button type="button" class="ipol-more-btn" data-ipol-toggle="${def.key}">${expanded ? "Show fewer" : `Show all (${rows.length})`}</button>` : ""}
+          </div>
+          <div class="ipol-rows">
+            ${shown.map((r) => {
+              const up = String(r.symbol || "").toUpperCase();
+              const isStar = starred.has(up);
+              const vsTxt = r.vs_listing_pct != null ? `${r.vs_listing_pct >= 0 ? "+" : ""}${fmtNum(r.vs_listing_pct, 1)}% vs list` : "";
+              const rngTxt = r.range_10d_pct != null ? `${fmtNum(r.range_10d_pct, 1)}% 10d rng` : "";
+              const offTxt = r.off_high_pct != null ? `${fmtNum(r.off_high_pct, 1)}% off high` : "";
+              const metricTxt = def.key === "avoid" ? vsTxt : def.key === "ready" ? [vsTxt, rngTxt].filter(Boolean).join(" · ") : [vsTxt, offTxt].filter(Boolean).join(" · ");
+              const badges = renderIpoListBadges(r);
+              return `
+                <div class="ipol-row">
+                  <div class="ipol-row-top">
+                    <button type="button" class="star-btn${isStar ? " starred" : ""}" data-ipol-star="${esc(up)}" aria-pressed="${isStar ? "true" : "false"}" aria-label="Star ${esc(up)}">${isStar ? "&#9733;" : "&#9734;"}</button>
+                    <button type="button" class="ipol-sym-btn" data-ipol-sym="${esc(up)}">${esc(up)}</button>
+                    ${r.industry ? `<span class="ipol-ind">${esc(r.industry)}</span>` : ""}
+                    <span class="ipol-date">Listed ${esc(r.listing_date_label || r.listing_date || "N/A")}</span>
+                    <span class="ipol-metric ipob-mono">${esc(metricTxt)}</span>
+                  </div>
+                  ${badges ? `<div class="ipol-badges">${badges}</div>` : ""}
+                  <div class="ipol-note">${esc(r.note || "")}</div>
+                </div>`;
+            }).join("")}
+          </div>
+        </section>`;
+    }).filter(Boolean).join("");
+
+    if (!cards) {
+      return `<div class="ipob-card ipol-state">No young IPOs (&lt; 1 year) currently match Avoid, Ready, or Watch.</div>`;
+    }
+
+    return `
+      <div class="ipol-wrap">
+        <div class="ipol-meta-bar">
+          <strong>Young IPO Lists (&lt; 1 Year)</strong>
+          <span>${data.universe_evaluated || 0} evaluated &middot; Last updated: ${esc(data.updated_at_ist || data.asof || "N/A")}</span>
+        </div>
+        ${renderChangesBox(data)}
+        ${cards}
+      </div>`;
   }
 
   function renderLoading(container) {
@@ -898,6 +1114,41 @@
       });
     });
 
+    container.querySelectorAll("[data-ipol-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const k = btn.getAttribute("data-ipol-toggle");
+        state.listExpanded[k] = !state.listExpanded[k];
+        renderAll(container);
+      });
+    });
+
+    container.querySelectorAll("[data-ipol-star]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const sym = btn.getAttribute("data-ipol-star");
+        const on = toggleStarSym(sym);
+        btn.classList.toggle("starred", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.innerHTML = on ? "&#9733;" : "&#9734;";
+      });
+    });
+
+    container.querySelectorAll("[data-ipol-sym]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sym = btn.getAttribute("data-ipol-sym");
+        if (!sym) return;
+        const in2m = (state.summary && state.summary.rows || []).some((r) => r.symbol === sym);
+        if (in2m) {
+          state.activeTab = "scanner";
+          selectSymbol(container, sym);
+        } else if (window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
+          window.TightCoilApp.selectSymbol(sym, "1d");
+        } else {
+          selectSymbol(container, sym);
+        }
+      });
+    });
+
     container.querySelectorAll(".ipob-hp-card[data-sym]").forEach((el) => {
       el.addEventListener("click", () => {
         const sym = el.getAttribute("data-sym");
@@ -1084,8 +1335,10 @@
         </div>
 
         <div class="ipob-disclaimer">
-          <strong>Educational only &mdash; not investment advice.</strong> Stop losses are not guaranteed; overnight gaps or fast moves can cause losses larger than the planned stop.
+          <strong>Education only, not investment advice, not SEBI-registered.</strong> Stop losses are not guaranteed; overnight gaps or fast moves can cause losses larger than the planned stop.
         </div>
+
+        ${state.activeTab === "scanner" ? renderIpoListsSection() : ""}
 
         ${state.activeTab === "scanner" ? renderScannerTab() : state.activeTab === "backtest" ? renderBacktestTab() : renderHowItWorksTab()}
       </div>

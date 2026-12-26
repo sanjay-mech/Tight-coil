@@ -1,0 +1,5 @@
+{
+  "updated_at_ist": null,
+  "note": "Verified NSE anchor lock-in expiry dates only (from RHP / official allotment filings). Format: {\"SYMBOL\": [\"YYYY-MM-DD\", \"YYYY-MM-DD\"]}. Never invent or estimate dates.",
+  "dates": {}
+}

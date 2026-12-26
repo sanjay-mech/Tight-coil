@@ -1,0 +1,738 @@
+#!/usr/bin/env python3
+"""
+Stage 3: Fundamentals exporter for TradeMatrix (?view=fundamentals).
+
+Builds per-symbol JSONs in docs/data/fundamentals/{SYM}.json plus index.json
+using real yfinance quarterly/annual statements (cached in cache/fundamentals/).
+Optional local transcript files in docs/data/guidance_transcripts/{SYM}.txt are
+checked with keyword matching only (no AI).
+
+Rules:
+- Never treat missing data as zero; missing metrics stay None / "N/A".
+- Handle losses and negative bases safely with explicit notes.
+- Equal-weight scoring across available metrics with transparent calculation breakdown.
+- Ranks compare numbers only and are not buy or sell calls.
+"""
+
+from __future__ import annotations
+
+import argparse
+import calendar as pycal
+import datetime as dt
+import json
+import logging
+import statistics
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from providers import IST
+
+log = logging.getLogger("fundamentals_export")
+
+DEFAULT_CONFIG_PATH = Path("fundamentals_config.json")
+DEFAULT_SECTOR_MAP_PATH = Path("docs/data/sector/sector_map.json")
+DEFAULT_CACHE_DIR = Path("cache/fundamentals")
+DEFAULT_TRANSCRIPTS_DIR = Path("docs/data/guidance_transcripts")
+DEFAULT_EARNINGS_PATH = Path("cache/earnings.json")
+DEFAULT_OUT_DIR = Path("docs/data/fundamentals")
+
+# Core starter universe covering Top 7 leaders + benchmark large caps per industry
+DEFAULT_SEED_SYMBOLS = [
+    # Pharma & Healthcare
+    "SUNPHARMA", "DIVISLAB", "CIPLA", "DRREDDY", "LUPIN", "TORNTPHARM", "AUROPHARMA", "LAURUSLABS", "GLENMARK", "AKUMS", "COHANCE", "NEULANDLAB",
+    # Auto & Auto Parts
+    "MARUTI", "M&M", "BAJAJ-AUTO", "EICHERMOT", "TVSMOTOR", "FORCEMOT", "BHARATFORG", "MINDACORP", "SANSERA", "BELRISE", "CARRARO",
+    # Electronics & EMS
+    "DIXON", "KAYNES", "SYRMA", "AVALON", "CENTUM", "CYIENTDLM", "PGEL",
+    # Textiles & Apparel
+    "PAGEIND", "KPRMILL", "TRIDENT", "WELSPUNLIV", "ARVIND", "GOKEX", "PGIL", "FILATEX", "ICIL",
+    # Chemicals
+    "PIDILITIND", "SRF", "NAVINFLUOR", "FLUOROCHEM", "AETHER", "JUBLINGREA", "FINEORG", "COROMANDEL", "PARADEEP",
+    # Defence & Aerospace
+    "HAL", "BEL", "MAZDOCK", "BDL", "COCHINSHIP", "SOLARINDS", "DATAPATTNS", "PARAS", "BEML", "ASTRAMICRO",
+    # Hospitals & Diagnostics
+    "APOLLOHOSP", "MAXHEALTH", "FORTIS", "MEDANTA", "POLYMED", "KIMS", "YATHARTH", "LALPATHLAB",
+    # IT & Financials
+    "TCS", "INFY", "HDFCBANK", "ICICIBANK", "BSE", "CDSL",
+]
+
+
+def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {
+        "peer_count": 6,
+        "sebi_deadline_days_default": 45,
+        "sebi_deadline_days_march": 60,
+        "guidance_positive_keywords": ["raised guidance", "revised upward", "upgraded guidance"],
+        "guidance_negative_keywords": ["lowered guidance", "cut guidance", "revised downward"],
+        "disclaimer": "Ranks compare numbers only and are not buy or sell calls. Education only, not investment advice, not SEBI-registered.",
+    }
+
+
+def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _read_json(path: Path, default: Any = None) -> Any:
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _to_float(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    try:
+        f = float(val)
+        if f != f:  # NaN check
+            return None
+        return f
+    except (TypeError, ValueError):
+        return None
+
+
+def safe_growth_pct(cur: Optional[float], prev: Optional[float]) -> Tuple[Optional[float], Optional[str]]:
+    """
+    Compute percentage growth safely across losses and negative bases.
+    Returns (growth_pct_or_None, note_or_None). Never treats missing as 0.
+    """
+    if cur is None or prev is None:
+        return None, None
+    if prev == 0:
+        return None, "zero base"
+    raw = (cur - prev) / abs(prev) * 100.0
+    if prev < 0 and cur >= 0:
+        return round(raw, 2), "turnaround (loss to profit)"
+    if prev < 0 and cur < 0:
+        return round(raw, 2), "negative base (loss)"
+    if prev > 0 and cur < 0:
+        return round(raw, 2), "swing to loss"
+    return round(raw, 2), None
+
+
+def _next_quarter_end(q_end: dt.date) -> dt.date:
+    """Return the calendar quarter-end date immediately following `q_end`."""
+    m = q_end.month
+    y = q_end.year
+    if m <= 3:
+        nm, ny = 6, y
+    elif m <= 6:
+        nm, ny = 9, y
+    elif m <= 9:
+        nm, ny = 12, y
+    else:
+        nm, ny = 3, y + 1
+    last_day = pycal.monthrange(ny, nm)[1]
+    return dt.date(ny, nm, last_day)
+
+
+def sebi_results_deadline(
+    last_quarter_end: Optional[dt.date],
+    today: dt.date,
+    cfg: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Compute SEBI results filing deadline for the upcoming quarter:
+    45 days after quarter end (60 days for March quarter end).
+    """
+    d_default = int(cfg.get("sebi_deadline_days_default", 45))
+    d_march = int(cfg.get("sebi_deadline_days_march", 60))
+
+    if last_quarter_end is None:
+        # Infer most recently completed calendar quarter relative to today
+        m = today.month
+        y = today.year
+        if m <= 3:
+            last_quarter_end = dt.date(y - 1, 12, 31)
+        elif m <= 6:
+            last_quarter_end = dt.date(y, 3, 31)
+        elif m <= 9:
+            last_quarter_end = dt.date(y, 6, 30)
+        else:
+            last_quarter_end = dt.date(y, 9, 30)
+
+    target_q_end = _next_quarter_end(last_quarter_end)
+    days_allowed = d_march if target_q_end.month == 3 else d_default
+    deadline = target_q_end + dt.timedelta(days=days_allowed)
+    # If that deadline already passed, advance one more quarter
+    while deadline < today:
+        target_q_end = _next_quarter_end(target_q_end)
+        days_allowed = d_march if target_q_end.month == 3 else d_default
+        deadline = target_q_end + dt.timedelta(days=days_allowed)
+
+    return {
+        "quarter_end": target_q_end.isoformat(),
+        "deadline_date": deadline.isoformat(),
+        "deadline_label": deadline.strftime("%d %b %Y"),
+        "days_left": (deadline - today).days,
+        "rule_days": days_allowed,
+    }
+
+
+def detect_guidance_from_text(text: str, cfg: Dict[str, Any]) -> Dict[str, str]:
+    """Keyword-only earnings guidance check (no AI)."""
+    if not text or not text.strip():
+        return {"value": "Not clear", "reason": "No transcript supplied"}
+    low = " ".join(text.lower().split())
+    pos_hits = [kw for kw in (cfg.get("guidance_positive_keywords") or []) if kw.lower() in low]
+    neg_hits = [kw for kw in (cfg.get("guidance_negative_keywords") or []) if kw.lower() in low]
+    if pos_hits and not neg_hits:
+        return {"value": "Yes", "reason": f"Matched keyword: '{pos_hits[0]}'"}
+    if neg_hits and not pos_hits:
+        return {"value": "No", "reason": f"Matched keyword: '{neg_hits[0]}'"}
+    return {"value": "Not clear", "reason": "Mixed or no matching guidance keywords"}
+
+
+def _pick_row(df: Any, candidates: Sequence[str]) -> Optional[Any]:
+    if df is None or getattr(df, "empty", True):
+        return None
+    idx_map = {str(i).strip().lower(): i for i in df.index}
+    for cand in candidates:
+        hit = idx_map.get(cand.lower())
+        if hit is not None:
+            return df.loc[hit]
+    return None
+
+
+def _quarter_label(d_iso: str) -> str:
+    try:
+        d = dt.date.fromisoformat(d_iso[:10])
+        return d.strftime("%b %Y")
+    except Exception:
+        return d_iso
+
+
+def fetch_raw_profile(symbol: str, cache_dir: Path = DEFAULT_CACHE_DIR, max_age_hours: int = 24) -> Dict[str, Any]:
+    """Fetch real fundamentals from yfinance with disk caching (never guesses on failure)."""
+    sym = symbol.upper()
+    cfile = cache_dir / f"{sym}.json"
+    if cfile.exists():
+        try:
+            age_s = dt.datetime.now().timestamp() - cfile.stat().st_mtime
+            if age_s < max_age_hours * 3600:
+                return json.loads(cfile.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    import yfinance as yf
+
+    t = yf.Ticker(f"{sym}.NS")
+    info = t.info or {}
+    qf = t.quarterly_income_stmt
+    af = t.income_stmt
+    qbs = t.quarterly_balance_sheet
+
+    # Build quarterly table (newest first)
+    q_rev_row = _pick_row(qf, ("Total Revenue", "Operating Revenue"))
+    q_pat_row = _pick_row(qf, ("Net Income Common Stockholders", "Net Income"))
+    quarters: List[Dict[str, Any]] = []
+    if qf is not None and not qf.empty:
+        cols = sorted(list(qf.columns), reverse=True)
+        for col in cols[:8]:
+            d_iso = str(col)[:10]
+            rev = _to_float(q_rev_row[col]) if q_rev_row is not None and col in q_rev_row else None
+            pat = _to_float(q_pat_row[col]) if q_pat_row is not None and col in q_pat_row else None
+            if rev is None and pat is None:
+                continue
+            quarters.append({
+                "date": d_iso,
+                "label": _quarter_label(d_iso),
+                "sales_cr": round(rev / 1e7, 2) if rev is not None else None,
+                "pat_cr": round(pat / 1e7, 2) if pat is not None else None,
+            })
+
+    # Annual revenue & PAT (newest first) for last FY growth
+    a_rev_row = _pick_row(af, ("Total Revenue", "Operating Revenue"))
+    a_pat_row = _pick_row(af, ("Net Income Common Stockholders", "Net Income"))
+    annuals: List[Dict[str, Any]] = []
+    if af is not None and not af.empty:
+        cols = sorted(list(af.columns), reverse=True)
+        for col in cols[:4]:
+            d_iso = str(col)[:10]
+            rev = _to_float(a_rev_row[col]) if a_rev_row is not None and col in a_rev_row else None
+            pat = _to_float(a_pat_row[col]) if a_pat_row is not None and col in a_pat_row else None
+            if rev is None and pat is None:
+                continue
+            annuals.append({
+                "date": d_iso,
+                "sales_cr": round(rev / 1e7, 2) if rev is not None else None,
+                "pat_cr": round(pat / 1e7, 2) if pat is not None else None,
+            })
+
+    # Equity history for ROE trend (latest vs prior year balance sheet)
+    eq_row = _pick_row(qbs, ("Stockholders Equity", "Common Stock Equity", "Total Equity Gross Minority Interest"))
+    eq_series: List[Dict[str, Any]] = []
+    if qbs is not None and not qbs.empty and eq_row is not None:
+        for col in sorted(list(qbs.columns), reverse=True)[:5]:
+            eq_val = _to_float(eq_row[col])
+            if eq_val is not None:
+                eq_series.append({"date": str(col)[:10], "equity_cr": round(eq_val / 1e7, 2)})
+
+    # Earnings date (if announced in yfinance calendar)
+    next_earn_iso: Optional[str] = None
+    try:
+        cal = t.calendar or {}
+        if isinstance(cal, dict):
+            ed = cal.get("Earnings Date")
+            if isinstance(ed, list) and ed:
+                next_earn_iso = ed[0].isoformat() if hasattr(ed[0], "isoformat") else str(ed[0])[:10]
+            elif hasattr(ed, "isoformat"):
+                next_earn_iso = ed.isoformat()
+    except Exception:
+        next_earn_iso = None
+
+    mcap_raw = _to_float(info.get("marketCap"))
+    roe_raw = _to_float(info.get("returnOnEquity"))
+    profile = {
+        "symbol": sym,
+        "name": str(info.get("longName") or info.get("shortName") or sym),
+        "market_cap_cr": round(mcap_raw / 1e7, 2) if mcap_raw is not None else None,
+        "roe_pct": round(roe_raw * 100.0, 2) if roe_raw is not None else None,
+        "quarters": quarters,
+        "annuals": annuals,
+        "equity_history": eq_series,
+        "next_earnings_date": next_earn_iso,
+        "fetched_at_ist": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
+    }
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_json(cfile, profile)
+    return profile
+
+
+def _find_yoy_quarter(quarters: List[Dict[str, Any]], ref_idx: int) -> Optional[Dict[str, Any]]:
+    """Find the matching quarter roughly 1 year (330–400 days) before quarters[ref_idx]."""
+    if ref_idx >= len(quarters):
+        return None
+    try:
+        ref_d = dt.date.fromisoformat(quarters[ref_idx]["date"][:10])
+    except Exception:
+        return None
+    for q in quarters[ref_idx + 1:]:
+        try:
+            qd = dt.date.fromisoformat(q["date"][:10])
+        except Exception:
+            continue
+        gap = (ref_d - qd).days
+        if 330 <= gap <= 400:
+            return q
+    # Fallback only if exactly 4 quarters apart exist? Avoid guessing mismatched quarters.
+    return None
+
+
+def compute_company_metrics(
+    profile: Dict[str, Any],
+    peer_sales_yoy_median: Optional[float],
+    cfg: Dict[str, Any],
+    transcript_text: str = "",
+) -> Dict[str, Any]:
+    quarters = profile.get("quarters") or []
+    annuals = profile.get("annuals") or []
+
+    latest_q = quarters[0] if quarters else None
+    yoy_q = _find_yoy_quarter(quarters, 0) if latest_q else None
+    prev_q = quarters[1] if len(quarters) > 1 else None
+    prev_yoy_q = _find_yoy_quarter(quarters, 1) if prev_q else None
+
+    sales_yoy, sales_yoy_note = (
+        safe_growth_pct(latest_q.get("sales_cr"), yoy_q.get("sales_cr"))
+        if latest_q and yoy_q else (None, None)
+    )
+    pat_yoy, pat_yoy_note = (
+        safe_growth_pct(latest_q.get("pat_cr"), yoy_q.get("pat_cr"))
+        if latest_q and yoy_q else (None, None)
+    )
+    prev_sales_yoy, _ = (
+        safe_growth_pct(prev_q.get("sales_cr"), prev_yoy_q.get("sales_cr"))
+        if prev_q and prev_yoy_q else (None, None)
+    )
+
+    fy_sales_yoy, _ = (
+        safe_growth_pct(annuals[0].get("sales_cr"), annuals[1].get("sales_cr"))
+        if len(annuals) >= 2 else (None, None)
+    )
+    fy_pat_yoy, fy_pat_yoy_note = (
+        safe_growth_pct(annuals[0].get("pat_cr"), annuals[1].get("pat_cr"))
+        if len(annuals) >= 2 else (None, None)
+    )
+
+    # 1. Quarterly sales growth YoY vs peers and last FY
+    vs_peers = round(sales_yoy - peer_sales_yoy_median, 2) if sales_yoy is not None and peer_sales_yoy_median is not None else None
+    vs_fy = round(sales_yoy - fy_sales_yoy, 2) if sales_yoy is not None and fy_sales_yoy is not None else None
+
+    # 2. Accelerating or slowing vs prior quarter
+    if sales_yoy is not None and prev_sales_yoy is not None:
+        accel_diff = round(sales_yoy - prev_sales_yoy, 2)
+        accel_label = "Accelerating" if accel_diff > 0 else ("Slowing" if accel_diff < 0 else "Flat")
+    else:
+        accel_diff = None
+        accel_label = None
+
+    # 3. Operating leverage (PAT growth above sales growth)
+    if pat_yoy is not None and sales_yoy is not None:
+        op_lev_diff = round(pat_yoy - sales_yoy, 2)
+        op_lev_label = "Yes" if op_lev_diff > 0 else "No"
+    else:
+        op_lev_diff = None
+        op_lev_label = None
+
+    # 4. Sales pace vs last FY (annualized latest quarter vs last FY sales)
+    if latest_q and latest_q.get("sales_cr") is not None and annuals and (annuals[0].get("sales_cr") or 0) > 0:
+        ann_pace = float(latest_q["sales_cr"]) * 4.0
+        sales_pace_pct = round((ann_pace / float(annuals[0]["sales_cr"]) - 1.0) * 100.0, 2)
+    else:
+        sales_pace_pct = None
+
+    # 5. Return on Equity trend (compare latest annual PAT / equity vs prior year when available)
+    roe_cur = profile.get("roe_pct")
+    roe_trend_label: Optional[str] = None
+    roe_diff: Optional[float] = None
+    eq_hist = profile.get("equity_history") or []
+    if len(annuals) >= 2 and len(eq_hist) >= 2:
+        eq0 = eq_hist[0].get("equity_cr")
+        eq1 = eq_hist[1].get("equity_cr")
+        p0 = annuals[0].get("pat_cr")
+        p1 = annuals[1].get("pat_cr")
+        if eq0 and eq0 > 0 and eq1 and eq1 > 0 and p0 is not None and p1 is not None:
+            r0 = p0 / eq0 * 100.0
+            r1 = p1 / eq1 * 100.0
+            roe_diff = round(r0 - r1, 2)
+            roe_trend_label = "Up" if roe_diff > 0 else ("Down" if roe_diff < 0 else "Flat")
+            if roe_cur is None:
+                roe_cur = round(r0, 2)
+
+    # 6. Guidance raised (transcript keywords only — no AI)
+    guidance = detect_guidance_from_text(transcript_text, cfg)
+
+    return {
+        "latest_quarter": latest_q.get("label") if latest_q else None,
+        "latest_quarter_date": latest_q.get("date") if latest_q else None,
+        "sales_yoy_pct": sales_yoy,
+        "sales_yoy_note": sales_yoy_note,
+        "pat_yoy_pct": pat_yoy,
+        "pat_yoy_note": pat_yoy_note,
+        "prev_sales_yoy_pct": prev_sales_yoy,
+        "fy_sales_yoy_pct": fy_sales_yoy,
+        "fy_pat_yoy_pct": fy_pat_yoy,
+        "fy_pat_yoy_note": fy_pat_yoy_note,
+        "sales_yoy_vs_peers_pp": vs_peers,
+        "sales_yoy_vs_fy_pp": vs_fy,
+        "growth_accel_label": accel_label,
+        "growth_accel_pp": accel_diff,
+        "operating_leverage_label": op_lev_label,
+        "operating_leverage_pp": op_lev_diff,
+        "sales_pace_vs_fy_pct": sales_pace_pct,
+        "roe_pct": roe_cur,
+        "roe_trend_label": roe_trend_label,
+        "roe_diff_pp": roe_diff,
+        "guidance_label": guidance["value"],
+        "guidance_reason": guidance["reason"],
+    }
+
+
+def score_equal_weight(metrics: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Score the 6 metrics equally (0 or 1 point each) across AVAILABLE metrics only.
+    Never treats missing data as zero. Returns exact calculation breakdown.
+    """
+    checks: List[Tuple[str, Optional[float], str]] = []
+
+    # 1. Sales YoY vs peers
+    vp = metrics.get("sales_yoy_vs_peers_pp")
+    checks.append((
+        "Sales YoY vs peers",
+        (1.0 if vp > 0 else 0.0) if vp is not None else None,
+        f"{vp:+.1f} pp vs peer median" if vp is not None else "N/A (excluded from score)",
+    ))
+    # 2. Growth accelerating vs prior quarter
+    ga = metrics.get("growth_accel_label")
+    checks.append((
+        "Growth accelerating",
+        (1.0 if ga == "Accelerating" else (0.5 if ga == "Flat" else 0.0)) if ga is not None else None,
+        f"{ga} ({metrics['growth_accel_pp']:+.1f} pp)" if ga is not None and metrics.get("growth_accel_pp") is not None else "N/A (excluded from score)",
+    ))
+    # 3. Operating leverage
+    ol = metrics.get("operating_leverage_label")
+    checks.append((
+        "Operating leverage",
+        (1.0 if ol == "Yes" else 0.0) if ol is not None else None,
+        f"{ol} (PAT vs Sales: {metrics['operating_leverage_pp']:+.1f} pp)" if ol is not None and metrics.get("operating_leverage_pp") is not None else "N/A (excluded from score)",
+    ))
+    # 4. Sales pace vs last FY
+    sp = metrics.get("sales_pace_vs_fy_pct")
+    checks.append((
+        "Sales pace vs last FY",
+        (1.0 if sp > 0 else 0.0) if sp is not None else None,
+        f"{sp:+.1f}% annualized vs FY" if sp is not None else "N/A (excluded from score)",
+    ))
+    # 5. ROE trend
+    rt = metrics.get("roe_trend_label")
+    checks.append((
+        "ROE trend",
+        (1.0 if rt == "Up" else (0.5 if rt == "Flat" else 0.0)) if rt is not None else None,
+        f"{rt} ({metrics['roe_diff_pp']:+.1f} pp)" if rt is not None and metrics.get("roe_diff_pp") is not None else "N/A (excluded from score)",
+    ))
+    # 6. Guidance raised
+    gl = metrics.get("guidance_label")
+    g_score = 1.0 if gl == "Yes" else (0.0 if gl == "No" else None)
+    checks.append((
+        "Guidance raised",
+        g_score,
+        f"{gl} ({metrics.get('guidance_reason', '')})" if g_score is not None else "Not clear (excluded from score)",
+    ))
+
+    breakdown = []
+    earned = 0.0
+    avail = 0
+    for name, val, detail in checks:
+        breakdown.append({"metric": name, "points": val, "max_points": 1.0 if val is not None else None, "detail": detail})
+        if val is not None:
+            earned += val
+            avail += 1
+
+    score = round(earned / avail * 100) if avail > 0 else None
+    formula = f"({earned:g} / {avail}) × 100 = {score}" if score is not None else "N/A (no metrics available)"
+    return {
+        "score": score,
+        "points_earned": earned,
+        "available_metrics": avail,
+        "total_metrics": len(checks),
+        "formula": formula,
+        "breakdown": breakdown,
+    }
+
+
+def select_peers(
+    target_sym: str,
+    industry_profiles: List[Dict[str, Any]],
+    peer_count: int = 6,
+) -> List[Dict[str, Any]]:
+    """Return the `peer_count` largest listed peers in the same industry, plus `target_sym`."""
+    up = target_sym.upper()
+    others = [p for p in industry_profiles if p["symbol"].upper() != up]
+    others.sort(key=lambda p: (-(p.get("market_cap_cr") if p.get("market_cap_cr") is not None else -1.0), p["symbol"]))
+    chosen = others[:peer_count]
+    target_prof = next((p for p in industry_profiles if p["symbol"].upper() == up), None)
+    if target_prof:
+        return [target_prof] + chosen
+    return chosen
+
+
+def build_fundamentals_export(
+    symbols: Sequence[str],
+    cfg: Optional[Dict[str, Any]] = None,
+    sector_map_path: Path = DEFAULT_SECTOR_MAP_PATH,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    transcripts_dir: Path = DEFAULT_TRANSCRIPTS_DIR,
+    earnings_path: Path = DEFAULT_EARNINGS_PATH,
+    out_dir: Path = DEFAULT_OUT_DIR,
+) -> Dict[str, Any]:
+    cfg = cfg or load_config()
+    now_ist = dt.datetime.now(IST)
+    today_d = now_ist.date()
+    peer_n = int(cfg.get("peer_count", 6))
+
+    smap = (_read_json(sector_map_path, {}) or {}).get("symbols") or {}
+    earnings_cache = _read_json(earnings_path, {}) or {}
+
+    # Fetch profiles for requested symbols (cached)
+    profiles: Dict[str, Dict[str, Any]] = {}
+    for sym in sorted({s.strip().upper() for s in symbols if s.strip()}):
+        try:
+            prof = fetch_raw_profile(sym, cache_dir=cache_dir)
+            meta = smap.get(sym) or {}
+            prof["industry"] = str(meta.get("industry") or "Other")
+            prof["sector"] = str(meta.get("sector") or "Other")
+            profiles[sym] = prof
+        except Exception as exc:
+            log.warning("Skipping %s (%s)", sym, exc)
+
+    # Group profiles by industry
+    by_ind: Dict[str, List[Dict[str, Any]]] = {}
+    for prof in profiles.values():
+        by_ind.setdefault(prof["industry"], []).append(prof)
+
+    # Build transcript helper
+    def _transcript(sym: str) -> str:
+        tf = transcripts_dir / f"{sym}.txt"
+        if tf.exists():
+            try:
+                return tf.read_text(encoding="utf-8", errors="ignore")
+            except Exception:
+                return ""
+        return ""
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    index_items: List[Dict[str, Any]] = []
+
+    for sym, prof in sorted(profiles.items()):
+        ind = prof["industry"]
+        group_profs = select_peers(sym, by_ind.get(ind, [prof]), peer_count=peer_n)
+
+        # Preliminary sales YoY for peer median
+        peer_yoy_vals: List[float] = []
+        for gp in group_profs:
+            if gp["symbol"] == sym:
+                continue
+            qs = gp.get("quarters") or []
+            if qs:
+                yq = _find_yoy_quarter(qs, 0)
+                if yq:
+                    g, _ = safe_growth_pct(qs[0].get("sales_cr"), yq.get("sales_cr"))
+                    if g is not None:
+                        peer_yoy_vals.append(g)
+        peer_med_yoy = round(statistics.median(peer_yoy_vals), 2) if peer_yoy_vals else None
+
+        # Compute metrics & scores for every company in the comparison group
+        peer_rows: List[Dict[str, Any]] = []
+        for gp in group_profs:
+            m = compute_company_metrics(gp, peer_med_yoy, cfg, transcript_text=_transcript(gp["symbol"]))
+            sc = score_equal_weight(m)
+            peer_rows.append({
+                "symbol": gp["symbol"],
+                "name": gp["name"],
+                "is_target": gp["symbol"] == sym,
+                "market_cap_cr": gp.get("market_cap_cr"),
+                "latest_quarter": m["latest_quarter"],
+                "latest_quarter_date": m["latest_quarter_date"],
+                "sales_yoy_pct": m["sales_yoy_pct"],
+                "sales_yoy_note": m["sales_yoy_note"],
+                "pat_yoy_pct": m["pat_yoy_pct"],
+                "pat_yoy_note": m["pat_yoy_note"],
+                "roe_pct": m["roe_pct"],
+                "score": sc["score"],
+                "score_info": sc,
+                "metrics": m,
+                "quarters": (gp.get("quarters") or [])[:6],
+            })
+
+        # Rank strictly by score descending (missing scores go last)
+        ranked = sorted(
+            peer_rows,
+            key=lambda r: (-(r["score"] if r["score"] is not None else -1), -(r.get("market_cap_cr") or -1), r["symbol"]),
+        )
+        for rk, r in enumerate(ranked, start=1):
+            r["rank"] = rk
+
+        target_row = next(r for r in ranked if r["is_target"])
+        # Results date: announced (cache/earnings.json or yfinance) else SEBI deadline
+        earn_entry = earnings_cache.get(sym) or {}
+        ann_dt_str = earn_entry.get("date") if isinstance(earn_entry, dict) else None
+        if not ann_dt_str:
+            ann_dt_str = prof.get("next_earnings_date")
+        ann_d = None
+        if ann_dt_str:
+            try:
+                cand = dt.date.fromisoformat(str(ann_dt_str)[:10])
+                if cand >= today_d:
+                    ann_d = cand
+            except ValueError:
+                ann_d = None
+
+        lq_date = None
+        if target_row.get("latest_quarter_date"):
+            try:
+                lq_date = dt.date.fromisoformat(str(target_row["latest_quarter_date"])[:10])
+            except ValueError:
+                lq_date = None
+        sebi_info = sebi_results_deadline(lq_date, today_d, cfg)
+        if ann_d:
+            results_info = {
+                "is_announced": True,
+                "date": ann_d.isoformat(),
+                "label": ann_d.strftime("%d %b %Y"),
+                "days_left": (ann_d - today_d).days,
+                "sebi_fallback": sebi_info,
+            }
+        else:
+            results_info = {
+                "is_announced": False,
+                "date": sebi_info["deadline_date"],
+                "label": sebi_info["deadline_label"],
+                "days_left": sebi_info["days_left"],
+                "rule_days": sebi_info["rule_days"],
+                "quarter_end": sebi_info["quarter_end"],
+            }
+
+        payload = {
+            "symbol": sym,
+            "name": target_row["name"],
+            "industry": ind,
+            "sector": prof["sector"],
+            "updated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
+            "disclaimer": cfg.get("disclaimer"),
+            "peer_median_sales_yoy_pct": peer_med_yoy,
+            "rank": target_row["rank"],
+            "group_size": len(ranked),
+            "score": target_row["score"],
+            "score_info": target_row["score_info"],
+            "latest_quarter": target_row["latest_quarter"],
+            "market_cap_cr": target_row["market_cap_cr"],
+            "metrics": target_row["metrics"],
+            "results_info": results_info,
+            "peers": [
+                {
+                    "symbol": r["symbol"],
+                    "name": r["name"],
+                    "is_target": r["is_target"],
+                    "rank": r["rank"],
+                    "score": r["score"],
+                    "market_cap_cr": r["market_cap_cr"],
+                    "latest_quarter": r["latest_quarter"],
+                    "sales_yoy_pct": r["sales_yoy_pct"],
+                    "sales_yoy_note": r["sales_yoy_note"],
+                    "pat_yoy_pct": r["pat_yoy_pct"],
+                    "pat_yoy_note": r["pat_yoy_note"],
+                    "growth_accel_pp": r["metrics"].get("growth_accel_pp"),
+                    "operating_leverage_pp": r["metrics"].get("operating_leverage_pp"),
+                    "fy_sales_yoy_pct": r["metrics"].get("fy_sales_yoy_pct"),
+                    "fy_pat_yoy_pct": r["metrics"].get("fy_pat_yoy_pct"),
+                    "fy_pat_yoy_note": r["metrics"].get("fy_pat_yoy_note"),
+                    "roe_pct": r["roe_pct"],
+                    "roe_trend_label": r["metrics"].get("roe_trend_label"),
+                    "roe_diff_pp": r["metrics"].get("roe_diff_pp"),
+                    "guidance_label": r["metrics"].get("guidance_label"),
+                    "quarters": r["quarters"],
+                }
+                for r in ranked
+            ],
+        }
+        _atomic_write_json(out_dir / f"{sym}.json", payload)
+        index_items.append({
+            "symbol": sym,
+            "name": target_row["name"],
+            "industry": ind,
+            "score": target_row["score"],
+            "rank": target_row["rank"],
+            "group_size": len(ranked),
+            "latest_quarter": target_row["latest_quarter"],
+        })
+
+    idx_payload = {
+        "updated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
+        "disclaimer": cfg.get("disclaimer"),
+        "count": len(index_items),
+        "symbols": index_items,
+    }
+    _atomic_write_json(out_dir / "index.json", idx_payload)
+    return idx_payload
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    parser = argparse.ArgumentParser(description="Build Stage 3 Fundamentals JSON files.")
+    parser.add_argument("--symbols", nargs="*", default=None, help="Optional list of NSE symbols.")
+    args = parser.parse_args()
+    syms = args.symbols if args.symbols else DEFAULT_SEED_SYMBOLS
+    res = build_fundamentals_export(syms)
+    print(f"Exported {res['count']} fundamental profiles to {DEFAULT_OUT_DIR}")
+
+
+if __name__ == "__main__":
+    main()

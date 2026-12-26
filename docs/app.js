@@ -20,10 +20,10 @@
     }
   } catch (e) {}
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "ipo_base", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const ALL_VIEWS = new Set(["dashboard", "scanner", "signals", "outcomes", "alt_signals", "ipo_base", "fundamentals", "news", "events", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["ipo_base", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "journal", "tools", "faq", "learn"]);
+  const MORE_SHEET_NAVS = new Set(["dashboard", "scanner", "ipo_base", "news", "events", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -76,7 +76,7 @@
     forwardTf: "ALL",
     notifyEnabled: false,
     lastFocusedEl: null,
-    sectorMeta: { read: null, sectors: null, sectorMap: null, indices: null, rsMap: {}, bandsMap: {}, loaded: false, staleDays: 0 },
+    sectorMeta: { read: null, sectors: null, sectorMap: null, indices: null, rsMap: {}, bandsMap: {}, newsFlags: {}, eventFlags: {}, loaded: false, staleDays: 0 },
     sectorJsonCache: new Map(),
     sectorScriptPromise: null,
     sectorRrgPromise: null,
@@ -671,18 +671,56 @@
 
   async function loadSectorMetaLight(forceReload) {
     try {
-      const [readData, sectorsData, sectorMapData, rsData, bandsData] = await Promise.all([
+      const [readData, sectorsData, sectorMapData, rsData, bandsData, newsResp, evResp] = await Promise.all([
         fetchSectorJson("read", forceReload),
         fetchSectorJson("sectors", forceReload),
         fetchSectorJson("sector_map", forceReload).catch(() => null),
         fetchSectorJson("rs", forceReload).catch(() => null),
         fetchSectorJson("price_bands", forceReload).catch(() => null),
+        fetch("data/news_filings.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch("data/events.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       state.sectorMeta.read = readData;
       state.sectorMeta.sectors = sectorsData;
       state.sectorMeta.sectorMap = sectorMapData;
       state.sectorMeta.rsMap = (rsData && rsData.stocks) || {};
       state.sectorMeta.bandsMap = (bandsData && bandsData.bands) || {};
+
+      // Build compact per-symbol News sentiment flag map (Negative takes priority over Positive)
+      const nFlags = {};
+      if (newsResp && newsResp.tabs) {
+        ["ipos", "swing", "weekly"].forEach((tabKey) => {
+          (newsResp.tabs[tabKey] || []).forEach((it) => {
+            const sym = String(it.symbol || "").toUpperCase();
+            if (!sym || (it.sentiment !== "Positive" && it.sentiment !== "Negative")) return;
+            const prev = nFlags[sym];
+            if (!prev || (prev.sentiment !== "Negative" && it.sentiment === "Negative")) {
+              nFlags[sym] = { sentiment: it.sentiment, subject: String(it.subject || ""), time: String(it.time_ist || "") };
+            }
+          });
+        });
+      }
+      state.sectorMeta.newsFlags = nFlags;
+
+      // Build compact per-symbol upcoming Events flag map (Results & verified Lock-in)
+      const eFlags = {};
+      if (evResp && Array.isArray(evResp.groups)) {
+        evResp.groups.forEach((g) => {
+          (g.events || []).forEach((ev) => {
+            const sym = String(ev.symbol || "").toUpperCase();
+            if (!sym) return;
+            const dShort = String(g.label || ev.date || "").replace(/^[A-Za-z]+,\s*/, "").replace(/\s+\d{4}$/, "");
+            eFlags[sym] = eFlags[sym] || {};
+            if (ev.type === "results" && !eFlags[sym].results) {
+              eFlags[sym].results = { label: `Results ${dShort}`, date: ev.date };
+            }
+            if (ev.type === "lockin" && !eFlags[sym].lockin) {
+              eFlags[sym].lockin = { label: `Lock-in – ${dShort}`, date: ev.date };
+            }
+          });
+        });
+      }
+      state.sectorMeta.eventFlags = eFlags;
       state.sectorMeta.loaded = true;
       const asof = (sectorsData && sectorsData.asof) || (readData && readData.asof) || "";
       state.sectorMeta.staleDays = countTradingDaysSince(asof);
@@ -1570,6 +1608,22 @@
         if (b === 0) parts.push(`<span class="tc-ckt-badge tc-ckt-none">No ckt</span>`);
         else if (Number.isFinite(b) && b > 0) parts.push(`<span class="tc-ckt-badge">Ckt ${b}%</span>`);
       }
+      const nf = ((state.sectorMeta && state.sectorMeta.newsFlags) || {})[up];
+      if (nf) {
+        const tip = esc(`${nf.sentiment} filing (${nf.time}): ${nf.subject}`);
+        if (nf.sentiment === "Negative") {
+          parts.push(`<a href="?view=news" class="tc-news-flag is-neg" title="${tip}" onclick="event.stopPropagation()">&#9660; News</a>`);
+        } else {
+          parts.push(`<a href="?view=news" class="tc-news-flag is-pos" title="${tip}" onclick="event.stopPropagation()">&#9650; News</a>`);
+        }
+      }
+      const ef = ((state.sectorMeta && state.sectorMeta.eventFlags) || {})[up];
+      if (ef && ef.results) {
+        parts.push(`<a href="?view=events" class="tc-ev-flag is-res" title="Upcoming ${esc(ef.results.label)} (${esc(ef.results.date)})" onclick="event.stopPropagation()">&#9733; ${esc(ef.results.label)}</a>`);
+      }
+      if (ef && ef.lockin) {
+        parts.push(`<a href="?view=events" class="tc-ev-flag is-lock" title="Anchor ${esc(ef.lockin.label)} (${esc(ef.lockin.date)})" onclick="event.stopPropagation()">${esc(ef.lockin.label)}</a>`);
+      }
       return parts.length ? ` ${parts.join(" ")}` : "";
     };
     const symCol = {
@@ -2199,6 +2253,71 @@
       } catch (e) {}
     }
     if (state.activeView === "alt_signals") renderAltSignalsView();
+  }
+
+  async function renderIpoListPerformance() {
+    const host = document.getElementById("ipoListPerfPanel");
+    if (!host) return;
+    try {
+      const r = await fetch("data/ipo_lists_perf.json", { cache: "no-store" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      const fmtVal = (v, suffix = "%", sign = true) => {
+        if (v == null || !Number.isFinite(Number(v))) return '<span class="hint">Pending</span>';
+        const n = Number(v);
+        const cls = n > 0 ? "pos" : n < 0 ? "neg" : "";
+        return `<span class="${cls}">${sign && n > 0 ? "+" : ""}${n.toFixed(suffix === "%" ? 2 : 1)}${suffix}</span>`;
+      };
+      const rows = [
+        ["ready", "● Ready"],
+        ["watch", "◆ Watch"],
+        ["avoid", "▼ Avoid"],
+      ].map(([k, lbl]) => {
+        const s5 = ((d.summary || {})[k] || {})["5d"] || {};
+        const s10 = ((d.summary || {})[k] || {})["10d"] || {};
+        return `
+          <tr>
+            <td><strong>${lbl}</strong></td>
+            <td class="r num">${s5.total ?? 0} (${s5.pending ?? 0} pend)</td>
+            <td class="r num">${s5.completed ? fmtVal(s5.positive_pct, "%", false) : '<span class="hint">Pending</span>'}</td>
+            <td class="r num">${s5.completed ? fmtVal(s5.avg_pct) : '<span class="hint">Pending</span>'}</td>
+            <td class="r num">${s5.completed ? fmtVal(s5.median_pct) : '<span class="hint">Pending</span>'}</td>
+            <td class="r num">${s10.completed ? fmtVal(s10.positive_pct, "%", false) : '<span class="hint">Pending</span>'}</td>
+            <td class="r num">${s10.completed ? fmtVal(s10.avg_pct) : '<span class="hint">Pending</span>'}</td>
+            <td class="r num">${s10.completed ? fmtVal(s10.median_pct) : '<span class="hint">Pending</span>'}</td>
+          </tr>`;
+      }).join("");
+      host.innerHTML = `
+        <div class="card-frame" style="padding:14px 16px;margin:14px 0;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px;margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0;font-size:15px;">IPO List Performance (5 &amp; 10 Sessions)</h3>
+              <p class="hint" style="margin:3px 0 0;font-size:12px;">${esc(d.note || "")}</p>
+            </div>
+            <span class="hint mono-num" style="font-size:11px;">${d.history_days || 0} day(s) &middot; Updated ${esc(d.updated_at_ist || "N/A")}</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>List</th>
+                  <th class="r">Entries</th>
+                  <th class="r">5D % Pos</th>
+                  <th class="r">5D Avg</th>
+                  <th class="r">5D Med</th>
+                  <th class="r">10D % Pos</th>
+                  <th class="r">10D Avg</th>
+                  <th class="r">10D Med</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+          <div class="hint" style="margin-top:8px;font-size:11px;">Education only, not investment advice, not SEBI-registered.</div>
+        </div>`;
+    } catch (e) {
+      host.innerHTML = `<div class="card-frame hint" style="padding:12px 14px;margin:14px 0;font-size:12px;">Could not load IPO List Performance (${esc(e.message)}).</div>`;
+    }
   }
 
   function renderOutcomesView() {
@@ -3585,6 +3704,10 @@
       faq: "faqView",
       learn: "learnView",
       ipo_base: "ipoBaseView",
+      fundamentals: "fundamentalsView",
+      news: "newsView",
+      events: "eventsView",
+      dashboard: "dashboardView",
     };
     Object.entries(viewIds).forEach(([k, id]) => {
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
@@ -3622,6 +3745,10 @@
         faq: "Help",
         learn: "Help",
         ipo_base: "Scanner",
+        fundamentals: "Research",
+        news: "Research",
+        events: "Research",
+        dashboard: "Overview",
       };
       const labelMap = {
         scanner: "Breakouts",
@@ -3641,14 +3768,21 @@
         faq: "FAQ",
         learn: "Learning Library",
         ipo_base: "IPO Base Setup",
+        fundamentals: "Fundamentals",
+        news: "News (NSE Filings)",
+        events: "Events Calendar",
+        dashboard: "My Dashboard",
       };
       const key = scrollTargetId || view;
       if (crumbGroup) crumbGroup.textContent = groupMap[key] || "Scanner";
       crumbSection.textContent = labelMap[key] || "Breakouts";
     }
 
-    if (view === "outcomes" && !window.TightCoilSector) {
-      ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
+    if (view === "outcomes") {
+      renderIpoListPerformance();
+      if (!window.TightCoilSector) {
+        ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
+      }
     }
 
     if (view === "alt_signals") {
@@ -3667,6 +3801,34 @@
       const targetEl = document.getElementById("ipoBaseView");
       if (targetEl && window.TightCoilIpoBase && typeof window.TightCoilIpoBase.render === "function") {
         window.TightCoilIpoBase.render(targetEl);
+      }
+    }
+
+    if (view === "fundamentals") {
+      const targetEl = document.getElementById("fundamentalsView");
+      if (targetEl && window.TightCoilFundamentals && typeof window.TightCoilFundamentals.render === "function") {
+        window.TightCoilFundamentals.render(targetEl, opts);
+      }
+    }
+
+    if (view === "news") {
+      const targetEl = document.getElementById("newsView");
+      if (targetEl && window.TightCoilNews && typeof window.TightCoilNews.render === "function") {
+        window.TightCoilNews.render(targetEl);
+      }
+    }
+
+    if (view === "events") {
+      const targetEl = document.getElementById("eventsView");
+      if (targetEl && window.TightCoilEvents && typeof window.TightCoilEvents.render === "function") {
+        window.TightCoilEvents.render(targetEl);
+      }
+    }
+
+    if (view === "dashboard") {
+      const targetEl = document.getElementById("dashboardView");
+      if (targetEl && window.TightCoilDashboard && typeof window.TightCoilDashboard.render === "function") {
+        window.TightCoilDashboard.render(targetEl);
       }
     }
 
@@ -3752,6 +3914,10 @@
     else if (nav === "faq") switchView("faq", null, navOpts);
     else if (nav === "learn") switchView("learn", null, navOpts);
     else if (nav === "ipo_base") switchView("ipo_base", null, navOpts);
+    else if (nav === "fundamentals") switchView("fundamentals", null, navOpts);
+    else if (nav === "news") switchView("news", null, navOpts);
+    else if (nav === "events") switchView("events", null, navOpts);
+    else if (nav === "dashboard") switchView("dashboard", null, navOpts);
     else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
     else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }

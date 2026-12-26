@@ -40,15 +40,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261225g" as="style" />
+  <link rel="preload" href="style.css?v=20261226g" as="style" />
   <link rel="preload" href="alerts.js?v=20261216a" as="script" />
-  <link rel="preload" href="app.js?v=20261225g" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261225g" />
+  <link rel="preload" href="app.js?v=20261226h" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261226g" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
   <script src="market-read.js" defer></script>
-  <link rel="stylesheet" href="ipo-base.css?v=20261225e" />
+  <link rel="stylesheet" href="ipo-base.css?v=20261226b" />
+  <link rel="stylesheet" href="fundamentals.css?v=20261226d" />
+  <link rel="stylesheet" href="news.css?v=20261226d" />
+  <link rel="stylesheet" href="events.css?v=20261226a" />
+  <link rel="stylesheet" href="dashboard.css?v=20261226b" />
   <!-- TradingView Lightweight Charts v4.2.1 | Apache-2.0 | vendored locally -->
   <script src="vendor/lightweight-charts.standalone.production.js?v=4.2.1"></script>
 </head>
@@ -97,6 +101,10 @@
       <nav class="sidebar-nav-scroll" aria-label="Dashboard sections">
         <p class="side-section-label">Scanner</p>
         <div class="nav-group" id="sidebarNav">
+          <a href="?view=dashboard" class="nav-item" data-nav="dashboard">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            <span>My Dashboard</span>
+          </a>
           <a href="./" class="nav-item active" data-nav="scanner" aria-current="page">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
             <span>Scanner</span>
@@ -120,6 +128,18 @@
           <a href="?view=ipo_base" class="nav-item" data-nav="ipo_base">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
             <span>IPO Base</span>
+          </a>
+          <a href="?view=fundamentals" class="nav-item" data-nav="fundamentals">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+            <span>Fundamentals</span>
+          </a>
+          <a href="?view=news" class="nav-item" data-nav="news">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M10 6h8"/><path d="M10 10h8"/><path d="M10 14h4"/></svg>
+            <span>News</span>
+          </a>
+          <a href="?view=events" class="nav-item" data-nav="events">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
+            <span>Events</span>
           </a>
         </div>
 
@@ -607,6 +627,7 @@
 
               <div id="outcomesOverallSummary" class="sd-ov-wrap hidden" aria-label="Track record summary by timeframe"></div>
               <div class="outcomes-bento-grid" id="outcomesBento"></div>
+              <div id="ipoListPerfPanel" class="ipol-perf-panel" aria-label="IPO List Performance"></div>
 
               <!-- 7-Day Forward Testing Trade Ledger -->
               <div class="forward-head">
@@ -670,6 +691,10 @@
           <div id="faqView" class="sections-stack hidden"></div>
           <div id="learnView" class="sections-stack hidden"></div>
           <div id="ipoBaseView" class="sections-stack hidden"></div>
+          <div id="fundamentalsView" class="sections-stack hidden"></div>
+          <div id="newsView" class="sections-stack hidden"></div>
+          <div id="eventsView" class="sections-stack hidden"></div>
+          <div id="dashboardView" class="sections-stack hidden"></div>
 
           <!-- 04 CHART INSPECTOR -->
           <section class="sec-block inspector-pane" id="chartInspectorSection" aria-label="Chart inspector">
@@ -787,40 +812,55 @@
         </div>
       </main>
 
-      <!-- Mobile Bottom Navigation Bar (< 960px, 5 slots) -->
+      <!-- Mobile Bottom Navigation Bar (< 960px, 7 slots with raised Scans centre) -->
       <nav aria-label="Primary mobile" class="mobile-bottom-bar" id="mobileBottomNav">
-        <button type="button" class="mnav-item active" data-nav="scanner" aria-current="page">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          <span>Scanner</span>
-        </button>
         <button type="button" class="mnav-item" data-nav="sectors">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
           <span>Sectors</span>
         </button>
         <button type="button" class="mnav-item" data-nav="swing">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M4 17l6-6 4 4 6-8"/><path d="M17 7h3v3"/></svg>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 17l6-6 4 4 6-8"/><path d="M17 7h3v3"/></svg>
           <span>Swing</span>
         </button>
-        <button type="button" class="mnav-item" data-nav="watchlist">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-          <span>Watchlist</span>
+        <button type="button" class="mnav-item" data-nav="fundamentals">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+          <span>Funda</span>
         </button>
-        <button type="button" class="mnav-item" id="mobileMoreBtn" aria-expanded="false" aria-controls="mobileMoreSheet">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/></svg>
-          <span>More</span>
+        <button type="button" class="mnav-item mnav-scans-center" id="mobileMoreBtn" aria-expanded="false" aria-controls="mobileMoreSheet">
+          <span class="mnav-scans-fab" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </span>
+          <span>Scans</span>
+        </button>
+        <button type="button" class="mnav-item" data-nav="tools">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h2"/><path d="M14 10h2"/><path d="M8 14h2"/><path d="M14 14h2"/><path d="M8 18h8"/></svg>
+          <span>Size</span>
+        </button>
+        <button type="button" class="mnav-item" data-nav="journal">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <span>Journal</span>
+        </button>
+        <button type="button" class="mnav-item" data-nav="watchlist">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span>Holdings</span>
         </button>
       </nav>
     </div>
   </div>
 
-  <!-- Mobile "More" Sheet -->
+  <!-- Mobile "Scans" Sheet -->
   <div id="mobileMoreBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
-  <div id="mobileMoreSheet" class="sd-more-sheet hidden" role="dialog" aria-modal="true" aria-label="More views">
+  <div id="mobileMoreSheet" class="sd-more-sheet hidden" role="dialog" aria-modal="true" aria-label="Scans and all views">
     <div class="drawer-head">
-      <strong>All Views &amp; Tools</strong>
+      <strong>Scans &amp; All Views</strong>
       <button type="button" class="press btn-sm" id="mobileMoreCloseBtn" aria-label="Close menu">Close &times;</button>
     </div>
     <div class="sd-more-grid">
+      <button type="button" class="press sd-more-item" data-more-nav="dashboard">My Dashboard</button>
+      <button type="button" class="press sd-more-item" data-more-nav="scanner">Scanner (Breakouts)</button>
+      <button type="button" class="press sd-more-item" data-more-nav="ipo_base">IPO Base &amp; Lists</button>
+      <button type="button" class="press sd-more-item" data-more-nav="news">News (NSE Filings)</button>
+      <button type="button" class="press sd-more-item" data-more-nav="events">Events Calendar</button>
       <button type="button" class="press sd-more-item" data-more-nav="leaders">Leaders and laggards</button>
       <button type="button" class="press sd-more-item" data-more-nav="clusters">High clusters</button>
       <button type="button" class="press sd-more-item" data-more-nav="explorer">Breadth explorer</button>
@@ -830,8 +870,6 @@
       <button type="button" class="press sd-more-item" data-more-nav="alt_signals">Other Signals</button>
       <button type="button" class="press sd-more-item" data-more-nav="rotation">Rotation</button>
       <button type="button" class="press sd-more-item" data-more-nav="fii_dii">FII / DII Flow</button>
-      <button type="button" class="press sd-more-item" data-more-nav="journal">Journal</button>
-      <button type="button" class="press sd-more-item" data-more-nav="tools">Tools</button>
       <button type="button" class="press sd-more-item" data-more-nav="faq">FAQ</button>
       <button type="button" class="press sd-more-item" data-more-nav="learn">Learning</button>
       <button type="button" class="press sd-more-item" id="mobMoreHowItWorks">How it works</button>
@@ -886,7 +924,11 @@
   <script src="alerts.js?v=20261219a"></script>
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
-  <script src="ipo-base.js?v=20261225e"></script>
-  <script src="app.js?v=20261225g"></script>
+  <script src="ipo-base.js?v=20261226b"></script>
+  <script src="fundamentals.js?v=20261226d"></script>
+  <script src="news.js?v=20261226e"></script>
+  <script src="events.js?v=20261226a"></script>
+  <script src="dashboard.js?v=20261226a"></script>
+  <script src="app.js?v=20261226i"></script>
 </body>
 </html>

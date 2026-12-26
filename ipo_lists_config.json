@@ -1,0 +1,14 @@
+{
+  "max_listing_days": 365,
+  "ready_lookback_sessions": 10,
+  "ready_max_range_pct": 8.0,
+  "ready_range_basis": "low",
+  "watch_pullback_pct": 10.0,
+  "lockin_recent_days": 7,
+  "top_momentum_ranks": 7,
+  "results_lookahead_days": 120,
+  "nse_equity_csv_url": "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv",
+  "nse_event_calendar_url": "https://www.nseindia.com/api/event-calendar",
+  "nse_board_meetings_url": "https://www.nseindia.com/api/corporate-board-meetings?index=equities",
+  "disclaimer": "Education only, not investment advice, not SEBI-registered."
+}

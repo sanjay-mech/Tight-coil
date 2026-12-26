@@ -1,0 +1,15 @@
+{
+  "site_url": "https://trade-matrix.pages.dev/",
+  "disclaimer": "Education only, not investment advice, not SEBI-registered.",
+  "max_age_hours": 30,
+  "max_items_per_section": 8,
+  "breakout_timeframes": ["1d", "1w"],
+  "negative_filings_lookback_days": 3,
+  "telegram_kind": "close_wrap",
+  "state_path": "docs/data/daily_summary_state.json",
+  "telegram_status_path": "docs/data/telegram_status.json",
+  "summary_path": "docs/data/summary.json",
+  "ipo_lists_path": "docs/data/ipo_lists.json",
+  "news_filings_path": "docs/data/news_filings.json",
+  "holidays_path": "nse_holidays.json"
+}

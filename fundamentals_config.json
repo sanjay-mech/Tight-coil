@@ -1,0 +1,30 @@
+{
+  "peer_count": 6,
+  "sebi_deadline_days_default": 45,
+  "sebi_deadline_days_march": 60,
+  "guidance_positive_keywords": [
+    "raised guidance",
+    "raise guidance",
+    "raising guidance",
+    "revised upward",
+    "upward revision",
+    "upgraded guidance",
+    "higher guidance",
+    "raised outlook",
+    "increased guidance",
+    "beat and raise"
+  ],
+  "guidance_negative_keywords": [
+    "lowered guidance",
+    "cut guidance",
+    "revised downward",
+    "downward revision",
+    "reduced guidance",
+    "trimmed guidance",
+    "lowered outlook",
+    "reduced outlook",
+    "withdrew guidance",
+    "withdrawn guidance"
+  ],
+  "disclaimer": "Ranks compare numbers only and are not buy or sell calls. Education only, not investment advice, not SEBI-registered."
+}
