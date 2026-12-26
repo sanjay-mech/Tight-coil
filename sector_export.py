@@ -2341,6 +2341,22 @@ def compute_ipo_vs_main_payload(
             rel = (s_win[valid].div(base[valid], axis=1) * 100.0).mean(axis=1)
             series_1m[key] = [round(float(v), 2) if pd.notna(v) else 100.0 for v in rel]
 
+    # Optional Midcap 100 benchmark line via MOM100.NS ETF (real Yahoo daily closes)
+    if dates_1m:
+        try:
+            import yfinance as _yf
+            _raw = _yf.download("MOM100.NS", period="3mo", interval="1d", progress=False, auto_adjust=False)
+            if _raw is not None and not _raw.empty:
+                _cl = _raw["Close"]["MOM100.NS"] if isinstance(_raw.columns, pd.MultiIndex) else _raw["Close"]
+                _cl.index = pd.to_datetime(_cl.index).strftime("%Y-%m-%d")
+                _cl = _cl[~_cl.index.duplicated(keep="last")].sort_index()
+                _aligned = _cl.reindex(dates_1m).ffill().bfill()
+                _base = float(_aligned.iloc[0]) if not _aligned.empty else 0.0
+                if _base > 0:
+                    series_1m["midcap_100"] = [round(float(v / _base * 100.0), 2) for v in _aligned.tolist()]
+        except Exception:
+            pass
+
     # Index context from indices_data if available
     idx_ctx: Dict[str, Any] = {}
     if isinstance(indices_data, dict):
