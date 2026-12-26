@@ -158,6 +158,7 @@ jobs:
           git reset -- docs/data/sector/sector_map.json >/dev/null 2>&1 || true
           python companion_signals.py || true
           python sector_burst.py || true
+          python ipo_base.py --send-alerts || true
 
       - name: Save OHLCV parquet cache (keeps incremental bars across runs)
         if: always() && steps.check_active.outputs.skip != 'true' && inputs.telegram_test != true
@@ -192,6 +193,13 @@ jobs:
               cp -a docs/data/summary.json ../wt_data/docs/data/summary.json
               [ -f docs/data/companion_signals.json ] && cp -a docs/data/companion_signals.json ../wt_data/docs/data/companion_signals.json || true
               [ -f docs/data/sector_burst.json ] && cp -a docs/data/sector_burst.json ../wt_data/docs/data/sector_burst.json || true
+              [ -f docs/data/ipo_base_summary.json ] && cp -a docs/data/ipo_base_summary.json ../wt_data/docs/data/ipo_base_summary.json || true
+              [ -f docs/data/ipo_base_alerts_state.json ] && cp -a docs/data/ipo_base_alerts_state.json ../wt_data/docs/data/ipo_base_alerts_state.json || true
+              if [ -d docs/data/ipo_base_charts ]; then
+                mkdir -p ../wt_data/docs/data/ipo_base_charts
+                rm -rf ../wt_data/docs/data/ipo_base_charts/*
+                cp -a docs/data/ipo_base_charts/. ../wt_data/docs/data/ipo_base_charts/
+              fi
               cp -a docs/data/charts/. ../wt_data/docs/data/charts/
               cp -a docs/data/lists/. ../wt_data/docs/data/lists/
               cp -a signals_log.csv ../wt_data/
@@ -209,6 +217,9 @@ jobs:
                 git add docs/data/summary.json docs/data/charts docs/data/lists signals_log.csv
                 [ -f docs/data/companion_signals.json ] && git add docs/data/companion_signals.json || true
                 [ -f docs/data/sector_burst.json ] && git add docs/data/sector_burst.json || true
+                [ -f docs/data/ipo_base_summary.json ] && git add docs/data/ipo_base_summary.json || true
+                [ -f docs/data/ipo_base_alerts_state.json ] && git add docs/data/ipo_base_alerts_state.json || true
+                [ -d docs/data/ipo_base_charts ] && git add docs/data/ipo_base_charts || true
                 git add -f docs/data/lists/young_ipo_symbols.txt docs/data/lists/fno_symbols.txt docs/data/lists/liquid_mcap_300_symbols.txt || true
                 [ -f docs/data/telegram_status.json ] && git add docs/data/telegram_status.json
               fi
