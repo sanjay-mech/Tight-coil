@@ -41,12 +41,10 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python -c "
-          import json, pathlib, time
+          import time
+          import fundamentals_export as fe
           import transcripts_export as te
-          idx_path = pathlib.Path('docs/data/fundamentals/index.json')
-          if not idx_path.exists():
-              raise SystemExit(0)
-          syms = [it['symbol'] for it in (json.loads(idx_path.read_text(encoding='utf-8')).get('symbols') or []) if it.get('symbol')]
+          syms = fe.collect_fundamentals_universe()
           sess = te._create_nse_session()
           ok = 0
           ai = 0
@@ -56,7 +54,7 @@ jobs:
                   ok += 1
                   if str(res.get('summary_source', '')).startswith('gemini:'):
                       ai += 1
-              time.sleep(0.6)
+              time.sleep(0.4)
           print(f'Transcripts refreshed: total={len(syms)} found={ok} gemini_summarized={ai}')
           "
 

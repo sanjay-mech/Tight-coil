@@ -1060,12 +1060,60 @@ def build_fundamentals_export(
     return idx_payload
 
 
+def collect_fundamentals_universe(
+    fno_path: Path = Path("docs/data/lists/fno_symbols.txt"),
+    summary_path: Path = Path("docs/data/summary.json"),
+    sectors_path: Path = Path("docs/data/sector/sectors.json"),
+) -> List[str]:
+    """Collect expanded fundamentals universe (~250-350 stocks):
+    DEFAULT_SEED_SYMBOLS + F&O list + Scanner Breakouts/Watchlist + Top 7 sector leaders.
+    """
+    syms: Set[str] = {s.upper() for s in DEFAULT_SEED_SYMBOLS}
+
+    if fno_path.exists():
+        try:
+            for line in fno_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip().upper()
+                if s and not s.startswith("#"):
+                    syms.add(s)
+        except Exception as exc:
+            log.warning("Could not read %s (%s)", fno_path, exc)
+
+    if summary_path.exists():
+        try:
+            sd = json.loads(summary_path.read_text(encoding="utf-8"))
+            for res in (sd.get("results") or {}).values():
+                if not isinstance(res, dict):
+                    continue
+                for bucket in ("breakouts", "coiling_watchlist"):
+                    for row in (res.get(bucket) or []):
+                        s = str((row or {}).get("symbol") or "").strip().upper()
+                        if s:
+                            syms.add(s)
+        except Exception as exc:
+            log.warning("Could not read %s (%s)", summary_path, exc)
+
+    if sectors_path.exists():
+        try:
+            sc = json.loads(sectors_path.read_text(encoding="utf-8"))
+            for sec in (sc.get("top_sectors") or [])[:7]:
+                for item in (sec.get("leaders") or []):
+                    su = str(item.get("symbol") if isinstance(item, dict) else item).strip().upper()
+                    if su:
+                        syms.add(su)
+        except Exception as exc:
+            log.warning("Could not read %s (%s)", sectors_path, exc)
+
+    return sorted(syms)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     parser = argparse.ArgumentParser(description="Build Stage 3 Fundamentals JSON files.")
     parser.add_argument("--symbols", nargs="*", default=None, help="Optional list of NSE symbols.")
     args = parser.parse_args()
-    syms = args.symbols if args.symbols else DEFAULT_SEED_SYMBOLS
+    syms = args.symbols if args.symbols else collect_fundamentals_universe()
+    log.info("Building fundamentals for %d symbols", len(syms))
     res = build_fundamentals_export(syms)
     print(f"Exported {res['count']} fundamental profiles to {DEFAULT_OUT_DIR}")
 
