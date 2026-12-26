@@ -996,6 +996,118 @@ def export_ipo_base(
     return summary
 
 
+DEFAULT_ALERT_STATE_PATH = Path("docs/data/ipo_base_alerts_state.json")
+DEFAULT_TELEGRAM_STATUS_PATH = Path("docs/data/telegram_status.json")
+IPO_BASE_SITE_URL = "https://sanjay-mech.github.io/Tight-coil/?view=ipo_base"
+
+
+def _alert_key(row: Dict[str, Any]) -> str:
+    sym = str(row.get("symbol") or "").upper()
+    st = str(row.get("status") or "")
+    dt_ref = str(row.get("breakout_date") or row.get("quiet_date") or row.get("last_date") or "")
+    return f"{sym}|{st}|{dt_ref}"
+
+
+def _format_alert_row(r: Dict[str, Any], icon: str) -> str:
+    sym = str(r.get("symbol") or "").upper()
+    day_badge = r.get("day_badge") or (f"Day {r['trading_day']}" if r.get("trading_day") else "")
+    entry = f"₹{r['entry']:.2f}" if r.get("entry") is not None else "—"
+    stop = f"₹{r['stop']:.2f}" if r.get("stop") is not None else "—"
+    drop = f"{r['base_drop_pct']:.1f}%" if r.get("base_drop_pct") is not None else "—"
+    q_lbl = r.get("quiet_label") or ""
+    flags = []
+    if r.get("volume_confirmed"):
+        vr = r.get("breakout_vol_ratio")
+        flags.append(f"Vol ✓ ({vr:.2f}x)" if vr is not None else "Vol ✓")
+    if r.get("chase_warning"):
+        flags.append(f"Don't chase (+{r.get('chase_pct', 0):.1f}%)")
+    if r.get("caution"):
+        flags.append("Caution")
+    if r.get("risk_label"):
+        flags.append("Short history")
+    meta = " · ".join(x for x in [day_badge, f"Drop {drop}", q_lbl, *flags] if x)
+    return f"{icon} <b>{sym}</b> | Entry {entry} | Stop {stop}\n   <i>{meta}</i>"
+
+
+def format_ipo_base_telegram_message(
+    fresh_triggered: List[Dict[str, Any]],
+    fresh_ready: List[Dict[str, Any]],
+    older_triggered: List[Dict[str, Any]],
+    asof_label: str = "",
+) -> str:
+    """Build concise HTML Telegram message for new IPO Base signals (Fresh IPOs first)."""
+    lines = ["<b>IPO Base Setup Alerts</b>" + (f" · {asof_label}" if asof_label else "")]
+    if fresh_triggered:
+        lines.append("\n<b>Fresh IPO Breakouts (Day ≤ 21)</b>")
+        lines.extend(_format_alert_row(r, "🚨") for r in fresh_triggered)
+    if fresh_ready:
+        lines.append("\n<b>Fresh IPOs Ready (Quiet Day)</b>")
+        lines.extend(_format_alert_row(r, "👀") for r in fresh_ready)
+    if older_triggered:
+        lines.append("\n<b>Other IPO Base Breakouts (≤ 2M)</b>")
+        lines.extend(_format_alert_row(r, "⚡") for r in older_triggered)
+    lines.append(f'\n<a href="{IPO_BASE_SITE_URL}">Open IPO Base Scanner</a>')
+    lines.append("<i>Educational only — not investment advice.</i>")
+    return "\n".join(lines)
+
+
+def send_ipo_base_telegram_alerts(
+    summary: Dict[str, Any],
+    state_path: Path = DEFAULT_ALERT_STATE_PATH,
+    status_path: Path = DEFAULT_TELEGRAM_STATUS_PATH,
+    send_fn: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Send deduplicated Telegram alerts for new Triggered and Fresh Ready IPO Base setups."""
+    seen: set[str] = set()
+    if state_path.exists():
+        try:
+            old = json.loads(state_path.read_text(encoding="utf-8"))
+            seen = {str(x) for x in (old.get("sent_keys") or [])}
+        except Exception:
+            seen = set()
+
+    rows = summary.get("rows") or []
+    fresh_triggered = [
+        r for r in rows
+        if r.get("is_fresh_ipo") and r.get("status") == "Triggered" and _alert_key(r) not in seen
+    ]
+    fresh_ready = [
+        r for r in rows
+        if r.get("is_fresh_ipo") and r.get("status") == "Ready" and _alert_key(r) not in seen
+    ]
+    older_triggered = [
+        r for r in rows
+        if not r.get("is_fresh_ipo") and r.get("status") == "Triggered" and _alert_key(r) not in seen
+    ]
+
+    new_rows = fresh_triggered + fresh_ready + older_triggered
+    if not new_rows:
+        return {"sent": False, "new_count": 0, "reason": "no_new_signals"}
+
+    msg = format_ipo_base_telegram_message(
+        fresh_triggered,
+        fresh_ready,
+        older_triggered,
+        asof_label=str(summary.get("generated_at_ist") or ""),
+    )
+
+    if send_fn is None:
+        from telegram_status import send_telegram_with_status
+        ok = bool(send_telegram_with_status(msg, kind="ipo_base", status_path=status_path, parse_mode="HTML"))
+    else:
+        ok = bool(send_fn(msg))
+
+    if ok:
+        new_keys = [_alert_key(r) for r in new_rows]
+        merged = sorted(seen | set(new_keys))[-500:]
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(
+            json.dumps({"updated_at_ist": summary.get("generated_at_ist"), "sent_keys": merged}, indent=2),
+            encoding="utf-8",
+        )
+    return {"sent": ok, "new_count": len(new_rows), "message": msg}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export IPO Base Setup scanner & backtest JSON.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
@@ -1004,6 +1116,8 @@ def main() -> None:
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--out-summary", type=Path, default=DEFAULT_OUT_SUMMARY)
     parser.add_argument("--out-charts-dir", type=Path, default=DEFAULT_OUT_CHARTS_DIR)
+    parser.add_argument("--send-alerts", action="store_true", help="Send deduplicated Telegram alerts for new setups.")
+    parser.add_argument("--alert-state", type=Path, default=DEFAULT_ALERT_STATE_PATH)
     args = parser.parse_args()
 
     summary = export_ipo_base(
@@ -1018,6 +1132,9 @@ def main() -> None:
         f"Exported IPO Base Setup: {summary['universe_count']} symbols | "
         f"counts={summary['counts']} | backtest_signals={len(summary['backtest_signals'])}"
     )
+    if args.send_alerts:
+        alert_res = send_ipo_base_telegram_alerts(summary, state_path=args.alert_state)
+        print(f"Telegram alerts: sent={alert_res['sent']} new_count={alert_res['new_count']}")
 
 
 if __name__ == "__main__":

@@ -264,3 +264,64 @@ def test_molbio_diagnostics_sep_2026_real_data():
     # Verify the heavy-volume red candle on 2026-09-11 is flagged as Caution
     caution_dates = [m["date"] for m in chart["markers"] if m["type"] == "caution"]
     assert "2026-09-11" in caution_dates
+
+
+def test_ipo_base_telegram_alerts_priority_and_dedupe(tmp_path):
+    summary = {
+        "generated_at_ist": "2026-12-25 16:00 IST",
+        "rows": [
+            {
+                "symbol": "FRESHBO",
+                "status": "Triggered",
+                "is_fresh_ipo": True,
+                "day_badge": "Day 8",
+                "entry": 250.0,
+                "stop": 237.5,
+                "base_drop_pct": 12.4,
+                "quiet_label": "5-day low volume",
+                "volume_confirmed": True,
+                "breakout_vol_ratio": 2.45,
+                "risk_label": "Short history - higher risk",
+                "breakout_date": "2026-12-25",
+            },
+            {
+                "symbol": "FRESHREADY",
+                "status": "Ready",
+                "is_fresh_ipo": True,
+                "day_badge": "Day 14",
+                "entry": 120.0,
+                "stop": 114.0,
+                "base_drop_pct": 9.1,
+                "quiet_label": "7-day low volume",
+                "quiet_date": "2026-12-25",
+            },
+            {
+                "symbol": "OLDERBO",
+                "status": "Triggered",
+                "is_fresh_ipo": False,
+                "day_badge": "Day 30",
+                "entry": 500.0,
+                "stop": 475.0,
+                "base_drop_pct": 18.0,
+                "breakout_date": "2026-12-25",
+            },
+        ],
+    }
+    sent_msgs = []
+    state_file = tmp_path / "ipo_alerts_state.json"
+
+    res1 = ipo_base.send_ipo_base_telegram_alerts(
+        summary, state_path=state_file, send_fn=lambda m: (sent_msgs.append(m) or True)
+    )
+    assert res1["sent"] is True and res1["new_count"] == 3
+    msg = sent_msgs[0]
+    assert msg.index("FRESHBO") < msg.index("FRESHREADY") < msg.index("OLDERBO")
+    assert "Vol ✓ (2.45x)" in msg
+    assert "https://sanjay-mech.github.io/Tight-coil/?view=ipo_base" in msg
+
+    # Second call with same signals must dedupe cleanly
+    res2 = ipo_base.send_ipo_base_telegram_alerts(
+        summary, state_path=state_file, send_fn=lambda m: (sent_msgs.append(m) or True)
+    )
+    assert res2["sent"] is False and res2["new_count"] == 0
+    assert len(sent_msgs) == 1
