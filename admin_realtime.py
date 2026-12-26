@@ -121,8 +121,12 @@ class RealtimeCandleEngine:
         return bounds[0] <= t <= bounds[1]
 
     @staticmethod
-    def bucket_timestamp(ist_dt: dt.datetime, timeframe: str) -> Optional[pd.Timestamp]:
-        """Compute canonical NSE bar start timestamp in IST for 15m/1h/1d/1w."""
+    def bucket_timestamp(
+        ist_dt: dt.datetime,
+        timeframe: str,
+        session_open: Optional[dt.time] = None,
+    ) -> Optional[pd.Timestamp]:
+        """Compute canonical NSE bar start timestamp in IST anchored to actual session_open."""
         if timeframe not in SCANNER_TIMEFRAMES:
             return None
         if timeframe == "1d":
@@ -130,16 +134,18 @@ class RealtimeCandleEngine:
         if timeframe == "1w":
             monday = ist_dt.date() - dt.timedelta(days=ist_dt.weekday())
             return pd.Timestamp(monday, tz=IST)
-        mins_since_open = (ist_dt.hour * 60 + ist_dt.minute) - (9 * 60 + 15)
+        open_t = session_open or DEFAULT_SESSION_OPEN
+        open_m = open_t.hour * 60 + open_t.minute
+        mins_since_open = (ist_dt.hour * 60 + ist_dt.minute) - open_m
         if mins_since_open < 0:
             return None
         if timeframe == "15m":
-            slot = min(mins_since_open // 15, 24)  # 09:15 .. 15:15
-            total_m = 9 * 60 + 15 + slot * 15
+            slot = min(mins_since_open // 15, 24)
+            total_m = open_m + slot * 15
             return pd.Timestamp(dt.datetime.combine(ist_dt.date(), dt.time(total_m // 60, total_m % 60)), tz=IST)
         if timeframe == "1h":
-            slot = min(mins_since_open // 60, 6)  # 09:15 .. 15:15
-            total_m = 9 * 60 + 15 + slot * 60
+            slot = min(mins_since_open // 60, 6)
+            total_m = open_m + slot * 60
             return pd.Timestamp(dt.datetime.combine(ist_dt.date(), dt.time(total_m // 60, total_m % 60)), tz=IST)
         return None
 
@@ -181,9 +187,11 @@ class RealtimeCandleEngine:
                 "provider": tick.provider_meta.get("provider", "unknown"),
             }
 
+            bounds = self.session_bounds(ist_ex)
+            open_t = bounds[0] if bounds is not None else DEFAULT_SESSION_OPEN
             updated: List[Tuple[str, str, bool]] = []
             for tf in SCANNER_TIMEFRAMES:
-                bts = self.bucket_timestamp(ist_ex, tf)
+                bts = self.bucket_timestamp(ist_ex, tf, session_open=open_t)
                 if bts is None:
                     continue
                 key = (sym, tf)

@@ -66,13 +66,19 @@ def load_mm_config(path: Optional[Path] = None) -> Dict[str, Any]:
     return defaults
 
 
-def classify_mm_zone(mm_val: Optional[float], cfg: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
-    """Classify an MM value using unified zones from mm_config.json."""
+def classify_mm_zone(
+    mm_val: Optional[float],
+    cfg: Optional[Dict[str, Any]] = None,
+    metric: Optional[str] = None,
+) -> Dict[str, str]:
+    """Classify an MM value using unified zones from mm_config.json (matching active/legacy metric)."""
     import math as _math
-    if mm_val is None or (isinstance(mm_val, float) and _math.isnan(mm_val)):
+    if mm_val is None or (isinstance(mm_val, float) and (not _math.isfinite(mm_val))):
         return {"zone": "N/A", "zone_note": "Insufficient data", "zone_action": "Wait"}
     c = cfg or load_mm_config()
-    zones = sorted(list(c.get("zones") or []), key=lambda z: float(z.get("min", -9999.0)), reverse=True)
+    eff_metric = str(metric or c.get("active_metric") or "mm_up_pct").strip()
+    raw_zones = (c.get("legacy_zones") if eff_metric != "mm_up_pct" and c.get("legacy_zones") else c.get("zones")) or []
+    zones = sorted(list(raw_zones), key=lambda z: float(z.get("min", -9999.0)), reverse=True)
     v = float(mm_val)
     for z in zones:
         if v >= float(z.get("min", -9999.0)):

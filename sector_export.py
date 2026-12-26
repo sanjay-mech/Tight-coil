@@ -1700,13 +1700,23 @@ def compute_live_sectors_and_setups(
             was_rank = prev.get("rank") if prev else None
             rank_delta = (was_rank - idx) if was_rank else 0
             if hist_entries:
-                streak_weeks = 1
+                seen_iso_weeks: Set[Tuple[int, int]] = set()
+                try:
+                    cur_d = dt.date.fromisoformat(str(asof_ymd)[:10])
+                    seen_iso_weeks.add(cur_d.isocalendar()[:2])
+                except ValueError:
+                    pass
                 for he in hist_entries:
                     seen_names = {str(x.get("sector") or "").lower() for x in (he.get("top_n") or []) if isinstance(x, dict)}
                     if sec_lc in seen_names:
-                        streak_weeks += 1
+                        try:
+                            hd = dt.date.fromisoformat(str(he.get("date") or "")[:10])
+                            seen_iso_weeks.add(hd.isocalendar()[:2])
+                        except ValueError:
+                            continue
                     else:
                         break
+                streak_weeks = max(1, len(seen_iso_weeks))
             elif prev:
                 prev_weeks = prev.get("streak_weeks")
                 streak_weeks = (prev_weeks + 1) if isinstance(prev_weeks, int) and prev_weeks >= 1 else (3 if "3+" in str(prev.get("streak") or "") else 2)
@@ -2144,10 +2154,31 @@ def compute_money_flow_payload(
     if not seg_rows:
         return {"asof": asof_ymd, "segments": [], "leader": None}
 
+    def _metric_key(val: Any) -> float:
+        import math as _m
+        if val is None:
+            return float("-inf")
+        try:
+            fv = float(val)
+        except (TypeError, ValueError):
+            return float("-inf")
+        return fv if _m.isfinite(fv) else float("-inf")
+
     for metric, wt in (("ret_1m_pct", 2), ("ret_1w_pct", 1), ("above_20dma_pct", 1)):
-        ordered = sorted(seg_rows, key=lambda r: -float(r.get(metric) or -999))
-        for i, r in enumerate(ordered):
-            r["points"] += max(0, 3 - i) * wt
+        ordered = sorted(seg_rows, key=lambda r: (-_metric_key(r.get(metric)), r["name"]))
+        i = 0
+        while i < len(ordered):
+            val = _metric_key(ordered[i].get(metric))
+            if val == float("-inf"):
+                break
+            j = i
+            while j + 1 < len(ordered) and _metric_key(ordered[j + 1].get(metric)) == val:
+                j += 1
+            # Midrank average points for ties; flat 0.0 ranks above negative values (H-33)
+            avg_pts = sum(max(0, 3 - k) * wt for k in range(i, j + 1)) / (j - i + 1)
+            for k in range(i, j + 1):
+                ordered[k]["points"] += avg_pts
+            i = j + 1
 
     best_1w = max(seg_rows, key=lambda r: float(r["ret_1w_pct"]))
     best_1m = max(seg_rows, key=lambda r: float(r["ret_1m_pct"]))
