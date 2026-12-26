@@ -224,10 +224,18 @@ def export_participant_outlook(base_dir: Path, fetch_nifty_bars: bool = True) ->
         tpbi=tpbi,
     )
 
+    nifty_date = str(nifty_bars[-1].get("date") or "")[:10] if nifty_bars else ""
+    fii_date = str(asof)[:10] if asof and str(asof) != "-" else ""
+    data_skew = bool(fii_date and nifty_date and fii_date != nifty_date)
+    # Never mark FINAL when Nifty spot date diverges from FII positioning date (H-44)
+    out_state = "FINAL" if ((flows or spot) and not data_skew) else "STALE"
+
     payload = {
         "schema_v": 1,
         "asof_date": str(asof),
-        "state": "FINAL" if (flows or spot) else "STALE",
+        "nifty_date": nifty_date or None,
+        "data_skew": data_skew,
+        "state": out_state,
         "source": "NSE EOD Archives + fii_dii.json + yfinance ^NSEI",
         "all_index_pcr_from_participant_csv": (oi_hist[-1].get("all_index_pcr") or oi_hist[-1].get("pcr")) if oi_hist else None,
         "pcr_reconciliation": pcr_breakdown,

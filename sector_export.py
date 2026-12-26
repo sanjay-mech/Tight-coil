@@ -763,8 +763,14 @@ def compute_leaders_payload(
     ind_parents: Dict[str, str] = dict(sector_map.get("industries") or {})
 
     tracked = 0
+    latest_session = str(close_df.index[-1])[:10] if len(close_df.index) else ""
     for sym in close_df.columns:
         ser = close_df[sym].dropna()
+        if ser.empty:
+            continue
+        # Require current synchronized observation on latest session (H-32)
+        if latest_session and str(ser.index[-1])[:10] != latest_session:
+            continue
         vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
         if len(vals) < 2:
             continue
@@ -922,8 +928,14 @@ def compute_clusters_payload(
     ind_parents: Dict[str, str] = dict(sector_map.get("industries") or {})
     buckets: Dict[str, Dict[str, Any]] = {}
 
+    latest_session = str(close_df.index[-1])[:10] if len(close_df.index) else ""
     for sym in close_df.columns:
         ser = close_df[sym].dropna()
+        if ser.empty:
+            continue
+        # Require current synchronized observation on latest session (H-32)
+        if latest_session and str(ser.index[-1])[:10] != latest_session:
+            continue
         vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
         if len(vals) < 2:
             continue
@@ -1179,8 +1191,14 @@ def compute_live_rs_payload(
     raw_short_liquid: Dict[str, float] = {}
     liq_set = {str(s).upper() for s in liquid_symbols} if liquid_symbols is not None else None
 
+    latest_session = str(close_df.index[-1])[:10] if len(close_df.index) else ""
     for sym in close_df.columns:
         ser = close_df[sym].dropna()
+        if ser.empty:
+            continue
+        # Require current synchronized observation on latest session (H-32)
+        if latest_session and str(ser.index[-1])[:10] != latest_session:
+            continue
         vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
         if len(vals) < 2:
             continue
@@ -1291,8 +1309,14 @@ def compute_live_read_sessions_highs(
     up_today = 0
     h1 = l1 = h6 = l6 = h52 = l52 = 0
 
+    latest_session = str(close_df.index[-1])[:10] if len(close_df.index) else ""
     for sym in close_df.columns:
         ser = close_df[sym].dropna()
+        if ser.empty:
+            continue
+        # Require current synchronized observation on latest session (H-32)
+        if latest_session and str(ser.index[-1])[:10] != latest_session:
+            continue
         vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
         if len(vals) < 22:
             continue

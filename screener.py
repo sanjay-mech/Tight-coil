@@ -367,12 +367,18 @@ def reconstruct_daily_asof(
     daily_df: pd.DataFrame,
     intraday_df: Optional[pd.DataFrame],
     asof: dt.datetime,
+    intraday_timeframe: str = "1h",
+    cfg: Dict[str, Any] = CONFIG,
 ) -> pd.DataFrame:
-    """Rebuild the ``asof`` date daily bar from intraday candles up to ``asof`` to prevent look-ahead."""
+    """Rebuild the ``asof`` date daily bar from CLOSED intraday candles <= ``asof`` (H-07)."""
     if daily_df is None or daily_df.empty or intraday_df is None or intraday_df.empty:
         return daily_df
     asof_date = asof.date()
-    day_intraday = intraday_df[(intraday_df.index.date == asof_date) & (intraday_df.index <= pd.Timestamp(asof))]
+    cand = intraday_df[(intraday_df.index.date == asof_date) & (intraday_df.index <= pd.Timestamp(asof))]
+    if cand.empty:
+        return daily_df
+    closed_mask = [is_bar_closed_at(ts, intraday_timeframe, now=asof, cfg=cfg) for ts in cand.index]
+    day_intraday = cand.iloc[[i for i, ok in enumerate(closed_mask) if ok]]
     if day_intraday.empty:
         return daily_df
     day_ts = pd.Timestamp(asof_date, tz=IST)

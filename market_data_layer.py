@@ -389,7 +389,10 @@ class AngelOneLiveAdapter(LiveMarketDataAdapter):
 
     def authenticate(self) -> bool:
         if self._provider is not None:
-            self._provider._ensure_session()
+            auth_fn = getattr(self._provider, "_ensure_session", None) or getattr(self._provider, "login", None)
+            if auth_fn is None:
+                raise AuthenticationError("AngelOneProvider exposes neither _ensure_session nor login")
+            auth_fn()
             with self._lock:
                 self._health.authenticated = True
             return True
@@ -403,10 +406,7 @@ class AngelOneLiveAdapter(LiveMarketDataAdapter):
         if self._provider is not None:
             self._provider._jwt_token = None
             self._provider._feed_token = None
-            self._provider._ensure_session()
-            with self._lock:
-                self._health.authenticated = True
-            return True
+            return self.authenticate()
         return self.authenticate()
 
     def map_instruments(self, symbols: Sequence[str]) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
