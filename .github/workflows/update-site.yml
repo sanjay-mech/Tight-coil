@@ -144,15 +144,22 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
+          SNAPSHOT_ONLY="false"
           if [ "${PUBLIC_DELAYED_ENABLED}" = "true" ]; then
             hhmm=$(TZ='Asia/Kolkata' date +'%H%M')
             if [ "$hhmm" -ge 915 ] && [ "$hhmm" -le 1530 ]; then
+              SNAPSHOT_ONLY="true"
               python export_site.py --output-dir docs/data --tier tier_1a --snapshot-only --publish-r2
             else
               python export_site.py --output-dir docs/data --include-all-nse --two-pass-15m
             fi
           else
             python export_site.py --output-dir docs/data --include-all-nse
+          fi
+          echo "SNAPSHOT_ONLY=$SNAPSHOT_ONLY" >> "$GITHUB_ENV"
+          if [ "$SNAPSHOT_ONLY" = "true" ]; then
+            echo "Snapshot-only intraday run complete; skipping secondary EOD exports & Telegram (H-57)."
+            exit 0
           fi
           git fetch --depth=1 origin data >/dev/null 2>&1 || true
           git checkout origin/data -- docs/data/sector/rs.json >/dev/null 2>&1 || true
@@ -176,7 +183,7 @@ jobs:
           key: tightcoil-ohlcv-v2-${{ github.run_id }}
 
       - name: Commit updated scanner data to data branch
-        if: steps.check_active.outputs.skip != 'true'
+        if: steps.check_active.outputs.skip != 'true' && env.SNAPSHOT_ONLY != 'true'
         run: |
           t_start=$(date +%s)
           if [ "${{ inputs.telegram_test }}" != "true" ]; then
@@ -189,7 +196,8 @@ jobs:
           fi
           TARGET_BRANCH="data"
           if ! git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
-            TARGET_BRANCH="main"
+            echo "::error::origin/data branch is missing or unreachable; refusing fallback publish to main (H-58)."
+            exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -347,15 +355,25 @@ jobs:
           PY
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add docs/data/summary.json
-            if ! git diff --cached --quiet; then
-              git commit -m "chore: mark scan_status=failed ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
-              for attempt in 1 2 3; do
-                git pull --rebase --autostash origin main
-                if git push; then
-                  exit 0
+            if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+              git fetch --depth=1 origin data
+              git worktree add ../wt_data_fail origin/data
+              cp -a docs/data/summary.json ../wt_data_fail/docs/data/summary.json
+              (
+                cd ../wt_data_fail
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git add docs/data/summary.json
+                if ! git diff --cached --quiet; then
+                  git commit -m "chore: mark scan_status=failed ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
+                  for attempt in 1 2 3; do
+                    git pull --rebase --autostash origin data && git push origin HEAD:data && exit 0
+                    sleep 3
+                  done
                 fi
-                sleep 3
-              done
+              )
+              git worktree remove --force ../wt_data_fail || true
+            else
+              echo "::warning::origin/data unavailable; could not publish failure status (H-04)."
             fi
           fi
