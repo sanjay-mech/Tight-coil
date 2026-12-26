@@ -215,7 +215,12 @@ def backtest_symbol_df(symbol: str, df: pd.DataFrame, cfg: Dict[str, Any]) -> Li
                 break
 
         gross_ret_ps = exit_px - entry_px
-        qty = max(1, int((capital * risk_pct) / risk_ps)) if risk_ps > 0 else 1
+        qty_risk = int((capital * risk_pct) / risk_ps) if risk_ps > 0 else 0
+        qty_cash = int(capital / entry_px) if entry_px > 0 else 0
+        qty = min(qty_risk, qty_cash)
+        if qty <= 0:
+            i = exit_idx + 1
+            continue
         cost_ps = compute_round_trip_cost_per_share(entry_px, exit_px, qty, cfg, mode=trade_mode)
         net_ret_ps = gross_ret_ps - cost_ps
         r_mult = net_ret_ps / risk_ps
@@ -258,6 +263,17 @@ def summarize_trades(trades: List[Dict[str, Any]], cfg: Dict[str, Any]) -> Dict[
     risk_pct = float(cfg.get("risk_per_trade_pct", 1.0)) / 100.0
 
     ordered = sorted(trades, key=lambda t: (t["exit_date"], t["symbol"]))
+    # Allocate risk budget at entry date (no artificial sequential compounding of simultaneous trades — H-06)
+    events: List[Tuple[str, int, int]] = []
+    for idx_t, t in enumerate(ordered):
+        ent_d = str(t.get("entry_date") or t.get("exit_date") or "")
+        ext_d = str(t.get("exit_date") or ent_d)
+        events.append((ent_d, 0, idx_t))
+        events.append((ext_d, 1, idx_t))
+    # Sort exits after entries on different days; same-day exits before new entries on same date
+    events.sort(key=lambda e: (e[0], 0 if e[1] == 1 else 1, ordered[e[2]]["symbol"]))
+
+    allocated_risk: Dict[int, float] = {}
     equity = capital
     peak = capital
     max_dd_pct = 0.0
@@ -266,10 +282,15 @@ def summarize_trades(trades: List[Dict[str, Any]], cfg: Dict[str, Any]) -> Dict[
     gross_loss = 0.0
     r_vals: List[float] = []
 
-    for t in ordered:
+    for _dt_s, kind, idx_t in events:
+        t = ordered[idx_t]
+        if kind == 0:
+            allocated_risk[idx_t] = max(0.0, equity * risk_pct)
+            continue
         r = float(t["r_mult"])
         r_vals.append(r)
-        pnl = equity * risk_pct * r
+        risk_amt = allocated_risk.get(idx_t, capital * risk_pct)
+        pnl = risk_amt * r
         equity += pnl
         if pnl > 0:
             wins += 1
@@ -286,7 +307,8 @@ def summarize_trades(trades: List[Dict[str, Any]], cfg: Dict[str, Any]) -> Dict[
     win_rate = round(wins / n_tr * 100.0, 1) if n_tr else None
     avg_r = round(sum(r_vals) / n_tr, 3) if n_tr else None
     med_r = round(statistics.median(r_vals), 3) if n_tr else None
-    pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (None if n_tr == 0 else 99.0)
+    # Undefined (None) when no losing trades — never fake 99.0 sentinel (M-23)
+    pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else None
     total_ret = round((equity / capital - 1.0) * 100.0, 2)
 
     horizons = [int(h) for h in (cfg.get("fixed_horizons") or [5, 10, 20]) if int(h) > 0]

@@ -1739,6 +1739,10 @@ class AngelOneProvider(MarketDataProvider):
                     return False
 
         boundary = cls.latest_completed_bar_boundary(timeframe, now_local, delay_seconds=delay_seconds)
+        # Ensure cached bar date itself is not stale behind the expected boundary (H-17)
+        last_ts_local = last_ts.astimezone(IST) if last_ts.tzinfo is not None else last_ts.replace(tzinfo=IST)
+        if last_ts_local.date() < boundary.date():
+            return False
         return mtime_local >= boundary
 
     @staticmethod
@@ -2114,20 +2118,7 @@ class YFinanceProvider(MarketDataProvider):
                     progress=False,
                     threads=False,
                 )
-            # If plain equity symbol had no NSE (.NS) listing, try BSE (.BO) fallback cleanly
-            if (raw is None or raw.empty) and "." not in symbol and not symbol.startswith("^"):
-                bo_ticker = f"{symbol}.BO"
-                self._rest_calls += 1
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    raw = yf.download(
-                        bo_ticker,
-                        period=period,
-                        interval=yf_interval,
-                        auto_adjust=False,
-                        progress=False,
-                        threads=False,
-                    )
+            # Do NOT silently fall back from NSE (.NS) to BSE (.BO) under the same symbol identity (H-16)
             if raw is not None and not raw.empty:
                 norm = normalize_ohlcv_df(raw, timeframe)
                 df = merge_candles(df, norm, timeframe)
