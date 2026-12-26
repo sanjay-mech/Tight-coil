@@ -379,11 +379,13 @@ def refresh_sector_data(
                 log.warning("Money flow build skipped (%s)", flow_exc)
             try:
                 ipo_syms_list = _read_sym_txt(lists_dir / "young_ipo_symbols.txt") if lists_dir.exists() else []
+                liq_syms_list = _read_sym_txt(lists_dir / "liquid_mcap_300_symbols.txt") if lists_dir.exists() else []
                 ipo_payload = compute_ipo_vs_main_payload(
                     close_df=close_df,
                     asof_ymd=data_asof,
                     young_ipo_symbols=ipo_syms_list,
                     indices_data=idx_latest,
+                    liquid_symbols=set(liq_syms_list) if liq_syms_list else None,
                 )
                 if ipo_payload and ipo_payload.get("tests"):
                     _atomic_write_json(sector_dir / "ipo_vs_main.json", ipo_payload, compact=True)
@@ -2215,15 +2217,35 @@ def compute_ipo_vs_main_payload(
     asof_ymd: str,
     young_ipo_symbols: Optional[List[str]] = None,
     indices_data: Optional[Dict[str, Any]] = None,
+    liquid_symbols: Optional[Set[str]] = None,
 ) -> Dict[str, Any]:
-    """Compare Young IPOs (<1Y) against Main Board stocks (>1Y) on close-basis breadth & returns."""
+    """Compare LIQUID Young IPOs (<1Y) against LIQUID Main Board stocks (>1Y) on NSE trading days only."""
     import pandas as pd
 
     if close_df is None or close_df.empty or len(close_df) < 25:
         return {"asof": asof_ymd, "tests": [], "verdict": "Even"}
 
+    # Strip NSE holidays & weekends so 1W/2W/1M windows reflect real trading sessions only
+    hols = load_nse_holidays()
+    keep_dates = []
+    for d in close_df.index:
+        ds = str(d)[:10]
+        if ds in hols:
+            continue
+        try:
+            if dt.date.fromisoformat(ds).weekday() >= 5:
+                continue
+        except ValueError:
+            pass
+        keep_dates.append(d)
+    if keep_dates:
+        close_df = close_df.loc[keep_dates]
+    if len(close_df) < 25:
+        return {"asof": asof_ymd, "tests": [], "verdict": "Even"}
+
     ipo_set = {str(s).strip().upper() for s in (young_ipo_symbols or []) if str(s).strip()}
-    cols = list(close_df.columns)
+    liq_set = {str(s).strip().upper() for s in (liquid_symbols or []) if str(s).strip()} if liquid_symbols else None
+    cols = [c for c in close_df.columns if liq_set is None or str(c).upper() in liq_set]
     counts = close_df.notna().sum()
 
     if ipo_set:
@@ -2232,6 +2254,10 @@ def compute_ipo_vs_main_payload(
     else:
         ipo_cols = [c for c in cols if 10 <= counts[c] < 240]
         main_cols = [c for c in cols if counts[c] >= 240]
+
+    # Sync asof to latest real trading session in close_df
+    if len(close_df.index):
+        asof_ymd = str(close_df.index[-1])[:10]
 
     if not ipo_cols or not main_cols:
         return {"asof": asof_ymd, "tests": [], "verdict": "Even"}
