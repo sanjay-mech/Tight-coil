@@ -445,7 +445,7 @@
 
         <p class="fd-ft">
           Last updated: ${esc(d.updated_at_ist || "N/A")}.
-          Numbers from Yahoo Finance (yfinance, consolidated where available) cached at build time; no AI is used for guidance tags.
+          Quarterly numbers from ${d.quarters_source === "screener" ? "Screener.in (consolidated fallback where Yahoo Finance omitted a prior-year quarter)" : "Yahoo Finance (yfinance, consolidated where available)"}, cached at build time; no AI is used for guidance tags.
           Ranks compare numbers only and are not buy or sell calls. Education only, not investment advice, not SEBI-registered.
         </p>
       </div>`;

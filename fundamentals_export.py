@@ -306,6 +306,147 @@ def fetch_raw_profile(symbol: str, cache_dir: Path = DEFAULT_CACHE_DIR, max_age_
     return profile
 
 
+def _label_to_quarter_end_iso(label: str) -> Optional[str]:
+    """Convert Screener header like 'Sep 2025' to ISO quarter-end '2025-09-30'."""
+    parts = str(label or "").strip().split()
+    if len(parts) != 2:
+        return None
+    mon_map = {
+        "jan": (1, 31), "feb": (2, 28), "mar": (3, 31), "apr": (4, 30),
+        "may": (5, 31), "jun": (6, 30), "jul": (7, 31), "aug": (8, 31),
+        "sep": (9, 30), "oct": (10, 31), "nov": (11, 30), "dec": (12, 31),
+    }
+    key = parts[0][:3].lower()
+    if key not in mon_map or not parts[1].isdigit():
+        return None
+    m, d = mon_map[key]
+    y = int(parts[1])
+    if m == 2 and (y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)):
+        d = 29
+    return f"{y:04d}-{m:02d}-{d:02d}"
+
+
+def _parse_indian_num(raw: str) -> Optional[float]:
+    txt = str(raw or "").replace(",", "").replace("%", "").strip()
+    if not txt or txt in ("-", "—", "–", "N/A"):
+        return None
+    try:
+        return float(txt)
+    except ValueError:
+        return None
+
+
+def parse_screener_quarters(html_text: str) -> List[Dict[str, Any]]:
+    """Parse Screener.in #quarters table into newest-first [{date, label, sales_cr, pat_cr, source}]."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html_text, "html.parser")
+    tbl = soup.select_one("#quarters table")
+    if tbl is None:
+        return []
+    headers = [th.get_text(" ", strip=True) for th in tbl.select("thead th")]
+    if len(headers) < 2:
+        return []
+
+    sales_vals: Optional[List[Optional[float]]] = None
+    pat_vals: Optional[List[Optional[float]]] = None
+    for tr in tbl.select("tbody tr"):
+        tds = [td.get_text(" ", strip=True) for td in tr.select("td")]
+        if not tds:
+            continue
+        row_name = tds[0].lower().replace("+", "").strip()
+        if sales_vals is None and (row_name in ("sales", "revenue") or row_name.startswith("sales ")):
+            if "growth" not in row_name:
+                sales_vals = [_parse_indian_num(x) for x in tds[1:]]
+        elif pat_vals is None and (row_name == "net profit" or row_name.startswith("net profit ")):
+            if "growth" not in row_name:
+                pat_vals = [_parse_indian_num(x) for x in tds[1:]]
+
+    if not sales_vals and not pat_vals:
+        return []
+
+    out: List[Dict[str, Any]] = []
+    q_labels = headers[1:]
+    for i, lbl in enumerate(q_labels):
+        d_iso = _label_to_quarter_end_iso(lbl)
+        if not d_iso:
+            continue
+        sc = sales_vals[i] if sales_vals and i < len(sales_vals) else None
+        pc = pat_vals[i] if pat_vals and i < len(pat_vals) else None
+        if sc is None and pc is None:
+            continue
+        out.append({
+            "date": d_iso,
+            "label": _quarter_label(d_iso),
+            "sales_cr": round(sc, 2) if sc is not None else None,
+            "pat_cr": round(pc, 2) if pc is not None else None,
+            "source": "screener",
+        })
+    out.sort(key=lambda r: r["date"], reverse=True)
+    return out[:12]
+
+
+def fetch_screener_quarters_fallback(
+    symbol: str,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    max_age_days: int = 7,
+) -> List[Dict[str, Any]]:
+    """Polite, cached Screener.in consolidated-first fallback for missing Yahoo quarters."""
+    import time
+    import requests
+
+    sym = symbol.upper()
+    cfile = cache_dir / f"screener_q_{sym}.json"
+    if cfile.exists():
+        try:
+            age_s = dt.datetime.now().timestamp() - cfile.stat().st_mtime
+            if age_s < max_age_days * 86400:
+                cached = json.loads(cfile.read_text(encoding="utf-8"))
+                if isinstance(cached, list):
+                    return cached
+        except Exception:
+            pass
+
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; TradeMatrix-Edu/1.0)"}
+    rows: List[Dict[str, Any]] = []
+    for path in (f"/company/{sym}/consolidated/", f"/company/{sym}/"):
+        url = f"https://www.screener.in{path}"
+        try:
+            resp = requests.get(url, headers=headers, timeout=12)
+            time.sleep(0.55)
+            if resp.status_code == 200 and len(resp.text) > 5000:
+                parsed = parse_screener_quarters(resp.text)
+                if parsed:
+                    # Prefer consolidated when it has at least 5 quarters with non-null sales
+                    valid = sum(1 for q in parsed if q.get("sales_cr") is not None)
+                    if valid >= 5:
+                        rows = parsed
+                        break
+                    if not rows:
+                        rows = parsed
+        except Exception as exc:
+            log.warning("Screener fallback failed for %s (%s): %s", sym, path, exc)
+
+    if rows:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        _atomic_write_json(cfile, rows)
+    return rows
+
+
+def _needs_yoy_backfill(profile: Dict[str, Any]) -> bool:
+    qs = profile.get("quarters") or []
+    if not qs:
+        return True
+    yq = _find_yoy_quarter(qs, 0)
+    if yq is None:
+        return True
+    if qs[0].get("sales_cr") is None or yq.get("sales_cr") is None:
+        return True
+    if qs[0].get("pat_cr") is None or yq.get("pat_cr") is None:
+        return True
+    return False
+
+
 def _find_yoy_quarter(quarters: List[Dict[str, Any]], ref_idx: int) -> Optional[Dict[str, Any]]:
     """Find the matching quarter roughly 1 year (330–400 days) before quarters[ref_idx]."""
     if ref_idx >= len(quarters):
@@ -543,15 +684,26 @@ def build_fundamentals_export(
 
     # Fetch profiles for requested symbols (cached)
     profiles: Dict[str, Dict[str, Any]] = {}
+    backfilled_count = 0
     for sym in sorted({s.strip().upper() for s in symbols if s.strip()}):
         try:
             prof = fetch_raw_profile(sym, cache_dir=cache_dir)
+            if _needs_yoy_backfill(prof):
+                sc_qs = fetch_screener_quarters_fallback(sym, cache_dir=cache_dir)
+                if sc_qs and _find_yoy_quarter(sc_qs, 0) is not None:
+                    # Use consistent Screener.in consolidated series so YoY compares matching definitions
+                    prof = dict(prof)
+                    prof["quarters"] = sc_qs
+                    prof["quarters_source"] = "screener"
+                    backfilled_count += 1
             meta = smap.get(sym) or {}
             prof["industry"] = str(meta.get("industry") or "Other")
             prof["sector"] = str(meta.get("sector") or "Other")
             profiles[sym] = prof
         except Exception as exc:
             log.warning("Skipping %s (%s)", sym, exc)
+    if backfilled_count:
+        log.info("Backfilled missing YoY quarters via Screener.in for %d symbols", backfilled_count)
 
     # Group profiles by industry
     by_ind: Dict[str, List[Dict[str, Any]]] = {}
@@ -673,6 +825,7 @@ def build_fundamentals_export(
             "score": target_row["score"],
             "score_info": target_row["score_info"],
             "latest_quarter": target_row["latest_quarter"],
+            "quarters_source": prof.get("quarters_source") or "yfinance",
             "market_cap_cr": target_row["market_cap_cr"],
             "metrics": target_row["metrics"],
             "results_info": results_info,

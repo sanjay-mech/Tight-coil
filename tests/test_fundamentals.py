@@ -68,3 +68,27 @@ def test_select_peers_six_largest_plus_target():
     assert syms[0] == "TINY"
     assert len(syms) == 7
     assert "P9" in syms and "P4" in syms and "P3" not in syms
+
+
+def test_parse_screener_quarters_extracts_sales_and_pat():
+    sample_html = """
+    <section id="quarters">
+      <table>
+        <thead><tr><th></th><th>Sep 2025</th><th>Jun 2026</th><th>Sep 2026</th></tr></thead>
+        <tbody>
+          <tr><td>Sales +</td><td>1,632</td><td>1,936</td><td>1,940</td></tr>
+          <tr><td>YoY Sales growth</td><td>+10%</td><td>+10%</td><td>+19%</td></tr>
+          <tr><td>Net Profit +</td><td>218</td><td>259</td><td>345</td></tr>
+        </tbody>
+      </table>
+    </section>
+    """
+    rows = fe.parse_screener_quarters(sample_html)
+    assert len(rows) == 3
+    assert rows[0]["date"] == "2026-09-30"
+    assert rows[0]["sales_cr"] == 1940.0
+    assert rows[0]["pat_cr"] == 345.0
+    assert rows[0]["source"] == "screener"
+    assert rows[2]["date"] == "2025-09-30"
+    assert rows[2]["sales_cr"] == 1632.0
+    assert rows[2]["pat_cr"] == 218.0
