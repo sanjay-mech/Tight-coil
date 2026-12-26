@@ -71,4 +71,13 @@ jobs:
             exit 0
           fi
           git commit -m "chore(data): refresh fundamentals & NSE transcript summaries"
-          git push origin main
+          pushed=0
+          for attempt in 1 2 3; do
+            git pull --rebase --autostash origin main
+            if git push origin main; then
+              pushed=1
+              break
+            fi
+            sleep 3
+          done
+          [ "$pushed" -eq 1 ] || exit 1
