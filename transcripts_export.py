@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 log = logging.getLogger("transcripts_export")
+logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 DEFAULT_CACHE_DIR = Path("cache/transcripts")
 MAX_PDF_BYTES = 12 * 1024 * 1024  # 12 MB safety cap
@@ -211,14 +212,21 @@ def summarize_transcript_with_gemini(
         },
     }
     try:
-        r = requests.post(
-            url,
-            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-            json=body,
-            timeout=timeout,
-        )
-        if r.status_code != 200:
-            log.warning("Gemini summary skipped for %s (HTTP %s); using keyword fallback", symbol, r.status_code)
+        import time as _time
+        r = None
+        for attempt in range(2):
+            r = requests.post(
+                url,
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json=body,
+                timeout=timeout,
+            )
+            if r.status_code not in (429, 503) or attempt == 1:
+                break
+            _time.sleep(2.0)
+        if r is None or r.status_code != 200:
+            code = r.status_code if r is not None else "ERR"
+            log.warning("Gemini summary skipped for %s (HTTP %s); using keyword fallback", symbol, code)
             return None
         data = r.json()
         raw_txt = data["candidates"][0]["content"]["parts"][0]["text"]
