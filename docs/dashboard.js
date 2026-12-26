@@ -78,8 +78,8 @@
             { id: "w_top_sectors", type: "top_sectors", size: "M" },
             { id: "w_breakouts", type: "breakouts", size: "M" },
             { id: "w_watchlist", type: "watchlist", size: "S" },
-            { id: "w_swing_setups", type: "swing_setups", size: "M" },
-            { id: "w_ipo_ready", type: "ipo_ready", size: "M" },
+            { id: "w_swing_setups", type: "swing_setups", size: "S" },
+            { id: "w_ipo_ready", type: "ipo_ready", size: "S" },
           ],
         },
       ],
@@ -213,10 +213,13 @@
           const s = await fetchCached("data/summary.json");
           const d1 = (s.results && s.results["1d"] && s.results["1d"].breakouts) || [];
           const w1 = (s.results && s.results["1w"] && s.results["1w"].breakouts) || [];
-          const rows = [...d1.slice(0, 6), ...w1.slice(0, 3)].slice(0, 8);
+          const rows = [...d1.slice(0, 6), ...w1.slice(0, 4)].slice(0, 9);
           return rows.length
-            ? `<div class="db-kpi"><b>${d1.length}</b> 1D · <b>${w1.length}</b> 1W</div>
-               <div class="db-chip-row">${rows.map((r) => `${symBtn(r.symbol)}<span class="db-tiny ${Number(r.pct_change) >= 0 ? "pos" : "neg"}">${fmtPct(r.pct_change)}</span>`).join("")}</div>
+            ? `<div class="db-kpi-row">
+                 <span class="db-kpi-pill"><b>${d1.length}</b> 1D</span>
+                 <span class="db-kpi-pill"><b>${w1.length}</b> 1W</span>
+               </div>
+               <div class="db-chip-row">${rows.map((r) => `<span class="db-sym-pair">${symBtn(r.symbol)}<span class="db-tiny ${Number(r.pct_change) >= 0 ? "pos" : "neg"}">${fmtPct(r.pct_change)}</span></span>`).join("")}</div>
                <div class="db-meta">Updated: ${esc(s.generated_at_ist || "N/A")}</div>`
             : `<div class="db-empty">No active breakouts in latest scan.</div>`;
         }
@@ -259,12 +262,18 @@
           const d = await fetchCached("data/sector/sectors.json");
           const top = (d.top_sectors || []).slice(0, 7);
           return top.length
-            ? `<div class="db-list">${top.map((t) => `
+            ? `<div class="db-list">${top.map((t) => {
+                const wPct = Math.max(8, Math.min(100, Number(t.score || 0)));
+                return `
                 <div class="db-row">
-                  <span><b>#${t.rank}</b> ${esc(t.sector)}</span>
-                  <span class="db-tiny ${Number(t.ret_1m_pct) >= 0 ? "pos" : "neg"}">Score ${t.score} · 1M ${fmtPct(t.ret_1m_pct)}</span>
-                </div>`).join("")}</div>
-               <div class="db-meta">As of ${esc(d.asof || "N/A")}</div>`
+                  <span style="display:inline-flex;align-items:center;min-width:0;"><span class="db-rank-num">${t.rank}</span><b>${esc(t.sector)}</b></span>
+                  <span class="db-sec-bar-wrap">
+                    <span class="db-sec-bar" title="Score ${t.score}/100"><i style="width:${wPct}%"></i></span>
+                    <span class="db-tiny ${Number(t.ret_1m_pct) >= 0 ? "pos" : "neg"}">${t.score} · ${fmtPct(t.ret_1m_pct)}</span>
+                  </span>
+                </div>`;
+              }).join("")}</div>
+               <div class="db-meta">Score &amp; 1M return &middot; As of ${esc(d.asof || "N/A")}</div>`
             : `<div class="db-empty">No sector ranking data.</div>`;
         }
         case "leaders": {
@@ -320,16 +329,21 @@
         case "watchlist": {
           const stars = getStarred();
           const holdings = getHoldings();
-          return `<div class="db-kpi"><b>${stars.length}</b> starred · <b>${holdings.length}</b> holdings</div>
-                  ${stars.length ? `<div class="db-chip-row">${stars.slice(0, 12).map(symBtn).join("")}</div>` : `<div class="db-empty">Star stocks in any view to see them here.</div>`}`;
+          return `<div class="db-kpi-row">
+                    <span class="db-kpi-pill"><b>${stars.length}</b> starred</span>
+                    <span class="db-kpi-pill"><b>${holdings.length}</b> holdings</span>
+                  </div>
+                  ${stars.length
+                    ? `<div class="db-chip-row">${stars.slice(0, 12).map(symBtn).join("")}</div>`
+                    : `<div class="db-empty">Star stocks anywhere in TradeMatrix to pin them here.</div>`}`;
         }
         case "swing_setups": {
           const d = await fetchCached("data/sector/setups-daily.json");
-          const grps = (d.groups || []).slice(0, 5);
+          const grps = (d.groups || []).slice(0, 4);
           return grps.length
-            ? `<div class="db-kpi"><b>${d.count ?? 0}</b> daily swing setups</div>
-               <div class="db-list">${grps.map((g) => `<div class="db-row"><span>${esc(g.sector)}${g.in_top7 ? ' <span class="db-tag">TOP 7</span>' : ""}</span><span class="db-tiny">${g.count} stocks</span></div>`).join("")}</div>
-               <div class="db-chip-row">${(grps[0].symbols || []).slice(0, 6).map(symBtn).join("")}</div>`
+            ? `<div class="db-kpi-row"><span class="db-kpi-pill"><b>${d.count ?? 0}</b> daily setups</span></div>
+               <div class="db-list">${grps.map((g) => `<div class="db-row"><span>${esc(g.sector)}${g.in_top7 ? ' <span class="db-tag">TOP 7</span>' : ""}</span><span class="db-count-pill">${g.count}</span></div>`).join("")}</div>
+               <div class="db-chip-row">${(grps[0].symbols || []).slice(0, 5).map(symBtn).join("")}</div>`
             : `<div class="db-empty">No daily swing setups loaded.</div>`;
         }
         case "young_ipos": {
@@ -678,6 +692,16 @@
       </div>`;
   }
 
+  function catClass(group) {
+    const g = String(group || "").toLowerCase();
+    if (g.includes("sector")) return "db-cat-sectors";
+    if (g.includes("trading")) return "db-cat-trading";
+    if (g.includes("ipo")) return "db-cat-ipos";
+    if (g.includes("linked")) return "db-cat-linked";
+    if (g.includes("news")) return "db-cat-news";
+    return "db-cat-scanner";
+  }
+
   function render(container) {
     if (!container) return;
     const tab = activeTab();
@@ -688,22 +712,30 @@
       <div class="db-wrap">
         <div class="db-head card-frame">
           <div class="db-head-left">
-            <h2 class="db-title">My Dashboard</h2>
+            <div class="db-title-row">
+              <h2 class="db-title">My Dashboard</h2>
+              ${linkedPresent ? `<span class="db-link-status"><span class="db-link-dot"></span> Linked: <span id="dbLinkedBadge">${esc(state.linkedSymbol)}</span></span>` : ""}
+            </div>
             <p class="db-sub">
-              Customize tabs and widgets (saved in this browser).
               ${linkedPresent
-                ? `Tapping a symbol updates blue-dot widgets (<b id="dbLinkedBadge">${esc(state.linkedSymbol)}</b>).`
-                : `Tapping a symbol opens the chart drawer. Add Chart/Fundamentals/Results to link in place.`}
+                ? `Tapping any symbol updates all blue-dot widgets in place.`
+                : `Personal command center saved in this browser. Add Chart, Fundamentals, or Results to link symbols.`}
             </p>
           </div>
           <div class="db-head-actions">
-            <button type="button" class="press btn-sm" id="dbThemeBtn" title="Toggle light/dark mode">${isDark ? "&#9728; Light" : "&#9790; Dark"}</button>
-            <button type="button" class="press btn-sm db-add-btn" id="dbOpenAddBtn" ${state.locked ? "disabled" : ""}>+ Widget</button>
-            <button type="button" class="press btn-sm" id="dbUndoBtn" ${undoStack.length ? "" : "disabled"}>Undo</button>
-            <button type="button" class="press btn-sm${state.locked ? " is-locked" : ""}" id="dbLockBtn">${state.locked ? "&#128274; Locked" : "&#128275; Lock"}</button>
-            <button type="button" class="press btn-sm" id="dbResetBtn">Reset</button>
-            <button type="button" class="press btn-sm" id="dbExportBtn" title="Export watchlist, journal & dashboard JSON">Export JSON</button>
-            <button type="button" class="press btn-sm" id="dbImportBtn" title="Import backup JSON with preview">Import JSON</button>
+            <div class="db-act-group">
+              <button type="button" class="press btn-sm db-add-btn" id="dbOpenAddBtn" ${state.locked ? "disabled" : ""}>+ Widget</button>
+              <button type="button" class="press btn-sm" id="dbThemeBtn" title="Toggle light/dark mode">${isDark ? "&#9728; Light" : "&#9790; Dark"}</button>
+            </div>
+            <div class="db-act-group">
+              <button type="button" class="press btn-sm" id="dbUndoBtn" ${undoStack.length ? "" : "disabled"}>Undo</button>
+              <button type="button" class="press btn-sm${state.locked ? " is-locked" : ""}" id="dbLockBtn">${state.locked ? "&#128274; Locked" : "&#128275; Lock"}</button>
+              <button type="button" class="press btn-sm" id="dbResetBtn">Reset</button>
+            </div>
+            <div class="db-act-group">
+              <button type="button" class="press btn-sm" id="dbExportBtn" title="Export watchlist, journal & dashboard JSON">Export</button>
+              <button type="button" class="press btn-sm" id="dbImportBtn" title="Import backup JSON with preview">Import</button>
+            </div>
             <input type="file" id="dbImportFile" accept=".json,application/json" hidden />
           </div>
         </div>
@@ -723,14 +755,17 @@
 
         <div class="db-grid${state.locked ? " is-locked" : ""}" id="dbGrid">
           ${tab.widgets.length ? tab.widgets.map((w, idx) => {
-            const def = DEF_MAP.get(w.type) || { title: w.type, nav: "scanner" };
+            const def = DEF_MAP.get(w.type) || { title: w.type, nav: "scanner", group: "Scanner" };
             return `
-              <article class="db-widget card-frame ${sizeSpan(w.size)}" data-id="${esc(w.id)}" data-type="${esc(w.type)}" draggable="${state.locked ? "false" : "true"}">
+              <article class="db-widget card-frame ${sizeSpan(w.size)} ${catClass(def.group)}" data-id="${esc(w.id)}" data-type="${esc(w.type)}" draggable="${state.locked ? "false" : "true"}">
                 <header class="db-w-head">
-                  <div class="db-w-title">
-                    ${def.linked ? `<span class="db-link-dot" title="Symbol-linked widget"></span>` : ""}
-                    <strong>${esc(def.title)}</strong>
-                    ${def.linked ? `<span class="db-linked-sym">${esc(state.linkedSymbol)}</span>` : ""}
+                  <div class="db-w-title-wrap">
+                    <span class="db-w-cat">${esc(def.group || "Widget")}</span>
+                    <div class="db-w-title">
+                      ${def.linked ? `<span class="db-link-dot" title="Symbol-linked widget"></span>` : ""}
+                      <strong>${esc(def.title)}</strong>
+                      ${def.linked ? `<span class="db-linked-sym">${esc(state.linkedSymbol)}</span>` : ""}
+                    </div>
                   </div>
                   <div class="db-w-ctrl">
                     ${state.locked ? "" : `
