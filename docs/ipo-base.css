@@ -834,6 +834,69 @@
   line-height: 1.55;
 }
 
+.ipol-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ipol-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .ipol-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ipol-row-compact {
+  padding: 7px 10px;
+  gap: 3px;
+}
+
+.ipol-row-compact .ipol-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ipol-row-compact .ipol-metric {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ipol-row-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
+  padding-left: 24px;
+}
+
+.ipol-row-sub .ipol-ind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ipol-row-sub .ipol-date {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ipob-disclaimer-slim {
+  padding: 6px 12px;
+  font-size: 11.5px;
+}
+
 /* Update-only: High Priority Recent IPOs section & badges */
 .ipob-hp-section {
   background: var(--surface);

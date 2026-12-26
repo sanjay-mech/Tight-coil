@@ -347,7 +347,7 @@
       const rows = data.lists[def.key] || [];
       if (!rows.length) return ""; // Hide empty card
       const expanded = Boolean(state.listExpanded[def.key]);
-      const limit = 12;
+      const limit = 10;
       const shown = expanded ? rows : rows.slice(0, limit);
       const hasMore = rows.length > limit;
       return `
@@ -361,28 +361,29 @@
               </h3>
               <p class="ipol-sub">${esc(def.subtitle)}</p>
             </div>
-            ${hasMore ? `<button type="button" class="ipol-more-btn" data-ipol-toggle="${def.key}">${expanded ? "Show fewer" : `Show all (${rows.length})`}</button>` : ""}
+            ${hasMore ? `<button type="button" class="ipol-more-btn" data-ipol-toggle="${def.key}">${expanded ? "Show fewer" : `All (${rows.length})`}</button>` : ""}
           </div>
           <div class="ipol-rows">
             ${shown.map((r) => {
               const up = String(r.symbol || "").toUpperCase();
               const isStar = starred.has(up);
-              const vsTxt = r.vs_listing_pct != null ? `${r.vs_listing_pct >= 0 ? "+" : ""}${fmtNum(r.vs_listing_pct, 1)}% vs list` : "";
-              const rngTxt = r.range_10d_pct != null ? `${fmtNum(r.range_10d_pct, 1)}% 10d rng` : "";
-              const offTxt = r.off_high_pct != null ? `${fmtNum(r.off_high_pct, 1)}% off high` : "";
+              const vsTxt = r.vs_listing_pct != null ? `${r.vs_listing_pct >= 0 ? "+" : ""}${fmtNum(r.vs_listing_pct, 1)}%` : "";
+              const rngTxt = r.range_10d_pct != null ? `${fmtNum(r.range_10d_pct, 1)}% rng` : "";
+              const offTxt = r.off_high_pct != null ? `${fmtNum(r.off_high_pct, 1)}% off` : "";
               const metricTxt = def.key === "avoid" ? vsTxt : def.key === "ready" ? [vsTxt, rngTxt].filter(Boolean).join(" · ") : [vsTxt, offTxt].filter(Boolean).join(" · ");
               const badges = renderIpoListBadges(r);
               return `
-                <div class="ipol-row">
+                <div class="ipol-row ipol-row-compact">
                   <div class="ipol-row-top">
                     <button type="button" class="star-btn${isStar ? " starred" : ""}" data-ipol-star="${esc(up)}" aria-pressed="${isStar ? "true" : "false"}" aria-label="Star ${esc(up)}">${isStar ? "&#9733;" : "&#9734;"}</button>
                     <button type="button" class="ipol-sym-btn" data-ipol-sym="${esc(up)}">${esc(up)}</button>
-                    ${r.industry ? `<span class="ipol-ind">${esc(r.industry)}</span>` : ""}
-                    <span class="ipol-date">Listed ${esc(r.listing_date_label || r.listing_date || "N/A")}</span>
                     <span class="ipol-metric ipob-mono">${esc(metricTxt)}</span>
                   </div>
+                  <div class="ipol-row-sub">
+                    ${r.industry ? `<span class="ipol-ind">${esc(r.industry)}</span>` : ""}
+                    <span class="ipol-date">${esc(r.listing_date_label || r.listing_date || "N/A")}</span>
+                  </div>
                   ${badges ? `<div class="ipol-badges">${badges}</div>` : ""}
-                  <div class="ipol-note">${esc(r.note || "")}</div>
                 </div>`;
             }).join("")}
           </div>
@@ -397,10 +398,10 @@
       <div class="ipol-wrap">
         <div class="ipol-meta-bar">
           <strong>Young IPO Lists (&lt; 1 Year)</strong>
-          <span>${data.universe_evaluated || 0} evaluated &middot; Last updated: ${esc(data.updated_at_ist || data.asof || "N/A")}</span>
+          <span>${data.universe_evaluated || 0} evaluated &middot; Tight 10d range view (separate from &le; 2M Base Scanner) &middot; Updated ${esc(data.updated_at_ist || data.asof || "N/A")}</span>
         </div>
         ${renderChangesBox(data)}
-        ${cards}
+        <div class="ipol-grid">${cards}</div>
       </div>`;
   }
 
@@ -1292,6 +1293,10 @@
         ? "Listing dates: NSE EQUITY_L.csv"
         : "Listing dates: first cached bar (refresh NSE meta for exact listing dates)";
 
+    const listCounts = state.ipoLists?.lists
+      ? (state.ipoLists.lists.avoid?.length || 0) + (state.ipoLists.lists.ready?.length || 0) + (state.ipoLists.lists.watch?.length || 0)
+      : 0;
+
     container.innerHTML = `
       <div class="ipob-wrap">
         <div class="ipob-header">
@@ -1308,11 +1313,18 @@
           </div>
           <div class="ipob-meta">
             <div>Updated: ${esc(state.summary.generated_at_ist || "—")}</div>
-            <div>${esc(state.summary.data_source || "")}</div>
             <div>${esc(listingNote)}</div>
           </div>
         </div>
 
+        <div class="ipob-subtabs">
+          <button type="button" class="ipob-subtab ${state.activeTab === "scanner" ? "active" : ""}" data-tab="scanner">Base Scanner (${state.summary.universe_count || 0})</button>
+          <button type="button" class="ipob-subtab ${state.activeTab === "lists" ? "active" : ""}" data-tab="lists">Young IPO Lists (${listCounts})</button>
+          <button type="button" class="ipob-subtab ${state.activeTab === "backtest" ? "active" : ""}" data-tab="backtest">Backtest (${(state.summary.backtest_signals || []).length})</button>
+          <button type="button" class="ipob-subtab ${state.activeTab === "how" ? "active" : ""}" data-tab="how">How this works</button>
+        </div>
+
+        ${state.activeTab === "scanner" ? `
         <div class="ipob-kpis">
           ${[
             ["ALL", "Tracked", state.summary.universe_count || 0],
@@ -1326,21 +1338,19 @@
               <div class="ipob-kpi-label">${esc(lbl)}</div>
               <div class="ipob-kpi-val">${val}</div>
             </button>`).join("")}
+        </div>` : ""}
+
+        <div class="ipob-disclaimer ipob-disclaimer-slim">
+          <strong>Education only, not investment advice, not SEBI-registered.</strong> Gaps can cause losses larger than the planned stop.
         </div>
 
-        <div class="ipob-subtabs">
-          <button type="button" class="ipob-subtab ${state.activeTab === "scanner" ? "active" : ""}" data-tab="scanner">Scanner</button>
-          <button type="button" class="ipob-subtab ${state.activeTab === "backtest" ? "active" : ""}" data-tab="backtest">Backtest (${(state.summary.backtest_signals || []).length})</button>
-          <button type="button" class="ipob-subtab ${state.activeTab === "how" ? "active" : ""}" data-tab="how">How this works</button>
-        </div>
-
-        <div class="ipob-disclaimer">
-          <strong>Education only, not investment advice, not SEBI-registered.</strong> Stop losses are not guaranteed; overnight gaps or fast moves can cause losses larger than the planned stop.
-        </div>
-
-        ${state.activeTab === "scanner" ? renderIpoListsSection() : ""}
-
-        ${state.activeTab === "scanner" ? renderScannerTab() : state.activeTab === "backtest" ? renderBacktestTab() : renderHowItWorksTab()}
+        ${state.activeTab === "scanner"
+          ? renderScannerTab()
+          : state.activeTab === "lists"
+            ? renderIpoListsSection()
+            : state.activeTab === "backtest"
+              ? renderBacktestTab()
+              : renderHowItWorksTab()}
       </div>
     `;
 
