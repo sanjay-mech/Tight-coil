@@ -486,13 +486,21 @@ class TelegramAlertRouter:
 
 
 def is_authorized_bearer(auth_header: Optional[str], admin_secret: str) -> bool:
-    """Constant-time Bearer token check for server-side admin endpoints."""
+    """Constant-time Bearer token check for server-side admin endpoints (ASCII-safe, fail-closed)."""
     if not admin_secret or not auth_header:
         return False
     parts = str(auth_header).strip().split(" ", 1)
     if len(parts) != 2 or parts[0].lower() != "bearer":
         return False
-    return hmac.compare_digest(parts[1].strip(), admin_secret)
+    token = parts[1].strip()
+    if not token or len(token) > 512:
+        return False
+    try:
+        token_b = token.encode("ascii")
+        secret_b = str(admin_secret).encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(token_b, secret_b)
 
 
 def build_admin_realtime_payload(

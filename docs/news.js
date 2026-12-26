@@ -21,6 +21,23 @@
       .replace(/"/g, "&quot;");
   }
 
+  function safeHttpsUrl(raw) {
+    try {
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      const u = new URL(s);
+      if (u.protocol !== "https:") return "";
+      return u.href;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function safeInt(v, fallback) {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : (fallback || 0);
+  }
+
   function getStarred() {
     try {
       const arr = JSON.parse(localStorage.getItem(STARRED_KEY) || "[]");
@@ -143,7 +160,7 @@
         <div class="nw-card nw-header">
           <div>
             <h2 class="nw-title">NSE Filings News</h2>
-            <p class="nw-sub">Last ${d.lookback_days || 10} days of official NSE corporate announcements, newest first, duplicates removed.</p>
+            <p class="nw-sub">Last ${safeInt(d.lookback_days, 10)} days of official NSE corporate announcements, newest first, duplicates removed.</p>
           </div>
           <div class="nw-meta">
             <div>Source: ${esc(d.source || "NSE")}</div>
@@ -157,10 +174,10 @@
 
         <div class="nw-tabs" role="tablist">
           ${[
-            ["ipos", "IPOs", (counts.ipos && counts.ipos.all) || 0],
-            ["swing", "Swing setups", (counts.swing && counts.swing.all) || 0],
-            ["weekly", "Weekly setups", (counts.weekly && counts.weekly.all) || 0],
-            ["media", "Media (Google News)", state.mediaItems.length],
+            ["ipos", "IPOs", safeInt(counts.ipos && counts.ipos.all, 0)],
+            ["swing", "Swing setups", safeInt(counts.swing && counts.swing.all, 0)],
+            ["weekly", "Weekly setups", safeInt(counts.weekly && counts.weekly.all, 0)],
+            ["media", "Media (Google News)", safeInt(state.mediaItems.length, 0)],
           ].map(([k, lbl, n]) => `
             <button type="button" class="press nw-tab${state.activeTab === k ? " active" : ""}" data-nw-tab="${k}" role="tab" aria-selected="${state.activeTab === k}">
               ${esc(lbl)} <span class="nw-tab-cnt">${n}</span>
@@ -186,7 +203,7 @@
                 ${c.ai_summary
                   ? `<div class="nw-ai-summary"><span class="nw-ai-tag">AI</span>${esc(c.ai_summary)}</div>`
                   : (c.description ? `<div class="nw-hi-desc">${esc(c.description.slice(0, 140))}${c.description.length > 140 ? "…" : ""}</div>` : "")}
-                ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" class="nw-link" style="margin-left:0;">Original filing &nearr;</a>` : ""}
+                ${safeHttpsUrl(c.url) ? `<a href="${esc(safeHttpsUrl(c.url))}" target="_blank" rel="noopener noreferrer" class="nw-link" style="margin-left:0;">Original filing &nearr;</a>` : ""}
               </div>`;
           };
           return `
@@ -242,7 +259,7 @@
                 <div class="nw-item-foot">
                   ${c.industry ? `<span class="nw-ind">${esc(c.industry)}</span>` : ""}
                   ${c.matched_keyword ? `<span class="nw-kw">Auto-tag keyword: &ldquo;${esc(c.matched_keyword)}&rdquo;</span>` : ""}
-                  ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" class="nw-link">${c.is_media ? "Read article" : "Read the filing"} &nearr;</a>` : ""}
+                  ${safeHttpsUrl(c.url) ? `<a href="${esc(safeHttpsUrl(c.url))}" target="_blank" rel="noopener noreferrer" class="nw-link">${c.is_media ? "Read article" : "Read the filing"} &nearr;</a>` : ""}
                 </div>
               </article>`;
           }).join("") : `<div class="nw-card nw-empty">No filings match your selected filter.</div>`}

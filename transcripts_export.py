@@ -59,13 +59,36 @@ _KEY_LINE_RE = re.compile("|".join(KEY_LINE_PATTERNS), re.IGNORECASE)
 _NUM_RE = re.compile(r"\d")
 
 
+def _is_allowed_nse_pdf_url(raw_url: Any) -> bool:
+    """Allow only HTTPS PDF URLs hosted on official nseindia.com domains (SSRF guard)."""
+    from urllib.parse import urlparse
+    s = str(raw_url or "").strip()
+    if not s:
+        return False
+    try:
+        u = urlparse(s)
+    except Exception:
+        return False
+    if u.scheme.lower() != "https":
+        return False
+    host = (u.hostname or "").lower()
+    if host != "nseindia.com" and not host.endswith(".nseindia.com"):
+        return False
+    return u.path.lower().endswith(".pdf")
+
+
 def _parse_an_date(raw: Any) -> Optional[dt.date]:
     s = str(raw or "").strip()
     if not s:
         return None
-    for fmt in ("%d-%b-%Y %H:%M:%S", "%d-%b-%Y %H:%M", "%d-%b-%Y", "%Y-%m-%d"):
+    for fmt, slen in (
+        ("%d-%b-%Y %H:%M:%S", 20),
+        ("%d-%b-%Y %H:%M", 17),
+        ("%d-%b-%Y", 11),
+        ("%Y-%m-%d", 10),
+    ):
         try:
-            return dt.datetime.strptime(s[: len(fmt) + 2].strip(), fmt).date()
+            return dt.datetime.strptime(s[:slen].strip(), fmt).date()
         except ValueError:
             continue
     return None
@@ -80,7 +103,7 @@ def pick_best_transcript_filing(items: List[Dict[str, Any]]) -> Optional[Dict[st
         if not isinstance(it, dict):
             continue
         url = str(it.get("attchmntFile") or "").strip()
-        if not url or not url.lower().endswith(".pdf"):
+        if not _is_allowed_nse_pdf_url(url):
             continue
         subj = str(it.get("desc") or it.get("subject") or "").lower()
         body = str(it.get("attchmntText") or "").lower()
@@ -361,15 +384,22 @@ def fetch_symbol_transcript(
     pdf_url = picked["url"]
     if not pdf_url.startswith("http"):
         pdf_url = f"https://nsearchives.nseindia.com/{pdf_url.lstrip('/')}"
+    if not _is_allowed_nse_pdf_url(pdf_url):
+        log.warning("Rejected disallowed transcript PDF URL for %s", sym)
+        return None
 
     try:
-        pr = sess.get(pdf_url, timeout=timeout, stream=True)
+        pr = sess.get(pdf_url, timeout=timeout, stream=True, allow_redirects=False)
+        if pr.status_code in (301, 302, 303, 307, 308):
+            raise ValueError("Unexpected redirect on transcript PDF")
         pr.raise_for_status()
         buf = bytearray()
         for chunk in pr.iter_content(chunk_size=65536):
             buf.extend(chunk)
             if len(buf) > MAX_PDF_BYTES:
-                break
+                raise ValueError("Transcript PDF exceeds size cap")
+        if not bytes(buf).startswith(b"%PDF"):
+            raise ValueError("Response is not a valid PDF")
         text = extract_text_from_pdf_bytes(bytes(buf))
     except Exception as exc:
         log.warning("NSE transcript PDF download failed for %s (%s)", sym, exc)

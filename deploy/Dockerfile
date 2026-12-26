@@ -10,7 +10,7 @@ WORKDIR /app
 COPY requirements-ci.txt /app/requirements-ci.txt
 RUN pip install --no-cache-dir -r /app/requirements-ci.txt
 
-COPY admin_realtime.py market_data_layer.py providers.py screener.py snapshot_pipeline.py instrument_master.py nse_holidays.json live_universe_config.json /app/
+COPY admin_realtime.py market_data_layer.py providers.py screener.py screener_backtest.py snapshot_pipeline.py instrument_master.py observability.py nse_holidays.json live_universe_config.json /app/
 
 RUN useradd --create-home --shell /bin/bash appuser && chown -R appuser:appuser /app
 USER appuser

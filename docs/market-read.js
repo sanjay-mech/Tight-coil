@@ -12,7 +12,9 @@
   var RM = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function fd(s) { var p = s.split('-'); return p[2] + '/' + p[1] + '/' + p[0].slice(2); }
+  function safeTone(t) { return Object.prototype.hasOwnProperty.call(TONES, t) ? t : 'mixed'; }
+  function safeRangeN(n) { var v = Math.floor(Number(n)); return Number.isFinite(v) && v >= 1 && v <= 250 ? v : null; }
+  function fd(s) { var p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0].slice(2) : ''; }
   function node(cls, html) { var e = document.createElement('section'); e.className = cls; e.innerHTML = html; return e; }
 
   function collapse(card) {
@@ -30,17 +32,19 @@
     var i = 0;
 
     if (data.read) {
-      var r = data.read, card = node('mr-card mr-read t-' + esc(r.tone || 'mixed'),
-        '<div class="mr-top"><span class="mr-pill"><i></i>' + esc(r.label || TONES[r.tone] || 'Mixed') + '</span>' +
+      var r = data.read, rt = safeTone(r.tone), card = node('mr-card mr-read t-' + rt,
+        '<div class="mr-top"><span class="mr-pill"><i></i>' + esc(r.label || TONES[rt] || 'Mixed') + '</span>' +
         '<button type="button" class="mr-hide" aria-expanded="true">Hide</button></div>' +
         '<div class="mr-body"><div class="mr-in"><p class="mr-lede">' + esc(r.text || '') + '</p></div></div>');
       card.style.setProperty('--i', i++); collapse(card); root.appendChild(card);
     }
 
-    var H = data.history, days = H && H.days;
+    var H = data.history, days = H && Array.isArray(H.days) ? H.days : null;
     if (!days || !days.length) return;
-    var ranges = H.ranges || [{ n: 63, l: '3 months' }, { n: 126, l: '6 months' }, { n: 250, l: '1 year' }];
-    var cur = ranges.filter(function (x) { return x.n === (H.start || 126); })[0] || ranges[Math.min(1, ranges.length - 1)];
+    var rawRanges = Array.isArray(H.ranges) && H.ranges.length ? H.ranges : [{ n: 63, l: '3 months' }, { n: 126, l: '6 months' }, { n: 250, l: '1 year' }];
+    var ranges = rawRanges.map(function (x) { var vn = safeRangeN(x && x.n); return vn ? { n: vn, l: String(x.l || (vn + 'd')) } : null; }).filter(Boolean);
+    if (!ranges.length) ranges = [{ n: 63, l: '3 months' }, { n: 126, l: '6 months' }, { n: 250, l: '1 year' }];
+    var cur = ranges.filter(function (x) { return x.n === safeRangeN(H.start || 126); })[0] || ranges[Math.min(1, ranges.length - 1)];
 
     var hc = node('mr-card',
       '<div class="mr-top"><div class="mr-hd"><span class="mr-ic" aria-hidden="true">\u224B</span><h3 class="mr-h">How the read has changed</h3></div>' +
@@ -57,9 +61,10 @@
         thumb = hc.querySelector('.mr-thumb'), rng = hc.querySelector('.mr-rng'), view = [], sel = -1, prev = {};
 
     function text(k) {
-      var x = view[k], s = fd(x.d) + ': ' + TONES[x.t];
-      if (x.a50 != null) s += ' \u00B7 ' + x.a50 + '% above 50-day avg';
-      if (x.nh != null) s += ' \u00B7 net 1M highs ' + (x.nh > 0 ? '+' : '') + x.nh;
+      var x = view[k]; if (!x) return '';
+      var xt = safeTone(x.t), s = fd(x.d) + ': ' + TONES[xt];
+      if (x.a50 != null && Number.isFinite(Number(x.a50))) s += ' \u00B7 ' + Number(x.a50) + '% above 50-day avg';
+      if (x.nh != null && Number.isFinite(Number(x.nh))) s += ' \u00B7 net 1M highs ' + (Number(x.nh) > 0 ? '+' : '') + Number(x.nh);
       return s;
     }
     function select(k) {
@@ -80,11 +85,12 @@
     }
     function render() {
       view = days.slice(-cur.n);
-      bar.innerHTML = view.map(function (x) { return '<i class="t-' + x.t + '"></i>'; }).join('');
+      if (!view.length) return;
+      bar.innerHTML = view.map(function (x) { return '<i class="t-' + safeTone(x && x.t) + '"></i>'; }).join('');
       bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run');
       hc.querySelector('.mr-d0').textContent = fd(view[0].d);
       hc.querySelector('.mr-d1').textContent = fd(view[view.length - 1].d) + ' (latest)';
-      var c = {}; Object.keys(TONES).forEach(function (k) { c[k] = 0; }); view.forEach(function (x) { c[x.t]++; });
+      var c = {}; Object.keys(TONES).forEach(function (k) { c[k] = 0; }); view.forEach(function (x) { c[safeTone(x && x.t)]++; });
       leg.innerHTML = Object.keys(TONES).map(function (k) { return '<span><i class="t-' + k + '"></i>' + TONES[k] + ' <b data-k="' + k + '">0</b></span>'; }).join('');
       Object.keys(TONES).forEach(function (k) { count(leg.querySelector('[data-k="' + k + '"]'), c[k], prev[k] || 0); prev[k] = c[k]; });
       rng.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', +b.getAttribute('data-n') === cur.n); });
@@ -114,8 +120,12 @@
   function start() {
     var root = document.getElementById('market-read'); if (!root) return;
     var src = root.getAttribute('data-src');
-    if (src) fetch(src).then(function (r) { return r.json(); }).then(function (d) { mount(root, d); });
-    else if (window.MARKET_READ) mount(root, window.MARKET_READ);
+    if (src) {
+      fetch(src)
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) { if (d && typeof d === 'object') mount(root, d); })
+        .catch(function () { root.textContent = 'Market read unavailable.'; });
+    } else if (window.MARKET_READ) mount(root, window.MARKET_READ);
   }
   window.MarketRead = { mount: mount };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
