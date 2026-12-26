@@ -325,3 +325,57 @@ def test_ipo_base_telegram_alerts_priority_and_dedupe(tmp_path):
     )
     assert res2["sent"] is False and res2["new_count"] == 0
     assert len(sent_msgs) == 1
+
+
+def test_flat_young_ipo_meta_and_union_with_stale_list(tmp_path: Path):
+    """Flat young_ipo_meta.json listing dates must be loaded and newly listed IPOs included even if list file is stale."""
+    import datetime as dt
+    import json
+    import pandas as pd
+    from ipo_base import _load_listing_dates, export_ipo_base
+
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+    listing_dt = today - dt.timedelta(days=9)
+
+    meta_path = tmp_path / "young_ipo_meta.json"
+    meta_path.write_text(json.dumps({"LALBABA": listing_dt.isoformat()}), encoding="utf-8")
+    loaded = _load_listing_dates(meta_path)
+    assert loaded == {"LALBABA": listing_dt.isoformat()}
+
+    # Stale young_ipo_symbols.txt does NOT include LALBABA
+    list_path = tmp_path / "young_ipo_symbols.txt"
+    list_path.write_text("# empty stale list\n", encoding="utf-8")
+
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    dates = pd.date_range(end=today, periods=6, freq="B")
+    df = pd.DataFrame(
+        {
+            "Open": [530, 529, 508, 491, 492, 533],
+            "High": [545, 535, 512, 501.8, 535, 570],
+            "Low": [520, 505, 488, 485, 490, 530],
+            "Close": [539.75, 509.15, 492.6, 489.25, 529.9, 566.95],
+            "Volume": [27829750, 4161595, 1643786, 1233241, 2503514, 3502965],
+        },
+        index=dates,
+    )
+    df.to_parquet(cache_dir / "LALBABA_1d.parquet")
+
+    out_summary = tmp_path / "ipo_base_summary.json"
+    out_charts = tmp_path / "ipo_base"
+    summary = export_ipo_base(
+        list_path=list_path,
+        meta_path=meta_path,
+        cache_dir=cache_dir,
+        out_summary=out_summary,
+        out_charts_dir=out_charts,
+        fetch_missing=False,
+    )
+
+    assert summary["listing_dates_source"] == "nse_meta"
+    assert summary["added_from_meta_count"] == 1
+    syms = [r["symbol"] for r in summary["rows"]]
+    assert "LALBABA" in syms
+    lal = next(r for r in summary["rows"] if r["symbol"] == "LALBABA")
+    assert lal["listing_date"] == listing_dt.isoformat()
+    assert lal["is_fresh_ipo"] is True

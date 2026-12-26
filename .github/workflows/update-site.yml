@@ -161,8 +161,8 @@ jobs:
           git reset -- docs/data/sector/sector_map.json >/dev/null 2>&1 || true
           python companion_signals.py || true
           python sector_burst.py || true
-          python ipo_base.py --send-alerts || true
           python ipo_lists.py || true
+          python ipo_base.py --fetch-missing --send-alerts || true
           python ipo_list_performance.py || true
           python news_filings_export.py || true
           python events_export.py || true

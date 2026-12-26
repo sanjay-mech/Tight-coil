@@ -877,13 +877,59 @@ def _load_symbols(list_path: Path) -> List[str]:
 
 
 def _load_listing_dates(meta_path: Path) -> Dict[str, str]:
+    """Load symbol -> YYYY-MM-DD listing dates (supports flat dict and legacy nested format)."""
     if not meta_path.exists():
         return {}
     try:
         data = json.loads(meta_path.read_text(encoding="utf-8"))
-        return dict(data.get("listing_dates") or {})
+        if not isinstance(data, dict):
+            return {}
+        nested = data.get("listing_dates")
+        if isinstance(nested, dict):
+            return {str(k).upper(): str(v)[:10] for k, v in nested.items() if v}
+        out: Dict[str, str] = {}
+        for k, v in data.items():
+            if isinstance(v, str) and len(v) >= 10 and v[4] == "-" and v[7] == "-":
+                out[str(k).upper()] = v[:10]
+        return out
     except Exception:
         return {}
+
+
+def _fetch_missing_ipo_bars(symbol: str, cache_dir: Path, period_1d: str = "3mo", period_1h: str = "1mo") -> bool:
+    """Download real NSE bars from Yahoo Finance for a newly listed IPO missing from cache."""
+    try:
+        import yfinance as yf
+    except Exception:
+        return False
+
+    ticker = f"{symbol}.NS"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    pq_1d = cache_dir / f"{symbol}_1d.parquet"
+    pq_1h = cache_dir / f"{symbol}_1h.parquet"
+    fetched = False
+
+    try:
+        df_1d = yf.download(ticker, period=period_1d, interval="1d", progress=False, auto_adjust=False)
+        if df_1d is not None and not df_1d.empty:
+            if isinstance(df_1d.columns, pd.MultiIndex):
+                df_1d.columns = [c[0] for c in df_1d.columns]
+            df_1d.to_parquet(pq_1d)
+            fetched = True
+    except Exception:
+        pass
+
+    if fetched and not pq_1h.exists():
+        try:
+            df_1h = yf.download(ticker, period=period_1h, interval="1h", progress=False, auto_adjust=False)
+            if df_1h is not None and not df_1h.empty:
+                if isinstance(df_1h.columns, pd.MultiIndex):
+                    df_1h.columns = [c[0] for c in df_1h.columns]
+                df_1h.to_parquet(pq_1h)
+        except Exception:
+            pass
+
+    return fetched
 
 
 def export_ipo_base(
@@ -893,12 +939,32 @@ def export_ipo_base(
     cache_dir: Path = DEFAULT_CACHE_DIR,
     out_summary: Path = DEFAULT_OUT_SUMMARY,
     out_charts_dir: Path = DEFAULT_OUT_CHARTS_DIR,
+    fetch_missing: bool = False,
 ) -> Dict[str, Any]:
     """Scan all cached Young IPO daily parquets and write summary + chart JSONs."""
     cfg = load_config(config_path)
     symbols = _load_symbols(list_path)
     listing_dates = _load_listing_dates(meta_path)
     max_trading_days = int(cfg.get("max_trading_days", 42))
+    max_age_days = int(cfg.get("max_age_days", 60))
+
+    # Ensure brand-new IPOs present in NSE listing metadata (young_ipo_meta.json)
+    # are never missed even if young_ipo_symbols.txt is stale.
+    today_d = dt.datetime.now(IST).date()
+    seen_syms = set(symbols)
+    added_from_meta = 0
+    for sym_m, ld_str in sorted(listing_dates.items()):
+        if sym_m in seen_syms:
+            continue
+        try:
+            ld = dt.date.fromisoformat(ld_str[:10])
+        except ValueError:
+            continue
+        age_d = (today_d - ld).days
+        if 0 <= age_d <= max_age_days:
+            symbols.append(sym_m)
+            seen_syms.add(sym_m)
+            added_from_meta += 1
 
     out_charts_dir.mkdir(parents=True, exist_ok=True)
     out_summary.parent.mkdir(parents=True, exist_ok=True)
@@ -908,12 +974,26 @@ def export_ipo_base(
     all_signals: List[Dict[str, Any]] = []
     missing_cache = 0
     skipped_older = 0
+    fetched_missing = 0
 
     for sym in symbols:
         pq = cache_dir / f"{sym}_1d.parquet"
         pq_1h = cache_dir / f"{sym}_1h.parquet"
         bars_1d: List[Dict[str, Any]] = []
         session_day_map: Dict[str, int] = {}
+
+        if not pq.exists() and fetch_missing:
+            # Only fetch missing bars for recent IPOs (listed <= max_age_days) to stay fast.
+            ld_str = listing_dates.get(sym)
+            should_fetch = False
+            if ld_str:
+                try:
+                    age_d = (today_d - dt.date.fromisoformat(ld_str[:10])).days
+                    should_fetch = 0 <= age_d <= max_age_days
+                except ValueError:
+                    should_fetch = False
+            if should_fetch and _fetch_missing_ipo_bars(sym, cache_dir):
+                fetched_missing += 1
 
         if not pq.exists():
             missing_cache += 1
@@ -981,6 +1061,8 @@ def export_ipo_base(
         "universe_count": len(rows),
         "skipped_older_count": skipped_older,
         "missing_cache_count": missing_cache,
+        "fetched_missing_count": fetched_missing,
+        "added_from_meta_count": added_from_meta,
         "max_trading_days": max_trading_days,
         "listing_dates_source": "nse_meta" if listing_dates else "first_bar_fallback",
         "counts": counts,
@@ -1121,6 +1203,7 @@ def main() -> None:
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--out-summary", type=Path, default=DEFAULT_OUT_SUMMARY)
     parser.add_argument("--out-charts-dir", type=Path, default=DEFAULT_OUT_CHARTS_DIR)
+    parser.add_argument("--fetch-missing", action="store_true", help="Download Yahoo bars for newly listed IPOs missing from cache.")
     parser.add_argument("--send-alerts", action="store_true", help="Send deduplicated Telegram alerts for new setups.")
     parser.add_argument("--alert-state", type=Path, default=DEFAULT_ALERT_STATE_PATH)
     args = parser.parse_args()
@@ -1132,9 +1215,12 @@ def main() -> None:
         cache_dir=args.cache_dir,
         out_summary=args.out_summary,
         out_charts_dir=args.out_charts_dir,
+        fetch_missing=args.fetch_missing,
     )
     print(
         f"Exported IPO Base Setup: {summary['universe_count']} symbols | "
+        f"added_from_meta={summary.get('added_from_meta_count', 0)} "
+        f"fetched_missing={summary.get('fetched_missing_count', 0)} | "
         f"counts={summary['counts']} | backtest_signals={len(summary['backtest_signals'])}"
     )
     if args.send_alerts:
