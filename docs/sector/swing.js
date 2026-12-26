@@ -721,15 +721,17 @@
             const svgW = 680;
             const svgH = 200;
             const padL = 36;
-            const padR = 110;
-            const padT = 14;
+            const padR = 122;
+            const padT = 16;
             const padB = 26;
             const plotW = svgW - padL - padR;
             const plotH = svgH - padT - padB;
             const yP = (v) => padT + ((yMax - v) / ySpan) * plotH;
             const xP = (i, n) => (n <= 1 ? padL : padL + (i / (n - 1)) * plotW);
-            const yTicks = [yMin, Math.round((yMin + yMax) / 2), yMax];
-            if (!yTicks.includes(100) && 100 > yMin && 100 < yMax) yTicks.push(100);
+            const yStep = ySpan <= 5 ? 1 : ySpan <= 12 ? 2 : Math.ceil(ySpan / 5);
+            const yTicks = [];
+            for (let t = Math.ceil(yMin); t <= Math.floor(yMax); t += yStep) yTicks.push(t);
+            if (!yTicks.includes(100) && 100 >= yMin && 100 <= yMax) yTicks.push(100);
             yTicks.sort((a, b) => a - b);
             const fmtD = (ymd) => {
               if (!ymd) return "";
@@ -739,24 +741,52 @@
             const ipoChg = ipoArr.length ? (Number(ipoArr[ipoArr.length - 1]) - 100) : 0;
             const mainChg = mainArr.length ? (Number(mainArr[mainArr.length - 1]) - 100) : 0;
 
+            const lineDefs = [
+              { arr: ipoArr, col: "#c2590a", name: "IPO stocks", lbl: `IPO stocks ${ipoChg >= 0 ? "+" : ""}${fmtNum(ipoChg, 1)}%` },
+              { arr: mainArr, col: "#2563eb", name: "Main board", lbl: `Main board ${mainChg >= 0 ? "+" : ""}${fmtNum(mainChg, 1)}%` },
+            ].filter((l) => l.arr.length >= 2).map((l) => {
+              const lx = xP(l.arr.length - 1, l.arr.length);
+              const ly = yP(Number(l.arr[l.arr.length - 1]));
+              return { ...l, lx, ly, labelY: ly };
+            });
+
+            // Prevent overlapping end labels with minimum vertical separation
+            const minGap = 15;
+            const sortedLbls = [...lineDefs].sort((a, b) => a.labelY - b.labelY);
+            for (let i = 1; i < sortedLbls.length; i++) {
+              if (sortedLbls[i].labelY - sortedLbls[i - 1].labelY < minGap) {
+                sortedLbls[i].labelY = sortedLbls[i - 1].labelY + minGap;
+              }
+            }
+            const maxLblY = padT + plotH;
+            if (sortedLbls.length && sortedLbls[sortedLbls.length - 1].labelY > maxLblY) {
+              const shift = sortedLbls[sortedLbls.length - 1].labelY - maxLblY;
+              sortedLbls.forEach((s) => { s.labelY -= shift; });
+            }
+
             const ipoChartSvg = iDates.length >= 2 ? `
               <svg viewBox="0 0 ${svgW} ${svgH}" class="sw-flow-svg" role="img" aria-label="1-month IPO vs Main board performance starting at 100">
                 ${yTicks.map((t) => {
                   const y = yP(t).toFixed(1);
-                  return `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--edge)" stroke-width="1" ${t === 100 ? 'stroke-dasharray="3 3"' : 'opacity="0.4"'} />
-                    <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${t}</text>`;
+                  return `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--edge)" stroke-width="1" ${t === 100 ? 'stroke-dasharray="4 4" opacity="0.7"' : 'opacity="0.16"'} />
+                    <text x="${padL - 7}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${t}</text>`;
                 }).join("")}
-                ${[
-                  { arr: ipoArr, col: "#c2590a", lbl: `IPO stocks ${ipoChg >= 0 ? "+" : ""}${fmtNum(ipoChg, 1)}%` },
-                  { arr: mainArr, col: "#2563eb", lbl: `Main board ${mainChg >= 0 ? "+" : ""}${fmtNum(mainChg, 1)}%` },
-                ].map((line) => {
-                  if (line.arr.length < 2) return "";
+                ${lineDefs.map((line) => {
                   const pts = line.arr.map((v, i) => `${xP(i, line.arr.length).toFixed(1)},${yP(Number(v)).toFixed(1)}`).join(" ");
-                  const lx = xP(line.arr.length - 1, line.arr.length).toFixed(1);
-                  const ly = yP(Number(line.arr[line.arr.length - 1])).toFixed(1);
-                  return `<polyline fill="none" stroke="${line.col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
-                    <circle cx="${lx}" cy="${ly}" r="3" fill="${line.col}" />
-                    <text x="${Number(lx) + 6}" y="${Number(ly) + 3}" font-size="10" font-weight="600" fill="${line.col}">${esc(line.lbl)}</text>`;
+                  const hoverPts = line.arr.map((v, i) => {
+                    const cx = xP(i, line.arr.length).toFixed(1);
+                    const cy = yP(Number(v)).toFixed(1);
+                    const chg = Number(v) - 100;
+                    return `<circle cx="${cx}" cy="${cy}" r="5" fill="transparent"><title>${esc(fmtD(iDates[i]))} · ${esc(line.name)}: ${chg >= 0 ? "+" : ""}${fmtNum(chg, 1)}% (${fmtNum(v, 1)})</title></circle>`;
+                  }).join("");
+                  const tickLine = Math.abs(line.labelY - line.ly) > 1.5
+                    ? `<line x1="${(line.lx + 3).toFixed(1)}" y1="${line.ly.toFixed(1)}" x2="${(line.lx + 9).toFixed(1)}" y2="${line.labelY.toFixed(1)}" stroke="${line.col}" stroke-width="1" opacity="0.6" />`
+                    : "";
+                  return `<polyline fill="none" stroke="${line.col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+                    ${hoverPts}
+                    <circle cx="${line.lx.toFixed(1)}" cy="${line.ly.toFixed(1)}" r="3.4" fill="${line.col}" />
+                    ${tickLine}
+                    <text x="${(line.lx + 11).toFixed(1)}" y="${(line.labelY + 3.5).toFixed(1)}" font-size="10.5" font-weight="700" fill="${line.col}">${esc(line.lbl)}</text>`;
                 }).join("")}
                 <text x="${padL}" y="${svgH - 6}" text-anchor="start" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[0]))}</text>
                 <text x="${padL + plotW / 2}" y="${svgH - 6}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[Math.floor(iDates.length / 2)]))}</text>
