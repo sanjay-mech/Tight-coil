@@ -476,35 +476,67 @@ def _format_backtest_section(
                 lines.append("    No signals fired.")
                 continue
             for h in horizons:
-                ci_lo = s.get(f"ci95_{h}_lo", s[f"avg_{h}"])
-                ci_hi = s.get(f"ci95_{h}_hi", s[f"avg_{h}"])
+                h_avg = s.get(f"avg_{h}")
+                h_hit = s.get(f"hit_{h}")
+                h_med = s.get(f"med_{h}")
+                b_avg = b.get(f"avg_{h}")
+                b_hit = b.get(f"hit_{h}")
+                b_med = b.get(f"med_{h}")
+                if h_avg is None or h_hit is None or h_med is None:
+                    lines.append(f"    +{h:>2d}b | Signal: N/A (insufficient data)")
+                    continue
+                ci_lo = s.get(f"ci95_{h}_lo")
+                ci_hi = s.get(f"ci95_{h}_hi")
+                ci_str = f"[{ci_lo:+.2f}%,{ci_hi:+.2f}%]" if (ci_lo is not None and ci_hi is not None) else "[N/A]"
                 extra_parts: List[str] = []
-                if f"excess_avg_{h}" in s:
+                if s.get(f"excess_avg_{h}") is not None:
                     has_nifty = True
                     extra_parts.append(f"vsNifty={s[f'excess_avg_{h}']:+.2f}%")
-                if f"excl_gap_avg_{h}" in s:
+                if s.get(f"excl_gap_avg_{h}") is not None:
                     extra_parts.append(f"ExclGap={s[f'excl_gap_avg_{h}']:+.2f}%")
                 extra = f" | {' '.join(extra_parts)}" if extra_parts else ""
-                lines.append(
-                    f"    +{h:>2d}b | Signal: hit={s[f'hit_{h}']:5.1f}% avg={s[f'avg_{h}']:+6.2f}% "
-                    f"(CI95=[{ci_lo:+.2f}%,{ci_hi:+.2f}%]) med={s[f'med_{h}']:+6.2f}% "
-                    f"|| Baseline ({b['count']}): hit={b[f'hit_{h}']:5.1f}% avg={b[f'avg_{h}']:+6.2f}% med={b[f'med_{h}']:+6.2f}%{extra}"
+                base_str = (
+                    f"hit={b_hit:5.1f}% avg={b_avg:+6.2f}% med={b_med:+6.2f}%"
+                    if (b_avg is not None and b_hit is not None and b_med is not None)
+                    else "N/A"
                 )
-            lines.append(
-                f"    10b MaxDD | Signal avg={s['avg_mdd_10']:+6.2f}% med={s['med_mdd_10']:+6.2f}% "
-                f"|| Baseline avg={b['avg_mdd_10']:+6.2f}% med={b['med_mdd_10']:+6.2f}%"
-            )
+                lines.append(
+                    f"    +{h:>2d}b | Signal: hit={h_hit:5.1f}% avg={h_avg:+6.2f}% "
+                    f"(CI95={ci_str}) med={h_med:+6.2f}% "
+                    f"|| Baseline ({b['count']}): {base_str}{extra}"
+                )
+            max_h_lbl = max(horizons) if horizons else 10
+            s_mdd_a = s.get("avg_mdd_10")
+            s_mdd_m = s.get("med_mdd_10")
+            b_mdd_a = b.get("avg_mdd_10")
+            b_mdd_m = b.get("med_mdd_10")
+            if s_mdd_a is not None and s_mdd_m is not None and b_mdd_a is not None and b_mdd_m is not None:
+                lines.append(
+                    f"    {max_h_lbl}b MAE | Signal avg={s_mdd_a:+6.2f}% med={s_mdd_m:+6.2f}% "
+                    f"|| Baseline avg={b_mdd_a:+6.2f}% med={b_mdd_m:+6.2f}%"
+                )
 
         with_s = variant_summaries["With Coil Rules"]["signal"]
         no_s = variant_summaries["Without Coil Rules"]["signal"]
-        if with_s["count"] > 0 and no_s["count"] > 0:
-            diff_avg5 = with_s["avg_5"] - no_s["avg_5"]
-            diff_hit5 = with_s["hit_5"] - no_s["hit_5"]
-            diff_mdd = with_s["avg_mdd_10"] - no_s["avg_mdd_10"]
-            verdict = "IMPROVED" if (diff_avg5 > 0 and diff_hit5 >= 0) else "MIXED/DID NOT IMPROVE"
+        comp_h = 5 if 5 in horizons else (horizons[0] if horizons else None)
+        if (
+            comp_h is not None
+            and with_s["count"] > 0
+            and no_s["count"] > 0
+            and with_s.get(f"avg_{comp_h}") is not None
+            and no_s.get(f"avg_{comp_h}") is not None
+            and with_s.get(f"hit_{comp_h}") is not None
+            and no_s.get(f"hit_{comp_h}") is not None
+        ):
+            diff_avg = with_s[f"avg_{comp_h}"] - no_s[f"avg_{comp_h}"]
+            diff_hit = with_s[f"hit_{comp_h}"] - no_s[f"hit_{comp_h}"]
+            w_mdd = with_s.get("avg_mdd_10")
+            n_mdd = no_s.get("avg_mdd_10")
+            diff_mdd = (w_mdd - n_mdd) if (w_mdd is not None and n_mdd is not None) else 0.0
+            verdict = "IMPROVED" if (diff_avg > 0 and diff_hit >= 0) else "MIXED/DID NOT IMPROVE"
             lines.append(
-                f"  Coil Rule Impact (5-bar): {verdict} "
-                f"(avg5 {diff_avg5:+.2f}%, hit5 {diff_hit5:+.1f}%, avg10b_MDD {diff_mdd:+.2f}%)"
+                f"  Coil Rule Impact ({comp_h}-bar): {verdict} "
+                f"(avg{comp_h} {diff_avg:+.2f}%, hit{comp_h} {diff_hit:+.1f}%, avgMAE {diff_mdd:+.2f}%)"
             )
     if not has_nifty:
         lines.append("  Benchmark: Nifty 50 (^NSEI) unavailable — excess return skipped.")

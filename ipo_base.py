@@ -980,7 +980,11 @@ def export_ipo_base(
     skipped_older = 0
     fetched_missing = 0
 
+    import re as _re
     for sym in symbols:
+        if not _re.fullmatch(r"[A-Z0-9&_-]{1,20}", str(sym or "").strip().upper()):
+            missing_cache += 1
+            continue
         pq = cache_dir / f"{sym}_1d.parquet"
         pq_1h = cache_dir / f"{sym}_1h.parquet"
         bars_1d: List[Dict[str, Any]] = []
@@ -1095,7 +1099,8 @@ def _alert_key(row: Dict[str, Any]) -> str:
 
 
 def _format_alert_row(r: Dict[str, Any], icon: str) -> str:
-    sym = str(r.get("symbol") or "").upper()
+    import html as _html
+    sym = _html.escape(str(r.get("symbol") or "").upper(), quote=True)
     day_badge = r.get("day_badge") or (f"Day {r['trading_day']}" if r.get("trading_day") else "")
     entry = f"₹{r['entry']:.2f}" if r.get("entry") is not None else "—"
     stop = f"₹{r['stop']:.2f}" if r.get("stop") is not None else "—"
@@ -1111,7 +1116,7 @@ def _format_alert_row(r: Dict[str, Any], icon: str) -> str:
         flags.append("Caution")
     if r.get("risk_label"):
         flags.append("Short history")
-    meta = " · ".join(x for x in [day_badge, f"Drop {drop}", q_lbl, *flags] if x)
+    meta = _html.escape(" · ".join(x for x in [day_badge, f"Drop {drop}", q_lbl, *flags] if x), quote=True)
     return f"{icon} <b>{sym}</b> | Entry {entry} | Stop {stop}\n   <i>{meta}</i>"
 
 
@@ -1122,10 +1127,11 @@ def format_ipo_base_telegram_message(
     asof_label: str = "",
 ) -> str:
     """Build concise HTML Telegram message for new IPO Base signals (Fresh IPOs first)."""
+    import html as _html
     div = "━━━━━━━━━━━━━━━━"
     lines = ["📊 <b>IPO Base Setup Alerts</b>"]
     if asof_label:
-        lines.append(f"📅 <i>{asof_label}</i>")
+        lines.append(f"📅 <i>{_html.escape(str(asof_label), quote=True)}</i>")
     lines.append(div)
     if fresh_triggered:
         lines.append(f"\n🚨 <b>Fresh IPO Breakouts · Day ≤ 21 ({len(fresh_triggered)})</b>")
