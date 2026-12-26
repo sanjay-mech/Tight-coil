@@ -332,10 +332,15 @@ def format_daily_summary_message(
     d = _safe_date(trading_date)
     date_label = d.strftime("%d %b %Y") if d else trading_date
 
-    lines: List[str] = [f"<b>TradeMatrix Daily Summary · {html.escape(date_label)}</b>"]
+    div = "━━━━━━━━━━━━━━━━"
+    lines: List[str] = [
+        f"📊 <b>TradeMatrix · Daily Market Wrap</b>",
+        f"📅 <i>{html.escape(date_label)}</i>",
+        div,
+    ]
 
     # 1. New breakouts
-    lines.append(f"\n<b>▲ New Breakouts ({len(breakouts)})</b>")
+    lines.append(f"\n🚀 <b>New Breakouts ({len(breakouts)})</b>")
     if breakouts:
         for r in breakouts[:max_n]:
             sym = html.escape(r["symbol"])
@@ -348,32 +353,32 @@ def format_daily_summary_message(
             if r.get("rvol_ratio") is not None:
                 parts.append(f"{float(r['rvol_ratio']):.1f}x vol")
             if r.get("is_tight_coil"):
-                parts.append("coil")
-            lines.append(f"• <b>{sym}</b> — {html.escape(' · '.join(parts))}")
+                parts.append("🎯 coil")
+            lines.append(f"  • <b>{sym}</b> — {html.escape(' · '.join(parts))}")
         extra = len(breakouts) - max_n
         if extra > 0:
-            lines.append(f"  <i>+{extra} more on site</i>")
+            lines.append(f"  <i>➕ {extra} more on TradeMatrix</i>")
     else:
-        lines.append("• None triggered today.")
+        lines.append("  • <i>None triggered today.</i>")
 
     # 2. IPOs that moved into Ready
-    lines.append(f"\n<b>● IPOs Moved to Ready ({len(moved_ready)})</b>")
+    lines.append(f"\n🟢 <b>IPOs Moved to Ready ({len(moved_ready)})</b>")
     if ready_is_first_day:
-        lines.append("• First-day baseline saved (changes start next session).")
+        lines.append("  • <i>First-day baseline saved (changes start next session).</i>")
     elif moved_ready:
         for r in moved_ready[:max_n]:
             sym = html.escape(r["symbol"])
             close_s = f"₹{float(r['close']):.2f}" if r.get("close") is not None else "—"
             frm = str(r.get("from") or "new").title()
-            lines.append(f"• <b>{sym}</b> — {html.escape(f'{frm} → Ready · {close_s}')}")
+            lines.append(f"  • <b>{sym}</b> — {html.escape(f'{frm} → Ready · {close_s}')}")
         extra = len(moved_ready) - max_n
         if extra > 0:
-            lines.append(f"  <i>+{extra} more on site</i>")
+            lines.append(f"  <i>➕ {extra} more on TradeMatrix</i>")
     else:
-        lines.append("• None moved into Ready today.")
+        lines.append("  • <i>None moved into Ready today.</i>")
 
     # 3. Negative filings
-    lines.append(f"\n<b>▼ Negative Filings ({len(neg_filings)})</b>")
+    lines.append(f"\n🔴 <b>Negative Filings ({len(neg_filings)})</b>")
     if neg_filings:
         for r in neg_filings[:max_n]:
             sym = html.escape(r["symbol"])
@@ -383,32 +388,33 @@ def format_daily_summary_message(
                 raw_subj = f"{raw_subj} [{kw}]"
             subj = html.escape(raw_subj)
             dl = f" ({html.escape(r['date_label'])})" if r.get("date_label") else ""
-            lines.append(f"• <b>{sym}</b>{dl}: {subj}")
+            lines.append(f"  • <b>{sym}</b>{dl}: {subj}")
         extra = len(neg_filings) - max_n
         if extra > 0:
-            lines.append(f"  <i>+{extra} more on site</i>")
+            lines.append(f"  <i>➕ {extra} more on TradeMatrix</i>")
     else:
-        lines.append("• None in the recent window.")
+        lines.append("  • <i>None in the recent window.</i>")
 
     # 3b. F&O Results & Events reminder (option trading / IV-crush watch)
     fno_list = fno_events or []
-    lines.append(f"\n<b>⚡ F&amp;O Events (Next 7 Days: {len(fno_list)})</b>")
+    lines.append(f"\n⚡ <b>F&amp;O Events · Next 7 Days ({len(fno_list)})</b>")
     if fno_list:
         for ev in fno_list[:max_n]:
             sym = html.escape(ev["symbol"])
             da = int(ev.get("days_away", 0))
-            when = "TODAY" if da == 0 else ("Tomorrow" if da == 1 else f"in {da}d")
+            when = "🔥 TODAY" if da == 0 else ("⏰ Tomorrow" if da == 1 else f"📅 in {da}d")
             kind = "Results" if ev.get("type") == "results" else "Lock-in"
-            lines.append(f"• <b>{sym}</b> — {html.escape(f'{kind} · {when}')}")
+            lines.append(f"  • <b>{sym}</b> — {html.escape(kind)} · {when}")
         extra = len(fno_list) - max_n
         if extra > 0:
-            lines.append(f"  <i>+{extra} more on Events calendar</i>")
+            lines.append(f"  <i>➕ {extra} more on Events calendar</i>")
     else:
-        lines.append("• None announced in the next 7 days.")
+        lines.append("  • <i>None announced in the next 7 days.</i>")
 
     # 4. Site link & mandatory notice
-    lines.append(f'\n<a href="{html.escape(site_url, quote=True)}">Open TradeMatrix →</a>')
-    lines.append(f"<i>{html.escape(disclaimer)}</i>")
+    lines.append(f"\n{div}")
+    lines.append(f'🌐 <a href="{html.escape(site_url, quote=True)}"><b>Open TradeMatrix →</b></a>')
+    lines.append(f"⚠️ <i>{html.escape(disclaimer)}</i>")
     return "\n".join(lines)
 
 

@@ -1036,18 +1036,23 @@ def format_ipo_base_telegram_message(
     asof_label: str = "",
 ) -> str:
     """Build concise HTML Telegram message for new IPO Base signals (Fresh IPOs first)."""
-    lines = ["<b>IPO Base Setup Alerts</b>" + (f" · {asof_label}" if asof_label else "")]
+    div = "━━━━━━━━━━━━━━━━"
+    lines = ["📊 <b>IPO Base Setup Alerts</b>"]
+    if asof_label:
+        lines.append(f"📅 <i>{asof_label}</i>")
+    lines.append(div)
     if fresh_triggered:
-        lines.append("\n<b>Fresh IPO Breakouts (Day ≤ 21)</b>")
-        lines.extend(_format_alert_row(r, "🚨") for r in fresh_triggered)
+        lines.append(f"\n🚨 <b>Fresh IPO Breakouts · Day ≤ 21 ({len(fresh_triggered)})</b>")
+        lines.extend(_format_alert_row(r, "🚀") for r in fresh_triggered)
     if fresh_ready:
-        lines.append("\n<b>Fresh IPOs Ready (Quiet Day)</b>")
-        lines.extend(_format_alert_row(r, "👀") for r in fresh_ready)
+        lines.append(f"\n👀 <b>Fresh IPOs Ready · Quiet Day ({len(fresh_ready)})</b>")
+        lines.extend(_format_alert_row(r, "🟢") for r in fresh_ready)
     if older_triggered:
-        lines.append("\n<b>Other IPO Base Breakouts (≤ 2M)</b>")
-        lines.extend(_format_alert_row(r, "⚡") for r in older_triggered)
-    lines.append(f'\n<a href="{IPO_BASE_SITE_URL}">Open IPO Base Scanner</a>')
-    lines.append("<i>Educational only — not investment advice.</i>")
+        lines.append(f"\n⚡ <b>Other IPO Base Breakouts · ≤ 2M ({len(older_triggered)})</b>")
+        lines.extend(_format_alert_row(r, "📈") for r in older_triggered)
+    lines.append(f"\n{div}")
+    lines.append(f'🌐 <a href="{IPO_BASE_SITE_URL}"><b>Open IPO Base Scanner →</b></a>')
+    lines.append("⚠️ <i>Educational only — not investment advice, not SEBI-registered.</i>")
     return "\n".join(lines)
 
 

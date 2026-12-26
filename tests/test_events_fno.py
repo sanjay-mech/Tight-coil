@@ -85,7 +85,7 @@ def test_telegram_daily_summary_includes_fno_reminder() -> None:
         cfg={"max_items_per_section": 8},
         fno_events=fno_7d,
     )
-    assert "F&amp;O Events (Next 7 Days: 2)" in msg
+    assert "F&amp;O Events · Next 7 Days (2)" in msg
     assert "INFY" in msg and "TODAY" in msg
     assert "TCS" in msg and "in 4d" in msg
     assert "SMALLCO" not in msg
