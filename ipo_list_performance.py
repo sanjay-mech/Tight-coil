@@ -108,6 +108,9 @@ def compute_list_performance(
         key=lambda s: str(s["date"]),
     )
 
+    valid_horizons = tuple(sorted({int(h) for h in horizons if int(h) > 0}))
+    if not valid_horizons:
+        valid_horizons = (5, 10)
     if not snaps:
         empty_sum = _summarize_returns([])
         return {
@@ -117,7 +120,7 @@ def compute_list_performance(
             "latest_snapshot_date": None,
             "note": "No snapshot history yet. Forward returns begin accumulating after the first trading-day snapshot (no backfilled data).",
             "disclaimer": "Education only, not investment advice, not SEBI-registered.",
-            "summary": {b: {"5d": empty_sum, "10d": empty_sum} for b in ("ready", "watch", "avoid")},
+            "summary": {b: {f"{h}d": empty_sum for h in valid_horizons} for b in ("ready", "watch", "avoid")},
             "entries": [],
         }
 

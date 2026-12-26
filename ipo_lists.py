@@ -220,10 +220,14 @@ def _normalize_daily_bars(df: pd.DataFrame, listing_date: Optional[dt.date]) -> 
     if not all(k in cols for k in ("high", "low", "close")):
         return []
     out: List[Dict[str, Any]] = []
+    seen_dates = set()
     for idx, row in df.iterrows():
         try:
             d = pd.Timestamp(idx).date()
         except Exception:
+            continue
+        ds = d.isoformat()
+        if ds in seen_dates:
             continue
         if listing_date and d < listing_date:
             continue
@@ -232,13 +236,20 @@ def _normalize_daily_bars(df: pd.DataFrame, listing_date: Optional[dt.date]) -> 
         cl = row[cols["close"]]
         if pd.isna(hi) or pd.isna(lo) or pd.isna(cl):
             continue
-        cl_f = float(cl)
-        if cl_f <= 0:
+        try:
+            hi_f, lo_f, cl_f = float(hi), float(lo), float(cl)
+        except (TypeError, ValueError):
             continue
+        import math as _m
+        if not all(_m.isfinite(x) and x > 0 for x in (hi_f, lo_f, cl_f)):
+            continue
+        if hi_f < lo_f or cl_f > hi_f or cl_f < lo_f:
+            continue
+        seen_dates.add(ds)
         out.append({
-            "date": d.isoformat(),
-            "high": float(hi),
-            "low": float(lo),
+            "date": ds,
+            "high": hi_f,
+            "low": lo_f,
             "close": cl_f,
         })
     out.sort(key=lambda b: b["date"])
@@ -265,14 +276,17 @@ def classify_ipo_stock(
     latest = bars[-1]
     latest_close = float(latest["close"])
     highest_close = max(float(b["close"]) for b in bars)
-    vs_listing_pct = round((latest_close / listing_close - 1.0) * 100.0, 2)
-    off_high_pct = round((latest_close / highest_close - 1.0) * 100.0, 2) if highest_close > 0 else 0.0
+    vs_listing_raw = (latest_close / listing_close - 1.0) * 100.0
+    off_high_raw = (latest_close / highest_close - 1.0) * 100.0 if highest_close > 0 else 0.0
+    vs_listing_pct = round(vs_listing_raw, 2)
+    off_high_pct = round(off_high_raw, 2)
 
     lookback = int(cfg.get("ready_lookback_sessions", 10))
     max_rng = float(cfg.get("ready_max_range_pct", 8.0))
     basis = str(cfg.get("ready_range_basis", "low")).lower()
     watch_pb = float(cfg.get("watch_pullback_pct", 10.0))
 
+    range_10d_raw: Optional[float] = None
     range_10d_pct: Optional[float] = None
     if len(bars) >= lookback:
         win = bars[-lookback:]
@@ -280,15 +294,16 @@ def classify_ipo_stock(
         lo_w = min(float(b["low"]) for b in win)
         denom = lo_w if basis == "low" else (hi_w if basis == "high" else latest_close)
         if denom > 0:
-            range_10d_pct = round((hi_w - lo_w) / denom * 100.0, 2)
+            range_10d_raw = (hi_w - lo_w) / denom * 100.0
+            range_10d_pct = round(range_10d_raw, 2)
 
     if latest_close < listing_close:
         bucket = "avoid"
         note = "Below its listing-day price — not swing material now."
-    elif range_10d_pct is not None and range_10d_pct <= max_rng:
+    elif range_10d_raw is not None and range_10d_raw <= max_rng:
         bucket = "ready"
         note = f"Above listing with a tight {range_10d_pct:.1f}% {lookback}-session range."
-    elif off_high_pct <= -watch_pb:
+    elif off_high_raw <= -watch_pb:
         bucket = "watch"
         note = "Above listing, but pulled back from its high. Wait for a new tight range."
     else:
@@ -600,11 +615,22 @@ def update_ipo_lists_history(
         return {"changes": changes, "history_days_count": len(snaps), "snapshot_date": snaps[-1]["date"] if snaps else None}
 
     snap_iso = snap_d.isoformat()
+    cur_items = _snapshot_items_from_lists(lists)
     cur_snap = {
         "date": snap_iso,
         "counts": {k: len(lists.get(k) or []) for k in ("avoid", "ready", "watch")},
-        "items": _snapshot_items_from_lists(lists),
+        "items": cur_items,
     }
+
+    # Guard against empty/failed payload overwriting an existing valid same-day snapshot (H-50)
+    existing_same = next((s for s in snaps if str(s["date"]) == snap_iso), None)
+    if existing_same is not None and (existing_same.get("items") or {}) and not cur_items:
+        log.warning("Refusing to overwrite non-empty IPO list snapshot for %s with empty payload", snap_iso)
+        return {
+            "changes": {"date": snap_iso, "skipped_empty_overwrite": True, "added": [], "removed": [], "moved": []},
+            "history_days_count": len(snaps),
+            "snapshot_date": snap_iso,
+        }
 
     # Idempotent repeat run: replace existing snapshot for snap_iso if present
     snaps = [s for s in snaps if str(s["date"]) != snap_iso]

@@ -84,7 +84,9 @@ def normalize_daily_df(df: pd.DataFrame) -> List[Dict[str, Any]]:
             continue
         if any(math.isnan(x) or math.isinf(x) for x in (o, h, l, c, v)):
             continue
-        if c <= 0 or h <= 0 or l <= 0:
+        if o <= 0 or c <= 0 or h <= 0 or l <= 0 or v < 0:
+            continue
+        if h < max(o, l, c) or l > min(o, h, c):
             continue
         seen_dates.add(date_str)
         bars.append(
@@ -94,7 +96,7 @@ def normalize_daily_df(df: pd.DataFrame) -> List[Dict[str, Any]]:
                 "high": round(h, 2),
                 "low": round(l, 2),
                 "close": round(c, 2),
-                "volume": int(round(max(v, 0.0))),
+                "volume": int(round(v)),
             }
         )
     return bars
@@ -327,6 +329,8 @@ def calculate_risk_position(
     preplaced_range = c.get("stop_preplaced_range_pct", [3.0, 4.0])
     partial_r = float(c.get("partial_exit_r", 2.0))
 
+    if not all(math.isfinite(x) for x in (capital, entry, eff_stop_pct, eff_risk_pct, stop_max, cap_pct)):
+        return {"valid": False, "error": "Inputs must be finite numbers."}
     if capital <= 0 or entry <= 0 or eff_stop_pct <= 0 or eff_risk_pct <= 0:
         return {"valid": False, "error": "Capital, entry, stop %, and risk % must be positive."}
     if eff_stop_pct > stop_max:
@@ -634,7 +638,23 @@ def scan_symbol(
         # State transitions
         if status == "Ready" and active_q_idx is not None:
             q_ev = evals[active_q_idx]
-            if b["high"] > bars[active_q_idx]["high"]:
+            if i - active_q_idx > max_ready_age:
+                status = "Forming"
+                status_reason = "Prior quiet setup expired; monitoring base"
+                active_q_idx = None
+            elif ev["base_drop_pct"] is not None and ev["base_drop_pct"] > max_drop_pct:
+                status = "Failed"
+                status_reason = f"Base broke {max_drop_pct:.0f}% limit ({ev['base_drop_pct']:.1f}%)"
+                active_q_idx = None
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "failed",
+                        "label": "Failed",
+                        "detail": status_reason,
+                    }
+                )
+            elif b["high"] > bars[active_q_idx]["high"]:
                 # Breakout triggered!
                 entry_price = round(bars[active_q_idx]["high"], 2)
                 stop_price = round(entry_price * (1.0 - stop_default_pct / 100.0), 2)
@@ -680,18 +700,6 @@ def scan_symbol(
                 }
                 signals.append(sig)
                 open_signal = sig
-            elif ev["base_drop_pct"] is not None and ev["base_drop_pct"] > max_drop_pct:
-                status = "Failed"
-                status_reason = f"Base broke {max_drop_pct:.0f}% limit ({ev['base_drop_pct']:.1f}%)"
-                active_q_idx = None
-                markers.append(
-                    {
-                        "date": b["date"],
-                        "type": "failed",
-                        "label": "Failed",
-                        "detail": status_reason,
-                    }
-                )
             elif ev["is_quiet_day"]:
                 active_q_idx = i
                 entry_price = round(b["high"], 2)
@@ -707,10 +715,6 @@ def scan_symbol(
                         "detail": status_reason,
                     }
                 )
-            elif i - active_q_idx > max_ready_age:
-                status = "Forming"
-                status_reason = "Prior quiet setup expired; monitoring base"
-                active_q_idx = None
 
         elif status == "Triggered" and active_trig_idx is not None:
             if stop_price is not None and b["low"] <= stop_price:

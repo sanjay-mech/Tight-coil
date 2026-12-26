@@ -54,9 +54,12 @@ def _ema_series(closes: List[float], period: int) -> List[Optional[float]]:
 
 
 def _normalize_bars(raw_bars: Any) -> List[Dict[str, float]]:
+    import math
+
     bars: List[Dict[str, float]] = []
     if not isinstance(raw_bars, list):
         return bars
+    seen_times = set()
     for row in raw_bars:
         if isinstance(row, dict):
             o = row.get("open")
@@ -64,20 +67,31 @@ def _normalize_bars(raw_bars: Any) -> List[Dict[str, float]]:
             l = row.get("low")
             c = row.get("close")
             v = row.get("volume", 0)
-            t = str(row.get("time") or row.get("date") or "")
+            t = str(row.get("time") or row.get("date") or "").strip()
         elif isinstance(row, (list, tuple)) and len(row) >= 5:
-            t = str(row[0])
+            t = str(row[0]).strip()
             o, h, l, c = row[1], row[2], row[3], row[4]
             v = row[5] if len(row) > 5 else 0
         else:
+            continue
+        if t and t in seen_times:
             continue
         try:
             of, hf, lf, cf = float(o), float(h), float(l), float(c)
             vf = float(v or 0)
         except (TypeError, ValueError):
             continue
-        if cf > 0 and hf > 0 and lf > 0:
-            bars.append({"time": t, "open": of, "high": hf, "low": lf, "close": cf, "volume": vf})
+        if not all(math.isfinite(x) for x in (of, hf, lf, cf, vf)):
+            continue
+        if of <= 0 or cf <= 0 or hf <= 0 or lf <= 0 or vf < 0:
+            continue
+        if hf < max(of, lf, cf) or lf > min(of, hf, cf):
+            continue
+        if t:
+            seen_times.add(t)
+        bars.append({"time": t, "open": of, "high": hf, "low": lf, "close": cf, "volume": vf})
+    if all(b["time"] for b in bars):
+        bars.sort(key=lambda b: b["time"])
     return bars
 
 
@@ -151,13 +165,24 @@ def evaluate_companion_signals_for_bars(
             sl = min(lows[-5:])
             _add("pocket_pivot", sl, f"Vol {rvol:.2f}x > 10d max down-vol")
 
-    # 2. Rising 10/21 EMA Pullback
+    import math as _math
+    rs_finite: Optional[float] = None
+    if rs_rating is not None:
+        try:
+            _rf = float(rs_rating)
+            if _math.isfinite(_rf):
+                rs_finite = _rf
+        except (TypeError, ValueError):
+            rs_finite = None
+
+    # 2. Rising 10/21 EMA Pullback (require finite RS >= 75)
     rng = h - l
     close_pos = ((c - l) / rng) if rng > 0 else 0.0
     if (
         c > e50
         and e10 > e21 > e50
-        and (rs_rating is None or rs_rating >= 75)
+        and rs_finite is not None
+        and rs_finite >= 75.0
         and l <= max(e10, e21) * 1.01
         and c >= e21 * 0.99
         and close_pos >= 0.65
@@ -189,11 +214,12 @@ def evaluate_companion_signals_for_bars(
                 _add("gap_hold", lows[idx], f"+{gap_pct:.1f}% gap on {vols[idx] / v_avg:.1f}x vol, holding mid")
                 break
 
-    # 5. High-RS Pullback / Re-Entry (captures second-leg leaders after shakeout bars)
+    # 5. High-RS Pullback / Re-Entry (require finite RS >= 85)
     e21_prev5 = ema21[-6] if len(ema21) >= 6 else None
     if (
         e21_prev5 is not None
-        and (rs_rating is None or float(rs_rating) >= 85.0)
+        and rs_finite is not None
+        and rs_finite >= 85.0
         and c > e50
         and e21 > e50
         and e21 > e21_prev5
