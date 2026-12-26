@@ -147,7 +147,12 @@ class TickValidator:
         ex_ts = tick.exchange_timestamp.astimezone(UTC) if tick.exchange_timestamp.tzinfo else tick.exchange_timestamp.replace(tzinfo=UTC)
         rx_ts = tick.receive_timestamp.astimezone(UTC) if tick.receive_timestamp.tzinfo else tick.receive_timestamp.replace(tzinfo=UTC)
 
-        if (rx_ts - ex_ts).total_seconds() > self.max_age_seconds:
+        age_s = (rx_ts - ex_ts).total_seconds()
+        if age_s < -float(getattr(self, "max_future_skew_seconds", 2.0)):
+            with self._lock:
+                self.stats["rejected_malformed"] += 1
+            return False, "future_timestamp"
+        if age_s > self.max_age_seconds:
             with self._lock:
                 self.stats["rejected_stale"] += 1
             return False, "stale"
@@ -590,6 +595,11 @@ class KotakNeoProvider(LiveMarketDataAdapter):
             register_secret(self._access_token)
             register_secret(self._neo_fin_key)
         install_secret_redaction_filter()
+        if not self._access_token:
+            with self._lock:
+                self._health.authenticated = False
+                self._health.last_error = "missing_access_token"
+            return False
         with self._lock:
             self._health.authenticated = True
             self._health.last_error = None

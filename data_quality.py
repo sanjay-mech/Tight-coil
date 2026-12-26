@@ -32,30 +32,55 @@ def validate_ohlcv_frame(
     if closes.empty:
         return False, ["missing_recent_candles"]
 
-    # Zero or negative prices across OHLC
+    # Zero, negative, or non-finite prices across OHLC
     for key in ("open", "high", "low", "close"):
         c = cols.get(key)
         if c is not None:
-            vals = pd.to_numeric(df[c], errors="coerce").dropna()
+            raw_vals = pd.to_numeric(df[c], errors="coerce")
+            if raw_vals.isin([float("inf"), float("-inf")]).any():
+                reasons.append("non_finite_price")
+                break
+            vals = raw_vals.dropna()
             if (vals <= 0).any():
                 reasons.append("non_positive_price")
                 break
 
-    # Missing recent candles
+    # Inverted OHLC check (H >= max(O,L,C) and L <= min(O,H,C))
+    o_col, h_col, l_col = cols.get("open"), cols.get("high"), cols.get("low")
+    if h_col is not None and l_col is not None:
+        h_s = pd.to_numeric(df[h_col], errors="coerce")
+        l_s = pd.to_numeric(df[l_col], errors="coerce")
+        c_s = pd.to_numeric(df[close_col], errors="coerce")
+        o_s = pd.to_numeric(df[o_col], errors="coerce") if o_col is not None else c_s
+        valid_ohlc = h_s.notna() & l_s.notna() & c_s.notna() & o_s.notna()
+        if valid_ohlc.any():
+            max_oc = pd.concat([o_s[valid_ohlc], c_s[valid_ohlc], l_s[valid_ohlc]], axis=1).max(axis=1)
+            min_oc = pd.concat([o_s[valid_ohlc], c_s[valid_ohlc], h_s[valid_ohlc]], axis=1).min(axis=1)
+            if (h_s[valid_ohlc] < max_oc).any() or (l_s[valid_ohlc] > min_oc).any():
+                reasons.append("inverted_ohlc")
+
+    # Missing recent candles or future-dated bar
     ref_now = (now_dt or dt.datetime.now(IST)).date()
     try:
         last_ts = pd.to_datetime(df.index[-1])
         last_date = last_ts.date()
-        if (ref_now - last_date).days > max_stale_days:
+        if last_date > ref_now:
+            reasons.append("future_bar")
+        elif (ref_now - last_date).days > max_stale_days:
             reasons.append("missing_recent_candles")
     except Exception:
         reasons.append("missing_recent_candles")
 
-    # Volume of zero on latest bar
+    # Volume validation on latest bar (finite, non-negative, not missing)
     vol_col = cols.get("volume")
     if vol_col is not None:
-        vols = pd.to_numeric(df[vol_col], errors="coerce").dropna()
-        if not vols.empty and float(vols.iloc[-1]) <= 0.0:
+        raw_vols = pd.to_numeric(df[vol_col], errors="coerce")
+        last_v = raw_vols.iloc[-1] if not raw_vols.empty else float("nan")
+        if pd.isna(last_v) or last_v in (float("inf"), float("-inf")):
+            reasons.append("invalid_volume")
+        elif float(last_v) < 0.0:
+            reasons.append("negative_volume")
+        elif float(last_v) == 0.0:
             reasons.append("zero_volume")
 
     # One-day jumps & suspected unadjusted split/bonus

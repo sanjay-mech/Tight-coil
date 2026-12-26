@@ -186,16 +186,35 @@ def is_master_stale(
     return (now - gen_utc).total_seconds() > float(max_age_hours) * 3600.0
 
 
-def validate_master_payload(payload: Dict[str, Any], min_symbols: int = 50) -> Tuple[bool, str]:
-    """Validate instrument master schema and minimum symbol count before replacing live file."""
+def validate_master_payload(
+    payload: Dict[str, Any],
+    min_symbols: int = 50,
+    now_utc: Optional[dt.datetime] = None,
+    max_future_skew_s: float = 60.0,
+) -> Tuple[bool, str]:
+    """Validate instrument master schema, timestamp, canonical symbols, and minimum count."""
     if not isinstance(payload, dict):
         return False, "not_a_dict"
-    if not payload.get("generated_at_utc"):
+    raw_ts = str(payload.get("generated_at_utc") or "").strip()
+    if not raw_ts:
         return False, "missing_generated_at_utc"
+    try:
+        ts_norm = raw_ts[:-1] + "+00:00" if raw_ts.endswith("Z") else raw_ts
+        gen_dt = dt.datetime.fromisoformat(ts_norm)
+        if gen_dt.tzinfo is None:
+            gen_dt = gen_dt.replace(tzinfo=UTC)
+        ref_now = (now_utc or dt.datetime.now(UTC)).astimezone(UTC)
+        if (gen_dt.astimezone(UTC) - ref_now).total_seconds() > float(max_future_skew_s):
+            return False, "future_generated_at_utc"
+    except ValueError:
+        return False, "invalid_generated_at_utc"
     instruments = payload.get("instruments")
     if not isinstance(instruments, dict) or len(instruments) < int(min_symbols):
         cnt = len(instruments) if isinstance(instruments, dict) else 0
         return False, f"insufficient_symbols:{cnt}<{min_symbols}"
+    for key, rec in instruments.items():
+        if not isinstance(rec, dict) or not str(rec.get("canonical_symbol") or "").strip():
+            return False, f"missing_canonical_symbol:{key}"
     valid_tokens = sum(
         1 for rec in instruments.values()
         if isinstance(rec, dict) and isinstance(rec.get("broker_tokens"), dict) and any(rec["broker_tokens"].values())

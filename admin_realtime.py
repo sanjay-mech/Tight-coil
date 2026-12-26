@@ -155,15 +155,16 @@ class RealtimeCandleEngine:
         ex_utc = ist_ex.astimezone(UTC)
 
         with self._lock:
-            # Compute incremental volume delta from cumulative_volume when available
+            # Compute incremental volume delta from cumulative_volume when available.
+            # First tick of a session (or counter reset) establishes baseline only (delta = 0).
             vol_delta = 0.0
             if tick.cumulative_volume is not None:
                 cum_v = float(tick.cumulative_volume)
                 prev_day_vol = self._last_day_vol.get(sym)
-                if prev_day_vol is not None and prev_day_vol[0] == ist_ex.date():
-                    vol_delta = max(0.0, cum_v - prev_day_vol[1])
+                if prev_day_vol is not None and prev_day_vol[0] == ist_ex.date() and cum_v >= prev_day_vol[1]:
+                    vol_delta = cum_v - prev_day_vol[1]
                 else:
-                    vol_delta = max(0.0, cum_v)
+                    vol_delta = 0.0
                 self._last_day_vol[sym] = (ist_ex.date(), cum_v)
             elif tick.last_quantity is not None:
                 vol_delta = max(0.0, float(tick.last_quantity))
