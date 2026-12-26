@@ -731,6 +731,148 @@
 }
 
 /* Dark Mode Refinements */
+/* Market Timing Widgets: Breakout Signal, Final Call, Profit Booking */
+.db-tl-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.db-tl-lamp {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 10px;
+  background: #1c1917;
+  border: 2px solid var(--edge);
+  flex-shrink: 0;
+}
+
+.lamp-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  opacity: 0.22;
+}
+
+.lamp-dot.is-r { background: #ef4444; }
+.lamp-dot.is-y { background: #f59e0b; }
+.lamp-dot.is-g { background: #22c55e; }
+.lamp-dot.on { opacity: 1; box-shadow: 0 0 8px currentColor; }
+
+.db-tl-title { font-size: 14px; font-weight: 800; line-height: 1.25; }
+.db-tl-title.is-r { color: #b91c1c; }
+.db-tl-title.is-y { color: #b45309; }
+.db-tl-title.is-g { color: #15803d; }
+
+.db-tl-zones {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.db-tl-z {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1.5px solid var(--divider);
+  border-radius: 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  background: var(--surface-2);
+}
+
+.db-tl-z.active {
+  border-color: var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.z-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.z-dot.is-r { background: #ef4444; }
+.z-dot.is-y { background: #f59e0b; }
+.z-dot.is-g { background: #22c55e; }
+
+.db-tl-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--divider);
+}
+
+.db-call-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--edge);
+  text-align: center;
+  margin-bottom: 8px;
+}
+.db-call-box.is-r { background: rgba(239, 68, 68, 0.12); border-color: #dc2626; }
+.db-call-box.is-y { background: rgba(245, 158, 11, 0.14); border-color: #d97706; }
+.db-call-box.is-g { background: rgba(34, 197, 94, 0.14); border-color: #16a34a; }
+.db-call-head { font-size: 18px; font-weight: 900; line-height: 1.2; }
+.db-call-box.is-r .db-call-head { color: #b91c1c; }
+.db-call-box.is-y .db-call-head { color: #b45309; }
+.db-call-box.is-g .db-call-head { color: #15803d; }
+.db-call-sub { font-size: 11.5px; font-weight: 700; margin-top: 2px; color: var(--ink); }
+
+.db-rem-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--yellow);
+  background: var(--surface-2);
+  border-radius: 0 8px 8px 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.db-rem-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); font-weight: 800; }
+.db-rem-box p { margin: 2px 0 4px; color: var(--ink-2); }
+.db-rem-box em { font-weight: 700; color: var(--ink); }
+
+.db-pb-pill {
+  display: inline-block;
+  margin: 8px 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  border: 1.5px solid var(--edge);
+  background: var(--surface-2);
+}
+.db-pb-pill.is-r { background: rgba(239, 68, 68, 0.14); color: #b91c1c; border-color: #dc2626; }
+.db-pb-pill.is-y { background: rgba(245, 158, 11, 0.16); color: #b45309; border-color: #d97706; }
+.db-pb-pill.is-g { background: rgba(34, 197, 94, 0.16); color: #15803d; border-color: #16a34a; }
+
+.db-pb-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+[data-theme="dark"] .db-tl-title.is-r,
+[data-theme="dark"] .db-call-box.is-r .db-call-head,
+[data-theme="dark"] .db-pb-pill.is-r { color: #fca5a5; }
+[data-theme="dark"] .db-tl-title.is-y,
+[data-theme="dark"] .db-call-box.is-y .db-call-head,
+[data-theme="dark"] .db-pb-pill.is-y { color: #fcd34d; }
+[data-theme="dark"] .db-tl-title.is-g,
+[data-theme="dark"] .db-call-box.is-g .db-call-head,
+[data-theme="dark"] .db-pb-pill.is-g { color: #86efac; }
+
 [data-theme="dark"] .db-link-status { color: #93C5FD; background: rgba(59, 130, 246, 0.18); border-color: rgba(147, 197, 253, 0.35); }
 [data-theme="dark"] .db-linked-sym { color: #93C5FD; background: rgba(59, 130, 246, 0.22); }
 [data-theme="dark"] .db-tag { color: #93C5FD; background: rgba(59, 130, 246, 0.22); }

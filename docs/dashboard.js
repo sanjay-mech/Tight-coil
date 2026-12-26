@@ -9,6 +9,10 @@
   const DEFAULT_SYMBOL = "PGIL";
 
   const WIDGET_DEFS = [
+    { type: "breakout_signal", title: "Breakout Signal", group: "Market Timing", nav: "swing", desc: "Traffic light: % above 50 EMA & historical stats", defaultSize: "L" },
+    { type: "final_call", title: "Final Call", group: "Market Timing", nav: "swing", desc: "Daily action guidance from signal & breadth", defaultSize: "S" },
+    { type: "profit_booking", title: "Profit Booking", group: "Market Timing", nav: "swing", desc: "Trim/hold guidance based on market breadth", defaultSize: "S" },
+
     { type: "breakouts", title: "Scanner Breakouts", group: "Scanner", nav: "scanner", desc: "Triggered 1D & 1W coil breakouts", defaultSize: "M" },
     { type: "coiling", title: "Coiling Watchlist", group: "Scanner", nav: "watchlist", desc: "Tight stocks nearing breakout", defaultSize: "M" },
     { type: "near_misses", title: "Near Misses", group: "Scanner", nav: "nearmisses", desc: "Closest contenders failing 1 rule", defaultSize: "M" },
@@ -75,6 +79,9 @@
           id,
           name: "My Dashboard",
           widgets: [
+            { id: "w_breakout_signal", type: "breakout_signal", size: "L" },
+            { id: "w_final_call", type: "final_call", size: "S" },
+            { id: "w_profit_booking", type: "profit_booking", size: "S" },
             { id: "w_top_sectors", type: "top_sectors", size: "M" },
             { id: "w_breakouts", type: "breakouts", size: "M" },
             { id: "w_watchlist", type: "watchlist", size: "S" },
@@ -294,6 +301,87 @@
           return rows.length
             ? `<div class="db-list">${rows.map((r) => `<div class="db-row"><span>${esc(r.name)}</span><span class="db-tiny">${r.h3m_count}/${r.total} (${r.h3m_pct}%)</span></div>`).join("")}</div>`
             : `<div class="db-empty">No cluster data.</div>`;
+        }
+        case "breakout_signal": {
+          const [mb, sum] = await Promise.all([
+            fetchCached("data/market_banner.json").catch(() => ({})),
+            fetchCached("data/summary.json").catch(() => ({})),
+          ]);
+          const e50 = mb.pct_above_ema50 != null ? Number(mb.pct_above_ema50) : null;
+          const zone = e50 == null ? "YELLOW" : e50 >= 50 ? "GREEN" : e50 >= 40 ? "YELLOW" : "RED";
+          const headTxt = zone === "GREEN"
+            ? "GREEN: breakouts working"
+            : zone === "YELLOW"
+              ? "YELLOW: mixed conditions"
+              : "RED: breakouts are failing";
+          const headCls = zone === "GREEN" ? "is-g" : zone === "YELLOW" ? "is-y" : "is-r";
+          const ov = (sum.signal_outcomes && sum.signal_outcomes.overall) || {};
+          const winTxt = ov.win_rate_5b_pct != null ? `${ov.win_rate_5b_pct}%` : "N/A";
+          const avgTxt = ov.avg_ret_5b_pct != null ? `${ov.avg_ret_5b_pct > 0 ? "+" : ""}${ov.avg_ret_5b_pct}%` : "N/A";
+          const cntTxt = ov.count != null ? `${ov.count}` : "N/A";
+          return `
+            <div class="db-tl-top">
+              <div class="db-tl-lamp" aria-label="Breakout signal light: ${zone}">
+                <span class="lamp-dot is-r${zone === "RED" ? " on" : ""}"></span>
+                <span class="lamp-dot is-y${zone === "YELLOW" ? " on" : ""}"></span>
+                <span class="lamp-dot is-g${zone === "GREEN" ? " on" : ""}"></span>
+              </div>
+              <div class="db-tl-copy">
+                <div class="db-tl-title ${headCls}">${esc(headTxt)}</div>
+                <div class="db-meta"><b>${e50 != null ? `${e50.toFixed(1)}%` : "N/A"}</b> of NSE stocks above 50 EMA${mb.total_ema50 ? ` (${mb.above_ema50_count}/${mb.total_ema50})` : ""} &middot; As of ${esc(mb.asof || "N/A")}</div>
+              </div>
+            </div>
+            <div class="db-tl-zones">
+              <div class="db-tl-z${zone === "GREEN" ? " active" : ""}"><span class="z-dot is-g"></span><b>GREEN</b>${zone === "GREEN" ? ' <span class="db-tag">Today</span>' : ""}<span>50%+ above 50 EMA. Breakouts work best.</span></div>
+              <div class="db-tl-z${zone === "YELLOW" ? " active" : ""}"><span class="z-dot is-y"></span><b>YELLOW</b>${zone === "YELLOW" ? ' <span class="db-tag">Today</span>' : ""}<span>40%–50% above 50 EMA. Mixed; breakouts often fail.</span></div>
+              <div class="db-tl-z${zone === "RED" ? " active" : ""}"><span class="z-dot is-r"></span><b>RED</b>${zone === "RED" ? ' <span class="db-tag">Today</span>' : ""}<span>Under 40% above 50 EMA. Breakouts fail most.</span></div>
+            </div>
+            <div class="db-tl-stats">
+              <span><b>5B Win Rate:</b> ${esc(winTxt)}</span>
+              <span><b>Avg 5B Ret:</b> ${esc(avgTxt)}</span>
+              <span><b>Evaluated:</b> ${esc(cntTxt)} signals</span>
+            </div>`;
+        }
+        case "final_call": {
+          const [mb, mm] = await Promise.all([
+            fetchCached("data/market_banner.json").catch(() => ({})),
+            fetchCached("data/sector/market_momentum.json").catch(() => ({})),
+          ]);
+          const e50 = mb.pct_above_ema50 != null ? Number(mb.pct_above_ema50) : null;
+          const zone = e50 == null ? "YELLOW" : e50 >= 50 ? "GREEN" : e50 >= 40 ? "YELLOW" : "RED";
+          const call = zone === "GREEN"
+            ? { cls: "is-g", head: "Take A+ setups", sub: "Broad participation. Focus on leaders.", remTitle: "Trend is supportive", remBody: "Stick to tight setups with volume confirmation and defined stops.", quote: "Let winners breathe." }
+            : zone === "YELLOW"
+              ? { cls: "is-y", head: "Half size only", sub: "Selective breakouts working.", remTitle: "Mixed market regime", remBody: "Keep risk small, avoid chasing extended stocks.", quote: "Patience preserves edge." }
+              : { cls: "is-r", head: "No new trades*", sub: "Only manage your open positions.", remTitle: "Breakouts are failing", remBody: "Protect your capital. Be patient. Study the stocks that hold up.", quote: "Sitting out is also a decision." };
+          const mmTxt = mm.active_metric === "mm_up_pct" && mm.mm_up_pct != null ? `MM% ${mm.mm_up_pct}%` : (mm.mm_today != null ? `MM ${mm.mm_today}` : "MM N/A");
+          return `
+            <div class="db-call-box ${call.cls}">
+              <div class="db-call-head">${esc(call.head)}</div>
+              <div class="db-call-sub">${esc(call.sub)}</div>
+            </div>
+            <div class="db-meta">Signal: <b>${zone}</b> (${e50 != null ? `${e50.toFixed(1)}%` : "N/A"} &gt; 50 EMA) &middot; ${esc(mmTxt)}</div>
+            <div class="db-rem-box">
+              <div class="db-rem-lbl">Reminder for today</div>
+              <b>${esc(call.remTitle)}</b>
+              <p>${esc(call.remBody)}</p>
+              <em>${esc(call.quote)}</em>
+            </div>`;
+        }
+        case "profit_booking": {
+          const mm = await fetchCached("data/sector/market_momentum.json").catch(() => ({}));
+          const br = mm.breadth != null && Number.isFinite(Number(mm.breadth)) ? Number(mm.breadth) : null;
+          const info = br == null
+            ? { pill: "Breadth N/A", cls: "", bullets: ["Check Swing setups page for updated breadth data."] }
+            : br < 0.40
+              ? { pill: `Breadth ${br.toFixed(2)} · Extreme weakness`, cls: "is-r", bullets: ["Book open trades at 2R to 5R, the same day.", "Look for reversal setups. Bottoms form quietly."] }
+              : br < 0.60
+                ? { pill: `Breadth ${br.toFixed(2)} · Mixed breadth`, cls: "is-y", bullets: ["Sell 50% at 2R–3R into strength.", "Trail the remainder on EMA 21 or prior day's low."] }
+                : { pill: `Breadth ${br.toFixed(2)} · Strong breadth`, cls: "is-g", bullets: ["Hold leading winners longer (trail EMA 21 / 50).", "Avoid selling strong breakouts too early."] };
+          return `
+            <div class="db-meta">Follows breadth: stocks above vs below their 20-day average.</div>
+            <div class="db-pb-pill ${info.cls}">${esc(info.pill)}</div>
+            <ul class="db-pb-list">${info.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`;
         }
         case "breadth": {
           const d = await fetchCached("data/sector/market_momentum.json");

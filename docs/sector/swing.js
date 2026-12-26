@@ -184,6 +184,40 @@
     const chkRow = (ok, text) => `<li class="sw-chk ${ok ? "is-ok" : "is-no"}"><span class="sw-ico" aria-hidden="true">${ok ? "✓" : "✕"}</span><span>${text}</span></li>`;
     const midOk = Boolean(midIdx && Number(midIdx.ret_1m_pct) > 0 && Number(midIdx.under_high_pct) >= -8);
     const smlOk = Boolean(smlIdx && Number(smlIdx.ret_1m_pct) > 0 && Number(smlIdx.under_high_pct) >= -10);
+    const tlZone = p50Val >= 50 ? "GREEN" : p50Val >= 40 ? "YELLOW" : "RED";
+    const tlHead = tlZone === "GREEN"
+      ? "GREEN: breakouts working"
+      : tlZone === "YELLOW"
+        ? "YELLOW: mixed conditions"
+        : "RED: breakouts are failing";
+    const tlCls = tlZone === "GREEN" ? "is-g" : tlZone === "YELLOW" ? "is-y" : "is-r";
+    const tlAvg5 = btStats.avg_ret_5b_pct != null ? `${Number(btStats.avg_ret_5b_pct) > 0 ? "+" : ""}${btStats.avg_ret_5b_pct}%` : "N/A";
+    const tlHtml = `
+      <div class="card-frame sd-panel-pad" style="margin-bottom:12px;">
+        <div class="sd-sub-head" style="margin-bottom:8px;"><strong>Breakout Signal</strong><span class="hint">Traffic light · % above 50-DMA</span></div>
+        <div class="db-tl-top">
+          <div class="db-tl-lamp" aria-label="Breakout signal light: ${tlZone}">
+            <span class="lamp-dot is-r${tlZone === "RED" ? " on" : ""}"></span>
+            <span class="lamp-dot is-y${tlZone === "YELLOW" ? " on" : ""}"></span>
+            <span class="lamp-dot is-g${tlZone === "GREEN" ? " on" : ""}"></span>
+          </div>
+          <div class="db-tl-copy">
+            <div class="db-tl-title ${tlCls}">${esc(tlHead)}</div>
+            <div class="db-meta"><b>${fmtNum(p50Val, 1)}%</b> of tracked liquid stocks above 50-DMA</div>
+          </div>
+        </div>
+        <div class="db-tl-zones">
+          <div class="db-tl-z${tlZone === "GREEN" ? " active" : ""}"><span class="z-dot is-g"></span><b>GREEN</b>${tlZone === "GREEN" ? ' <span class="db-tag">Today</span>' : ""}<span>50%+ above 50 EMA. Breakouts work best.</span></div>
+          <div class="db-tl-z${tlZone === "YELLOW" ? " active" : ""}"><span class="z-dot is-y"></span><b>YELLOW</b>${tlZone === "YELLOW" ? ' <span class="db-tag">Today</span>' : ""}<span>40%–50% above 50 EMA. Mixed; breakouts often fail.</span></div>
+          <div class="db-tl-z${tlZone === "RED" ? " active" : ""}"><span class="z-dot is-r"></span><b>RED</b>${tlZone === "RED" ? ' <span class="db-tag">Today</span>' : ""}<span>Under 40% above 50 EMA. Breakouts fail most.</span></div>
+        </div>
+        <div class="db-tl-stats">
+          <span><b>5B Win Rate:</b> ${esc(btWin || "N/A")}</span>
+          <span><b>Avg 5B Ret:</b> ${esc(tlAvg5)}</span>
+          <span><b>Evaluated:</b> ${esc(btN || 0)} signals</span>
+        </div>
+      </div>
+    `;
 
     host.innerHTML = `
       <section class="sec-block">
@@ -203,6 +237,7 @@
             </div>
           </div>
           ${ctxTab === "conditions" ? `
+            ${tlHtml}
             <div class="sw-regime-box">
               <div class="sw-regime-pills" role="group" aria-label="Market regime scale">
                 <span class="sw-reg-step${condLabel === "Cautious" ? " active is-cau" : ""}">Cautious</span>
