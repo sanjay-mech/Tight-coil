@@ -741,13 +741,19 @@
             const ipoChg = ipoArr.length ? (Number(ipoArr[ipoArr.length - 1]) - 100) : 0;
             const mainChg = mainArr.length ? (Number(mainArr[mainArr.length - 1]) - 100) : 0;
 
-            const lineDefs = [
-              { arr: ipoArr, col: "#c2590a", name: "IPO stocks", lbl: `IPO stocks ${ipoChg >= 0 ? "+" : ""}${fmtNum(ipoChg, 1)}%` },
-              { arr: mainArr, col: "#2563eb", name: "Main board", lbl: `Main board ${mainChg >= 0 ? "+" : ""}${fmtNum(mainChg, 1)}%` },
-            ].filter((l) => l.arr.length >= 2).map((l) => {
+            const niftyIpoArr = Array.isArray(iSeries.nifty_ipo) ? iSeries.nifty_ipo : [];
+            const mid100Arr = Array.isArray(iSeries.midcap_100) ? iSeries.midcap_100 : [];
+            const allLineInputs = [
+              { arr: ipoArr, col: "#c2590a", name: "IPO stocks", dash: "" },
+              { arr: mainArr, col: "#2563eb", name: "Main board", dash: "" },
+              { arr: niftyIpoArr, col: "#c2590a", name: "Nifty IPO", dash: "5 4" },
+              { arr: mid100Arr, col: "#2563eb", name: "Midcap 100", dash: "5 4" },
+            ];
+            const lineDefs = allLineInputs.filter((l) => l.arr.length >= 2).map((l) => {
+              const chg = Number(l.arr[l.arr.length - 1]) - 100;
               const lx = xP(l.arr.length - 1, l.arr.length);
               const ly = yP(Number(l.arr[l.arr.length - 1]));
-              return { ...l, lx, ly, labelY: ly };
+              return { ...l, lbl: `${l.name} ${chg >= 0 ? "+" : ""}${fmtNum(chg, 1)}%`, lx, ly, labelY: ly };
             });
 
             // Prevent overlapping end labels with minimum vertical separation
@@ -764,34 +770,45 @@
               sortedLbls.forEach((s) => { s.labelY -= shift; });
             }
 
+            const hoverPayloadJson = JSON.stringify({
+              dates: iDates.map(fmtD),
+              padL,
+              plotW,
+              svgW,
+              lines: lineDefs.map((l) => ({
+                name: l.name,
+                col: l.col,
+                vals: l.arr.map((v) => Number(v)),
+              })),
+            }).replace(/</g, "\\u003c");
+
             const ipoChartSvg = iDates.length >= 2 ? `
-              <svg viewBox="0 0 ${svgW} ${svgH}" class="sw-flow-svg" role="img" aria-label="1-month IPO vs Main board performance starting at 100">
-                ${yTicks.map((t) => {
-                  const y = yP(t).toFixed(1);
-                  return `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--edge)" stroke-width="1" ${t === 100 ? 'stroke-dasharray="4 4" opacity="0.7"' : 'opacity="0.16"'} />
-                    <text x="${padL - 7}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${t}</text>`;
-                }).join("")}
-                ${lineDefs.map((line) => {
-                  const pts = line.arr.map((v, i) => `${xP(i, line.arr.length).toFixed(1)},${yP(Number(v)).toFixed(1)}`).join(" ");
-                  const hoverPts = line.arr.map((v, i) => {
-                    const cx = xP(i, line.arr.length).toFixed(1);
-                    const cy = yP(Number(v)).toFixed(1);
-                    const chg = Number(v) - 100;
-                    return `<circle cx="${cx}" cy="${cy}" r="5" fill="transparent"><title>${esc(fmtD(iDates[i]))} · ${esc(line.name)}: ${chg >= 0 ? "+" : ""}${fmtNum(chg, 1)}% (${fmtNum(v, 1)})</title></circle>`;
-                  }).join("");
-                  const tickLine = Math.abs(line.labelY - line.ly) > 1.5
-                    ? `<line x1="${(line.lx + 3).toFixed(1)}" y1="${line.ly.toFixed(1)}" x2="${(line.lx + 9).toFixed(1)}" y2="${line.labelY.toFixed(1)}" stroke="${line.col}" stroke-width="1" opacity="0.6" />`
-                    : "";
-                  return `<polyline fill="none" stroke="${line.col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
-                    ${hoverPts}
-                    <circle cx="${line.lx.toFixed(1)}" cy="${line.ly.toFixed(1)}" r="3.4" fill="${line.col}" />
-                    ${tickLine}
-                    <text x="${(line.lx + 11).toFixed(1)}" y="${(line.labelY + 3.5).toFixed(1)}" font-size="10.5" font-weight="700" fill="${line.col}">${esc(line.lbl)}</text>`;
-                }).join("")}
-                <text x="${padL}" y="${svgH - 6}" text-anchor="start" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[0]))}</text>
-                <text x="${padL + plotW / 2}" y="${svgH - 6}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[Math.floor(iDates.length / 2)]))}</text>
-                <text x="${svgW - padR}" y="${svgH - 6}" text-anchor="end" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[iDates.length - 1]))}</text>
-              </svg>
+              <div class="sw-ipo-chart-wrap" style="position:relative;width:100%;" data-ipo-hover='${hoverPayloadJson}'>
+                <svg viewBox="0 0 ${svgW} ${svgH}" class="sw-flow-svg" role="img" aria-label="1-month IPO vs Main board performance starting at 100" style="display:block;width:100%;">
+                  ${yTicks.map((t) => {
+                    const y = yP(t).toFixed(1);
+                    return `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--edge)" stroke-width="1" ${t === 100 ? 'stroke-dasharray="4 4" opacity="0.65"' : 'opacity="0.16"'} />
+                      <text x="${padL - 7}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${t}</text>`;
+                  }).join("")}
+                  <line class="sw-ipo-crosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="var(--ink-3)" stroke-width="1" opacity="0.55" style="display:none;pointer-events:none;" />
+                  ${lineDefs.map((line) => {
+                    const pts = line.arr.map((v, i) => `${xP(i, line.arr.length).toFixed(1)},${yP(Number(v)).toFixed(1)}`).join(" ");
+                    const tickLine = Math.abs(line.labelY - line.ly) > 1.5
+                      ? `<line x1="${(line.lx + 3).toFixed(1)}" y1="${line.ly.toFixed(1)}" x2="${(line.lx + 9).toFixed(1)}" y2="${line.labelY.toFixed(1)}" stroke="${line.col}" stroke-width="1" opacity="0.6" />`
+                      : "";
+                    const dashAttr = line.dash ? ` stroke-dasharray="${line.dash}"` : "";
+                    return `<polyline fill="none" stroke="${line.col}" stroke-width="${line.dash ? "1.8" : "2.2"}"${dashAttr} stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+                      <circle cx="${line.lx.toFixed(1)}" cy="${line.ly.toFixed(1)}" r="3.4" fill="${line.col}" />
+                      ${tickLine}
+                      <text x="${(line.lx + 11).toFixed(1)}" y="${(line.labelY + 3.5).toFixed(1)}" font-size="10.5" font-weight="700" fill="${line.col}">${esc(line.lbl)}</text>`;
+                  }).join("")}
+                  <text x="${padL}" y="${svgH - 6}" text-anchor="start" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[0]))}</text>
+                  <text x="${padL + plotW / 2}" y="${svgH - 6}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[Math.floor(iDates.length / 2)]))}</text>
+                  <text x="${svgW - padR}" y="${svgH - 6}" text-anchor="end" font-size="10" fill="var(--ink-3)">${esc(fmtD(iDates[iDates.length - 1]))}</text>
+                  <rect class="sw-ipo-hit" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />
+                </svg>
+                <div class="sw-ipo-tooltip" style="display:none;position:absolute;top:12px;left:12px;min-width:168px;padding:8px 10px;border-radius:10px;background:var(--surface,#fff);color:var(--ink,#111);border:2px solid var(--edge,#111);box-shadow:3px 3px 0 rgba(0,0,0,0.18);font-size:11.5px;line-height:1.45;pointer-events:none;z-index:5;"></div>
+              </div>
             ` : `<div class="hint">1-month comparison series unavailable.</div>`;
 
             const ipoSet = new Set(Array.isArray(ipoData.ipo_symbols) ? ipoData.ipo_symbols : []);
@@ -1193,6 +1210,43 @@
       b.addEventListener("click", () => {
         getLocalState().swingCtxTab = b.getAttribute("data-sw-ctx") || "conditions";
         renderSwingView(host);
+      });
+    });
+    host.querySelectorAll("[data-ipo-hover]").forEach((wrap) => {
+      const hit = wrap.querySelector(".sw-ipo-hit");
+      const line = wrap.querySelector(".sw-ipo-crosshair");
+      const tip = wrap.querySelector(".sw-ipo-tooltip");
+      if (!hit || !line || !tip) return;
+      let payload = null;
+      try { payload = JSON.parse(wrap.getAttribute("data-ipo-hover") || "null"); } catch (e) {}
+      if (!payload || !payload.dates || payload.dates.length < 2) return;
+      const n = payload.dates.length;
+      const hideTip = () => {
+        line.style.display = "none";
+        tip.style.display = "none";
+      };
+      hit.addEventListener("mouseleave", hideTip);
+      hit.addEventListener("mousemove", (ev) => {
+        const rect = wrap.querySelector("svg").getBoundingClientRect();
+        if (!rect.width) return;
+        const svgX = ((ev.clientX - rect.left) / rect.width) * payload.svgW;
+        const frac = Math.max(0, Math.min(1, (svgX - payload.padL) / payload.plotW));
+        const idx = Math.round(frac * (n - 1));
+        const cx = payload.padL + (idx / (n - 1)) * payload.plotW;
+        line.setAttribute("x1", cx.toFixed(1));
+        line.setAttribute("x2", cx.toFixed(1));
+        line.style.display = "";
+        const rows = payload.lines.map((l) => {
+          const val = l.vals[idx];
+          if (!Number.isFinite(val)) return "";
+          const chg = val - 100;
+          return `<div style="display:flex;align-items:center;gap:6px;"><span style="width:7px;height:7px;border-radius:50%;background:${l.col};flex-shrink:0;"></span><span>${esc(l.name)}: <b>${chg >= 0 ? "+" : ""}${fmtNum(chg, 1)}%</b></span></div>`;
+        }).filter(Boolean).join("");
+        tip.innerHTML = `<div style="font-weight:800;margin-bottom:3px;">${esc(payload.dates[idx])}</div>${rows}`;
+        tip.style.display = "block";
+        const pxX = (cx / payload.svgW) * rect.width;
+        const placeRight = pxX < rect.width * 0.62;
+        tip.style.left = placeRight ? `${Math.min(rect.width - 175, Math.max(8, pxX + 12)).toFixed(0)}px` : `${Math.max(8, pxX - 182).toFixed(0)}px`;
       });
     });
     host.querySelectorAll("[data-sw-copy-grp]").forEach((b) => {
