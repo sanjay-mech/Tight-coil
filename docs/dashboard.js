@@ -504,17 +504,23 @@
         case "events": {
           const d = await fetchCached("data/events.json");
           const groups = d.groups || [];
+          const fnoSum = d.fno_summary || {};
           const flat = [];
           for (const g of groups) {
             for (const ev of (g.events || [])) {
               flat.push({ date: g.label || g.date, ...ev });
-              if (flat.length >= 5) break;
             }
-            if (flat.length >= 5) break;
           }
-          return flat.length
-            ? `<div class="db-list">${flat.map((ev) => `<div class="db-row"><span>${symBtn(ev.symbol)} <span class="db-tiny">${esc(ev.type || "Results")}</span></span><span class="db-tiny">${esc(ev.date)}</span></div>`).join("")}</div>`
-            : `<div class="db-empty">No upcoming events in next 30 days.</div>`;
+          // Highlight F&O events first, then chronologically
+          flat.sort((a, b) => ((b.is_fno ? 1 : 0) - (a.is_fno ? 1 : 0)) || ((a.days_away ?? 999) - (b.days_away ?? 999)));
+          const top = flat.slice(0, 6);
+          const fnoBar = `<div class="db-kpi-row" style="margin-bottom:6px;">
+            <span class="db-kpi-pill"><b>${fnoSum.next_7d ?? 0}</b> F&amp;O (7d)</span>
+            <span class="db-kpi-pill"><b>${fnoSum.total_30d ?? 0}</b> F&amp;O (30d)</span>
+          </div>`;
+          return fnoBar + (top.length
+            ? `<div class="db-list">${top.map((ev) => `<div class="db-row"><span>${symBtn(ev.symbol)}${ev.is_fno ? ' <span class="db-tag">F&amp;O</span>' : ""} <span class="db-tiny">${esc(ev.type || "Results")}</span></span><span class="db-tiny">${esc(ev.date)}</span></div>`).join("")}</div>`
+            : `<div class="db-empty">No upcoming events in next 30 days.</div>`);
         }
         case "position_size": {
           return `<form class="db-calc" data-db-calc="1">

@@ -8,6 +8,7 @@
     loading: false,
     error: null,
     watchlistOnly: false,
+    fnoOnly: false,
     showResults: true,
     showLockin: true,
   };
@@ -60,6 +61,9 @@
 
   function renderBadges(ev) {
     const out = [];
+    if (ev.is_fno) {
+      out.push(`<span class="ev-fno-pill" title="F&amp;O stock — watch for IV crush / gap risk around event">F&amp;O</span>`);
+    }
     if (ev.type === "results") {
       out.push(`<span class="ev-type-pill ev-results">&#9733; Results</span>`);
     } else {
@@ -103,6 +107,7 @@
         const evs = (g.events || []).filter((ev) => {
           if (ev.type === "results" && !state.showResults) return false;
           if (ev.type === "lockin" && !state.showLockin) return false;
+          if (state.fnoOnly && !ev.is_fno) return false;
           if (state.watchlistOnly && !starred.has(String(ev.symbol || "").toUpperCase())) return false;
           return true;
         });
@@ -110,8 +115,19 @@
       })
       .filter(Boolean);
 
+    const fnoSum = d.fno_summary || { today: 0, next_7d: 0, total_30d: 0 };
+    const fno7d = [];
+    d.groups.forEach((g) => {
+      (g.events || []).forEach((ev) => {
+        const da = ev.days_away != null ? Number(ev.days_away) : (ev.days_left != null ? Number(ev.days_left) : 999);
+        if (ev.is_fno && da >= 0 && da <= 7) {
+          fno7d.push({ ...ev, days_away: da, dateLabel: g.label || g.date });
+        }
+      });
+    });
+
     const shownCount = filteredGroups.reduce((acc, g) => acc + g.events.length, 0);
-    const counts = d.counts || { total: 0, results: 0, lockin: 0 };
+    const counts = d.counts || { total: 0, results: 0, lockin: 0, fno: fnoSum.total_30d || 0 };
 
     container.innerHTML = `
       <div class="ev-wrap">
@@ -130,7 +146,34 @@
           <strong>Education only, not investment advice, not SEBI-registered.</strong> Verify exact dates on NSE / company filings. Lock-in dates appear only when verified in RHP/NSE filings (never guessed).
         </div>
 
+        <section class="ev-card ev-fno-watch" aria-label="F&O events next 7 days">
+          <div class="ev-day-head">
+            <strong>&#9889; F&amp;O Events &amp; Results Watch (Next 7 Days)</strong>
+            <span class="ev-when">Today: <strong>${fnoSum.today || 0}</strong> &middot; 7D: <strong>${fnoSum.next_7d || 0}</strong> &middot; 30D: <strong>${fnoSum.total_30d || 0}</strong></span>
+          </div>
+          ${fno7d.length ? `
+            <div class="ev-fno-grid">
+              ${fno7d.map((ev) => {
+                const up = String(ev.symbol || "").toUpperCase();
+                const dayTxt = ev.days_away === 0 ? "TODAY" : ev.days_away === 1 ? "1d" : `${ev.days_away}d`;
+                const dayCls = ev.days_away <= 1 ? "is-urgent" : "";
+                return `
+                  <button type="button" class="ev-fno-card" data-ev-sym="${esc(up)}">
+                    <div class="ev-fno-top">
+                      <strong>${esc(up)}</strong>
+                      <span class="ev-days-pill ${dayCls}">${dayTxt}</span>
+                    </div>
+                    <div class="ev-fno-meta">${ev.type === "results" ? "&#9733; Results" : "Lock-in"} &middot; ${esc(ev.dateLabel)}</div>
+                  </button>`;
+              }).join("")}
+            </div>` : `<div class="ev-fno-empty">No announced F&amp;O results or events in the next 7 days. Use the <strong>F&amp;O Only</strong> filter below to view the full 30-day calendar.</div>`}
+        </section>
+
         <div class="ev-card ev-controls">
+          <label class="ev-toggle${state.fnoOnly ? " active" : ""}">
+            <input type="checkbox" id="evFnoOnly" ${state.fnoOnly ? "checked" : ""} />
+            F&amp;O Only (${counts.fno || fnoSum.total_30d || 0})
+          </label>
           <label class="ev-toggle${state.watchlistOnly ? " active" : ""}">
             <input type="checkbox" id="evWatchOnly" ${state.watchlistOnly ? "checked" : ""} />
             Watchlist only
@@ -170,6 +213,10 @@
       </div>
     `;
 
+    container.querySelector("#evFnoOnly")?.addEventListener("change", (e) => {
+      state.fnoOnly = e.target.checked;
+      renderAll(container);
+    });
     container.querySelector("#evWatchOnly")?.addEventListener("change", (e) => {
       state.watchlistOnly = e.target.checked;
       renderAll(container);

@@ -39,6 +39,7 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
         "summary_path": "docs/data/summary.json",
         "ipo_lists_path": "docs/data/ipo_lists.json",
         "news_filings_path": "docs/data/news_filings.json",
+        "events_path": "docs/data/events.json",
         "holidays_path": "nse_holidays.json",
     }
     p = Path(path)
@@ -277,6 +278,43 @@ def _truncate_text(text: str, limit: int = 64) -> str:
     return clean[: limit - 1].rstrip() + "…"
 
 
+def extract_fno_upcoming_events(
+    events_data: Optional[Dict[str, Any]],
+    max_days: int = 7,
+) -> List[Dict[str, Any]]:
+    """Return F&O results/events happening today or within the next ``max_days`` days."""
+    if not events_data or not isinstance(events_data.get("groups"), list):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen: set[Tuple[str, str, str]] = set()
+    for g in events_data["groups"]:
+        g_date = str(g.get("date") or "")
+        for ev in (g.get("events") or []):
+            if not isinstance(ev, dict) or not ev.get("is_fno"):
+                continue
+            da = ev.get("days_away") if ev.get("days_away") is not None else ev.get("days_left")
+            try:
+                da_int = int(da)
+            except (TypeError, ValueError):
+                continue
+            if not (0 <= da_int <= max_days):
+                continue
+            sym = str(ev.get("symbol") or "").upper().strip()
+            ev_type = str(ev.get("type") or "results").strip().lower()
+            key = (g_date, sym, ev_type)
+            if not sym or key in seen:
+                continue
+            seen.add(key)
+            out.append({
+                "symbol": sym,
+                "type": ev_type,
+                "date": g_date,
+                "days_away": da_int,
+            })
+    out.sort(key=lambda r: (r["days_away"], r["symbol"]))
+    return out
+
+
 def format_daily_summary_message(
     trading_date: str,
     breakouts: List[Dict[str, Any]],
@@ -284,6 +322,7 @@ def format_daily_summary_message(
     ready_is_first_day: bool,
     neg_filings: List[Dict[str, Any]],
     cfg: Dict[str, Any],
+    fno_events: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     """Build one short HTML-safe Telegram daily summary message."""
     max_n = max(1, int(cfg.get("max_items_per_section", 8)))
@@ -351,6 +390,22 @@ def format_daily_summary_message(
     else:
         lines.append("• None in the recent window.")
 
+    # 3b. F&O Results & Events reminder (option trading / IV-crush watch)
+    fno_list = fno_events or []
+    lines.append(f"\n<b>⚡ F&amp;O Events (Next 7 Days: {len(fno_list)})</b>")
+    if fno_list:
+        for ev in fno_list[:max_n]:
+            sym = html.escape(ev["symbol"])
+            da = int(ev.get("days_away", 0))
+            when = "TODAY" if da == 0 else ("Tomorrow" if da == 1 else f"in {da}d")
+            kind = "Results" if ev.get("type") == "results" else "Lock-in"
+            lines.append(f"• <b>{sym}</b> — {html.escape(f'{kind} · {when}')}")
+        extra = len(fno_list) - max_n
+        if extra > 0:
+            lines.append(f"  <i>+{extra} more on Events calendar</i>")
+    else:
+        lines.append("• None announced in the next 7 days.")
+
     # 4. Site link & mandatory notice
     lines.append(f'\n<a href="{html.escape(site_url, quote=True)}">Open TradeMatrix →</a>')
     lines.append(f"<i>{html.escape(disclaimer)}</i>")
@@ -362,6 +417,7 @@ def evaluate_and_build(
     summary_path: Optional[Path] = None,
     ipo_lists_path: Optional[Path] = None,
     news_filings_path: Optional[Path] = None,
+    events_path: Optional[Path] = None,
     holidays_path: Optional[Path] = None,
     state_path: Optional[Path] = None,
     now_ist: Optional[dt.datetime] = None,
@@ -373,12 +429,14 @@ def evaluate_and_build(
     s_path = Path(summary_path or c["summary_path"])
     i_path = Path(ipo_lists_path or c["ipo_lists_path"])
     n_path = Path(news_filings_path or c["news_filings_path"])
+    e_path = Path(events_path or c.get("events_path") or "docs/data/events.json")
     h_path = Path(holidays_path or c["holidays_path"])
     st_path = Path(state_path or c["state_path"])
 
     summary = _read_json(s_path)
     ipo_lists = _read_json(i_path)
     news_filings = _read_json(n_path)
+    events_data = _read_json(e_path)
     holidays = load_holidays(h_path)
     state = _load_state(st_path)
 
@@ -430,6 +488,8 @@ def evaluate_and_build(
         lookback_days=int(c.get("negative_filings_lookback_days", 3)),
     )
 
+    fno_events = extract_fno_upcoming_events(events_data, max_days=7)
+
     msg = format_daily_summary_message(
         trading_date=trading_date,
         breakouts=breakouts,
@@ -437,6 +497,7 @@ def evaluate_and_build(
         ready_is_first_day=ready_is_first_day,
         neg_filings=neg_filings,
         cfg=c,
+        fno_events=fno_events,
     )
     msg_hash = hashlib.sha256(f"{trading_date}|{msg}".encode("utf-8")).hexdigest()[:16]
 
@@ -466,6 +527,7 @@ def post_daily_summary(
     summary_path: Optional[Path] = None,
     ipo_lists_path: Optional[Path] = None,
     news_filings_path: Optional[Path] = None,
+    events_path: Optional[Path] = None,
     holidays_path: Optional[Path] = None,
     state_path: Optional[Path] = None,
     status_path: Optional[Path] = None,

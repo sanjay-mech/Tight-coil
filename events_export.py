@@ -26,6 +26,7 @@ DEFAULT_EARNINGS_PATH = Path("cache/earnings.json")
 DEFAULT_LOCKIN_PATH = Path("docs/data/lockin_dates.json")
 DEFAULT_IPO_LISTS_PATH = Path("docs/data/ipo_lists.json")
 DEFAULT_SECTOR_DIR = Path("docs/data/sector")
+DEFAULT_FNO_PATH = Path("docs/data/lists/fno_symbols.txt")
 WINDOW_DAYS = 30
 
 
@@ -45,6 +46,19 @@ def _read_json(path: Path, default: Any = None) -> Any:
         return default
 
 
+def _load_fno_set(path: Path = DEFAULT_FNO_PATH) -> Set[str]:
+    if not path.exists():
+        return set()
+    try:
+        return {
+            ln.strip().upper()
+            for ln in path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        }
+    except Exception:
+        return set()
+
+
 def build_events_payload(
     today: Optional[dt.date] = None,
     window_days: int = WINDOW_DAYS,
@@ -52,11 +66,14 @@ def build_events_payload(
     lockin_path: Path = DEFAULT_LOCKIN_PATH,
     ipo_lists_path: Path = DEFAULT_IPO_LISTS_PATH,
     sector_dir: Path = DEFAULT_SECTOR_DIR,
+    fno_path: Path = DEFAULT_FNO_PATH,
     fetch_live: bool = True,
 ) -> Dict[str, Any]:
     now_ist = dt.datetime.now(IST)
     today_d = today or now_ist.date()
     end_d = today_d + dt.timedelta(days=window_days)
+
+    fno_set = _load_fno_set(fno_path)
 
     smap = (_read_json(sector_dir / "sector_map.json", {}) or {}).get("symbols") or {}
     rs_map = (_read_json(sector_dir / "rs.json", {}) or {}).get("stocks") or {}
@@ -91,13 +108,16 @@ def build_events_payload(
         band_val = bands_map.get(sym)
         band_int = int(band_val) if band_val is not None and str(band_val).strip() != "" else None
 
+        days_away = (d_obj - today_d).days
         raw_events.append({
             "date": d_obj.isoformat(),
             "symbol": sym,
             "type": ev_type,
             "source": source,
             "note": note,
-            "days_left": (d_obj - today_d).days,
+            "days_left": days_away,
+            "days_away": days_away,
+            "is_fno": sym in fno_set,
             "industry": ind or None,
             "rs": rs_int,
             "circuit_band": band_int,
@@ -134,7 +154,8 @@ def build_events_payload(
         for raw_d in vals:
             _add(sym, _parse_iso_date(raw_d), "lockin", "verified_lockin", "Anchor lock-in expiry")
 
-    raw_events.sort(key=lambda e: (e["date"], 0 if e["type"] == "lockin" else 1, e["symbol"]))
+    # Sort chronologically; within each date put F&O events first, then lock-in, then symbol
+    raw_events.sort(key=lambda e: (e["date"], 0 if e.get("is_fno") else 1, 0 if e["type"] == "lockin" else 1, e["symbol"]))
 
     # Group chronologically by date
     groups_map: Dict[str, List[Dict[str, Any]]] = {}
@@ -156,13 +177,20 @@ def build_events_payload(
 
     n_res = sum(1 for e in raw_events if e["type"] == "results")
     n_loc = sum(1 for e in raw_events if e["type"] == "lockin")
+    fno_events = [e for e in raw_events if e.get("is_fno")]
+    fno_summary = {
+        "today": sum(1 for e in fno_events if int(e.get("days_away", 999)) == 0),
+        "next_7d": sum(1 for e in fno_events if 0 <= int(e.get("days_away", 999)) <= 7),
+        "total_30d": len(fno_events),
+    }
     return {
         "asof": today_d.isoformat(),
         "end_date": end_d.isoformat(),
         "window_days": window_days,
         "updated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
         "disclaimer": "Education only, not investment advice, not SEBI-registered.",
-        "counts": {"total": len(raw_events), "results": n_res, "lockin": n_loc},
+        "counts": {"total": len(raw_events), "results": n_res, "lockin": n_loc, "fno": len(fno_events)},
+        "fno_summary": fno_summary,
         "groups": groups,
     }
 
