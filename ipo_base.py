@@ -655,8 +655,9 @@ def scan_symbol(
                     }
                 )
             elif b["high"] > bars[active_q_idx]["high"]:
-                # Breakout triggered!
-                entry_price = round(bars[active_q_idx]["high"], 2)
+                # Breakout triggered! On gap-up open, fill at max(quiet_high, open) (H-36)
+                trigger_px = float(bars[active_q_idx]["high"])
+                entry_price = round(max(trigger_px, float(b["open"])), 2)
                 stop_price = round(entry_price * (1.0 - stop_default_pct / 100.0), 2)
                 risk_ps = entry_price - stop_price
                 target_price = round(entry_price + partial_r * risk_ps, 2)
