@@ -343,7 +343,8 @@ def fetch_symbol_transcript(
             fetched_at = cached.get("fetched_at")
             if fetched_at:
                 age = (dt.date.today() - dt.date.fromisoformat(str(fetched_at)[:10])).days
-                if age < max_age_days:
+                # M-49: Reject future-dated cache entries (age < 0)
+                if 0 <= age < max_age_days:
                     return cached if cached.get("url") else None
         except Exception:
             pass
@@ -405,7 +406,15 @@ def fetch_symbol_transcript(
         text = extract_text_from_pdf_bytes(bytes(buf))
     except Exception as exc:
         log.warning("NSE transcript PDF download failed for %s (%s)", sym, exc)
-        text = ""
+        # M-49: Do not overwrite an existing good cached summary on PDF fetch/parse failure
+        if cache_path.exists():
+            try:
+                old = json.loads(cache_path.read_text(encoding="utf-8"))
+                if old.get("url"):
+                    return old
+            except Exception:
+                pass
+        return None
 
     key_lines = extract_key_lines(text, max_lines=6)
     summary_source = "keyword"

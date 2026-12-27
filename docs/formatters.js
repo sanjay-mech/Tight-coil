@@ -10,7 +10,8 @@
   const DASH = "\u2014";
 
   function toFinite(v) {
-    if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+    if (v === null || v === undefined || typeof v === "boolean") return null;
+    if (typeof v === "string" && v.trim() === "") return null;
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
   }

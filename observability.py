@@ -29,7 +29,10 @@ class JsonStructuredFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         msg = SecretRedactionFilter.redact_text(record.getMessage())
-        corr = getattr(record, "correlation_id", "-")
+        raw_corr = str(getattr(record, "correlation_id", "-"))
+        # M-53: Redact and constrain correlation_id length/charset
+        corr = SecretRedactionFilter.redact_text(raw_corr)[:64]
+        corr = "".join(ch for ch in corr if ch.isalnum() or ch in "._:-") or "-"
         payload = {
             "ts_utc": dt.datetime.fromtimestamp(record.created, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "level": record.levelname,
@@ -93,9 +96,16 @@ def evaluate_operational_alerts(
 class SlidingWindowRateLimiter:
     """In-memory per-key sliding-window rate limiter for abuse protection."""
 
-    def __init__(self, max_requests: int = 60, window_seconds: float = 60.0, now_fn=time.monotonic) -> None:
+    def __init__(
+        self,
+        max_requests: int = 60,
+        window_seconds: float = 60.0,
+        now_fn=time.monotonic,
+        max_keys: int = 10000,
+    ) -> None:
         self.max_requests = max(1, int(max_requests))
         self.window_seconds = max(1.0, float(window_seconds))
+        self.max_keys = max(10, int(max_keys))
         self._now = now_fn
         self._lock = threading.Lock()
         self._hits: Dict[str, Deque[float]] = {}
@@ -105,6 +115,13 @@ class SlidingWindowRateLimiter:
         now = float(self._now())
         cutoff = now - self.window_seconds
         with self._lock:
+            # M-53: Prune expired keys when dict grows beyond max_keys
+            if len(self._hits) >= self.max_keys:
+                stale = [k for k, v in self._hits.items() if not v or v[-1] <= cutoff]
+                for k in stale:
+                    self._hits.pop(k, None)
+                if len(self._hits) >= self.max_keys and str(key) not in self._hits:
+                    return False, 0
             dq = self._hits.setdefault(str(key), deque())
             while dq and dq[0] <= cutoff:
                 dq.popleft()

@@ -2328,7 +2328,8 @@ def compute_ipo_vs_main_payload(
         return {"asof": asof_ymd, "tests": [], "verdict": "Even"}
 
     ipo_set = {str(s).strip().upper() for s in (young_ipo_symbols or []) if str(s).strip()}
-    liq_set = {str(s).strip().upper() for s in (liquid_symbols or []) if str(s).strip()} if liquid_symbols else None
+    # M-56: Distinguish omitted liquid_symbols (None) from explicitly empty set
+    liq_set = {str(s).strip().upper() for s in liquid_symbols if str(s).strip()} if liquid_symbols is not None else None
     cols = [c for c in close_df.columns if liq_set is None or str(c).upper() in liq_set]
     counts = close_df.notna().sum()
 
@@ -2487,10 +2488,14 @@ def compute_ipo_vs_main_payload(
                 _vol = _vol[~_vol.index.duplicated(keep="last")].sort_index()
                 _tail_vol = _vol.reindex(dates_1m).tail(3).fillna(0)
                 if (_tail_vol > 0).all():
-                    _aligned = _cl.reindex(dates_1m).ffill().bfill()
-                    _base = float(_aligned.iloc[0]) if not _aligned.empty else 0.0
+                    # M-56: Forward-fill only (no bfill future leak)
+                    _aligned = _cl.reindex(dates_1m).ffill()
+                    _base = float(_aligned.dropna().iloc[0]) if not _aligned.dropna().empty else 0.0
                     if _base > 0:
-                        series_1m["midcap_100"] = [round(float(v / _base * 100.0), 2) for v in _aligned.tolist()]
+                        series_1m["midcap_100"] = [
+                            round(float(v / _base * 100.0), 2) if pd.notna(v) else None
+                            for v in _aligned.tolist()
+                        ]
         except Exception:
             pass
 
