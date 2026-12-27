@@ -1,4 +1,9 @@
-"""Feature 5: Offline Backtest of Tight-Coil 1D Breakout Rules (NO look-ahead bias).
+"""Feature 5: Standalone Simplified Offline Backtest (NO look-ahead bias).
+
+IMPORTANT (H-05): This module implements a standalone simplified 1D breakout
+research strategy (EMA50/200 alignment + 10-bar coil + 60-bar high breakout)
+and is NOT identical to the live Tight-Coil rules in ``screener.py``.
+For exact live-rule backtests, use ``screener_backtest.py``.
 
 Run offline only: python backtest_tightcoil.py
 NOT executed in the 30-minute GitHub Actions scan job.
@@ -361,6 +366,7 @@ def run_offline_backtest(config_path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, A
     payload = {
         "generated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
         "mode": "offline_only",
+        "strategy_parity": "standalone_simplified",
         "symbols_tested": tested_syms,
         "config": {
             "trade_mode": cfg.get("trade_mode"),
@@ -376,6 +382,7 @@ def run_offline_backtest(config_path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, A
         },
         **stats,
         "limitations": [
+            "Standalone simplified rule set (not identical to live screener.py Tight-Coil engine; use screener_backtest.py for live-rule parity).",
             "Survivorship bias: uses currently cached NSE symbols only (delisted stocks excluded).",
             "Historical splits/bonuses/dividends depend on Yahoo Finance adjusted OHLCV quality.",
             "Assumes execution at next-bar open with fixed slippage and cost proxy; real gaps and circuit limits can cause larger losses.",
