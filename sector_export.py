@@ -657,13 +657,11 @@ def fetch_sector_daily_closes(
             existing = pd.DataFrame()
 
     today_ymd = now_ist().date().strftime("%Y-%m-%d")
+    # M-31: Drop any future-dated rows from cache rather than trusting them as fresh
+    if not existing.empty:
+        existing = existing.loc[[str(d)[:10] <= today_ymd for d in existing.index]]
     missing_syms = [s for s in symbols if s not in existing.columns]
     need_full = existing.empty or len(existing) < 245
-
-    # Only skip refresh if we explicitly want cached-only; always refresh today's row
-    # so morning/intraday fetches never freeze stale intraday prices as today's close.
-    if not need_full and not missing_syms and len(existing.index) > 0 and str(existing.index[-1]) > today_ymd:
-        return existing[[s for s in symbols if s in existing.columns]].tail(270)
 
     def _download_chunks(sym_list: List[str], period: str) -> pd.DataFrame:
         parts: List[pd.DataFrame] = []

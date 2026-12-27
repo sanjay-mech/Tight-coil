@@ -59,8 +59,12 @@
     return on;
   }
 
+  const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
+
   async function ensureLoaded(container) {
-    if (state.data || state.loading) return;
+    // M-68: Refresh in-memory news after TTL instead of caching forever
+    const isFresh = state.data && state.loadedAt && (Date.now() - state.loadedAt) < NEWS_CACHE_TTL_MS;
+    if (isFresh || state.loading) return;
     state.loading = true;
     state.error = null;
     renderAll(container);
@@ -102,6 +106,7 @@
     } catch (err) {
       state.error = err.message || "Failed to load NSE filings.";
     } finally {
+      state.loadedAt = Date.now();
       state.loading = false;
       renderAll(container);
     }
