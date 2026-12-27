@@ -463,6 +463,8 @@ def build_ipo_lists_payload(
             "listing_date": listing_date_iso,
             "listing_date_label": _fmt_dd_mon(_parse_iso_date(listing_date_iso)) + f" {listing_date_iso[:4]}",
             "listing_date_source": listing_date_src,
+            # M-63: Explicitly flag whether listing date came from NSE official file vs first_bar inference
+            "listing_date_verified": listing_date_src == "nse",
             "industry": ind or None,
             "sector": str(sm.get("sector") or "") or None,
             "rs": rs_int,

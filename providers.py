@@ -903,7 +903,8 @@ class CandleDiskCache:
         except Exception:
             return {}
 
-    def is_empty_cooled_down(self, symbol: str, timeframe: str, now: dt.datetime, hours: int = 12) -> bool:
+    # M-21: Reduce empty-fetch cooldown from 12h to 2h so transient Yahoo blips recover same-day
+    def is_empty_cooled_down(self, symbol: str, timeframe: str, now: dt.datetime, hours: int = 2) -> bool:
         """Return True if a ticker previously returned no data within the cooldown window."""
         with self._meta_lock:
             raw = self._read_empty_cooldowns().get(self._history_key(symbol, timeframe))
