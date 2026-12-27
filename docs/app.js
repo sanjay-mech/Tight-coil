@@ -5053,7 +5053,8 @@
       const hashFaqId = window.location.hash && window.location.hash.startsWith("#faq-")
         ? window.location.hash.slice(5)
         : "";
-      const view = parsed.view || (hashFaqId ? "faq" : fromPopstate ? "scanner" : "");
+      const hasSymLink = Boolean(new URLSearchParams(searchStr || "").get("sym"));
+      const view = parsed.view || (hashFaqId ? "faq" : (hasSymLink ? "scanner" : "dashboard"));
       if (view && (ALL_VIEWS.has(view) || view === "watchlist" || view === "nearmisses")) {
         setNavActive(view);
         if (view === "watchlist" || view === "nearmisses") {
