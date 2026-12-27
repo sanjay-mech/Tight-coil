@@ -78,13 +78,15 @@ def compute_sector_bursts(
         seen_syms.add(sym)
         meta = sector_symbols.get(sym) or {}
         industry = str(meta.get("industry") or "").strip()
+        ind_key = industry.lower()
         parent = str(meta.get("sector") or "").strip()
-        if industry.lower() in EXCLUDED_INDUSTRIES:
+        if ind_key in EXCLUDED_INDUSTRIES:
             continue
-        g = groups.get(industry)
+        # M-60: Group case-insensitively so casing variants never split one industry
+        g = groups.get(ind_key)
         if g is None:
             g = {"industry": industry, "parent_sector": parent, "rows": []}
-            groups[industry] = g
+            groups[ind_key] = g
         g["rows"].append({
             "symbol": sym,
             "close": round(close_raw, 2),

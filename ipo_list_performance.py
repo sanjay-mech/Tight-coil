@@ -92,6 +92,7 @@ def _summarize_returns(vals: List[Optional[float]]) -> Dict[str, Any]:
         "positive_pct": round(pos / len(done) * 100.0, 1),
         "avg_pct": round(sum(done) / len(done), 2),
         "median_pct": round(statistics.median(done), 2),
+        "low_sample": len(done) < 15,
     }
 
 

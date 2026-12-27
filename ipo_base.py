@@ -1053,9 +1053,11 @@ def export_ipo_base(
         chart_payload["emas_1h"] = {k: v[-250:] for k, v in (chart_1h.get("emas") or {}).items()}
         chart_payload["markers_1h"] = chart_1h.get("markers") or []
         chart_payload["levels_1h"] = chart_1h.get("levels") or {}
-        (out_charts_dir / f"{sym}.json").write_text(
-            json.dumps(chart_payload, separators=(",", ":")), encoding="utf-8"
-        )
+        # Atomic write to avoid truncated JSON on crash/interruption
+        _chart_path = out_charts_dir / f"{sym}.json"
+        _tmp_path = _chart_path.with_suffix(".json.tmp")
+        _tmp_path.write_text(json.dumps(chart_payload, separators=(",", ":")), encoding="utf-8")
+        _tmp_path.replace(_chart_path)
 
     rows = sort_rows_priority(rows)
     rows_1h = sort_rows_priority(rows_1h)
