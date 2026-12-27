@@ -109,9 +109,9 @@
       }
       .ttp-tabs {
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
         padding: 8px 12px;
-        overflow-x: auto;
         border-bottom: 1px solid rgba(100,116,139,.22);
       }
       .ttp-tab {
@@ -326,12 +326,21 @@
     body.appendChild(el("div", "", "Loading upcoming F&O results & events..."));
     const evData = await fetchJsonSafe("data/events.json");
     body.textContent = "";
-    const raw = (evData && (evData.items || evData.events)) || [];
-    const today = new Date().toISOString().slice(0, 10);
-    const rows = raw
-      .filter((r) => r && r.date && String(r.date).slice(0, 10) >= today)
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      .slice(0, 40);
+    const groups = (evData && Array.isArray(evData.groups)) ? evData.groups : [];
+    const rows = [];
+    groups.forEach((g) => {
+      const gDate = String(g.date || "").slice(0, 10);
+      const dLeft = Number.isFinite(Number(g.days_left)) ? Number(g.days_left) : null;
+      (g.events || []).forEach((ev) => {
+        rows.push({
+          date: gDate || String(ev.date || "").slice(0, 10),
+          days_left: dLeft,
+          symbol: ev.symbol || ev.name || "—",
+          is_fno: Boolean(ev.is_fno || String(ev.universe || "").toUpperCase().includes("FNO")),
+          title: ev.title || ev.purpose || ev.type || ev.category || "Event",
+        });
+      });
+    });
     if (!rows.length) {
       body.appendChild(el("div", "", "No upcoming dated events found in data/events.json."));
       return;
@@ -342,18 +351,16 @@
     ["Date", "Symbol", "Countdown", "Event / Note"].forEach((h) => hr.appendChild(el("th", "", h)));
     thead.appendChild(hr); tbl.appendChild(thead);
     const tbody = el("tbody");
-    const tMs = Date.parse(today);
-    rows.forEach((r) => {
+    rows.slice(0, 40).forEach((r) => {
       const tr = el("tr");
-      const dStr = String(r.date).slice(0, 10);
-      const days = Math.round((Date.parse(dStr) - tMs) / 86400000);
-      const cd = days === 0 ? "TODAY · GAP RISK" : `in ${days}d`;
-      tr.appendChild(el("td", "", dStr));
-      tr.appendChild(el("td", "", String(r.symbol || "—")));
+      const days = r.days_left;
+      const cd = days === 0 ? "TODAY · GAP RISK" : days !== null ? `in ${days}d` : "—";
+      tr.appendChild(el("td", "", r.date));
+      tr.appendChild(el("td", "", `${r.symbol}${r.is_fno ? " (F&O)" : ""}`));
       const cdTd = el("td");
-      cdTd.appendChild(el("span", `ttp-badge ${days <= 3 ? "ttp-bad" : "ttp-warn"}`, cd));
+      cdTd.appendChild(el("span", `ttp-badge ${days !== null && days <= 3 ? "ttp-bad" : "ttp-warn"}`, cd));
       tr.appendChild(cdTd);
-      tr.appendChild(el("td", "", String(r.title || r.purpose || r.category || "Corporate event")));
+      tr.appendChild(el("td", "", String(r.title)));
       tbody.appendChild(tr);
     });
     tbl.appendChild(tbody);
@@ -364,16 +371,17 @@
     body.appendChild(el("div", "", "Loading sector strength heatmap..."));
     const data = await fetchJsonSafe("data/sector/leaders.json");
     body.textContent = "";
-    const rows = (data && (data.industries || data.sectors || data.rows)) || [];
+    const grp = (data && data.groups) || {};
+    const rows = grp.industries || grp.indices || data?.industries || data?.sectors || [];
     if (!rows.length) {
       body.appendChild(el("div", "", "No sector leaders data found."));
       return;
     }
     const grid = el("div", "ttp-grid");
     rows.slice(0, 24).forEach((r) => {
-      const name = String(r.industry || r.sector || r.name || "—");
-      const w1 = Number(r.ret_1w_pct ?? r.r1w ?? r.chg_1w);
-      const m1 = Number(r.ret_1m_pct ?? r.r1m ?? r.chg_1m);
+      const name = String(r.name || r.industry || r.sector || "—");
+      const w1 = Number(r.ret_1w_pct ?? r.r1w ?? r.chg_1w ?? r.w1);
+      const m1 = Number(r.ret_1m_pct ?? r.r1m ?? r.chg_1m ?? r.m1);
       const cls = Number.isFinite(w1) ? (w1 >= 2 ? "ttp-ok" : (w1 <= -2 ? "ttp-bad" : "ttp-warn")) : "ttp-warn";
       const tile = el("div", "ttp-tile");
       tile.appendChild(el("div", "", name)).style.fontWeight = "700";
