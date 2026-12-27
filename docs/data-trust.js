@@ -82,8 +82,6 @@
     const wrap = el("div", "data-trust-bar");
     wrap.id = "dataTrustBar";
     wrap.setAttribute("data-band", trust.band);
-    wrap.style.cssText =
-      "position:fixed;right:12px;bottom:12px;z-index:1100;font-family:inherit;font-size:11px;max-width:300px;";
 
     const btn = el("button", "data-trust-pill", trust.label);
     btn.type = "button";

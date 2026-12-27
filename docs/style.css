@@ -9526,3 +9526,37 @@ body.is-chart-expanded {
     white-space: nowrap;
   }
 }
+
+/* Floating Data Trust & Market Regime pills — lift above mobile bottom nav */
+.data-trust-bar,
+.sma-regime-bar {
+  position: fixed;
+  right: 12px;
+  font-family: inherit;
+  font-size: 11px;
+  max-width: 300px;
+  text-align: right;
+  pointer-events: none;
+}
+.data-trust-bar {
+  bottom: 12px;
+  z-index: 1100;
+}
+.sma-regime-bar {
+  bottom: 44px;
+  z-index: 1099;
+}
+.data-trust-bar > *,
+.sma-regime-bar > * {
+  pointer-events: auto;
+}
+@media (max-width: 1024px) {
+  .data-trust-bar {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    right: 10px;
+  }
+  .sma-regime-bar {
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+    right: 10px;
+  }
+}
