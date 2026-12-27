@@ -700,7 +700,7 @@
     let why;
     if (e.passed_required === false && !e.is_coiling_watchlist) {
       const cTxt = Number.isFinite(Number(e.close)) ? Number(e.close).toFixed(2) : "latest close";
-      why = `Not confirmed on latest bar (close ${cTxt} vs ${bo} trigger). Check the F9 failed rules below.`;
+      why = `Not confirmed on latest bar (close ${cTxt} vs ${bo} trigger). Check the failed rules below.`;
     } else if (e.is_coiling_watchlist) {
       why = `Price is coiling in a ${cw} (${bars}) range${dryTxt}, ${Number.isFinite(Number(e.dist_to_breakout_pct)) ? `${Number(e.dist_to_breakout_pct).toFixed(2)}%` : "just"} below the ${bo} trigger level.`;
     } else {

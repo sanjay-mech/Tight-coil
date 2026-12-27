@@ -3732,7 +3732,7 @@
         : f9Unknown > 0
         ? "PENDING / UNKNOWN"
         : "NOT CONFIRMED";
-      const f9Card = `<div class="rule-item ${f9Confirmed ? "rule-pass" : "rule-warn"}" data-f9-panel="true" style="margin-bottom:8px;"><div class="rule-top"><strong>F9 Explainable Rules &middot; ${f9Pass}/${entries.length} PASS</strong><span class="ready-badge">${esc(f9Badge)}</span></div><div>Pass: ${f9Pass} &middot; Fail: ${f9Fail} &middot; Warn: ${f9Warn} &middot; Unknown: ${f9Unknown}${ev.timestamp ? ` &middot; Bar: ${esc(String(ev.timestamp).slice(0, 16))}` : ""}</div></div>`;
+      const f9Card = `<div class="rule-item ${f9Confirmed ? "rule-pass" : "rule-warn"}" data-f9-panel="true" style="margin-bottom:8px;"><div class="rule-top"><strong>Rule Breakdown &middot; ${f9Pass}/${entries.length} PASS</strong><span class="ready-badge">${esc(f9Badge)}</span></div><div>Pass: ${f9Pass} &middot; Fail: ${f9Fail} &middot; Warn: ${f9Warn} &middot; Unknown: ${f9Unknown}${ev.timestamp ? ` &middot; Bar: ${esc(String(ev.timestamp).slice(0, 16))}` : ""}</div></div>`;
       listEl.innerHTML = f9Card + itemsHtml;
       const exp = window.TightCoilAlerts?.buildSignalExplanation?.(ev);
       const mtf = window.TightCoilAlerts?.computeMultiTimeframeAlignment?.(state.selectedSymbol, state.summary);

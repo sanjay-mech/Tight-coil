@@ -91,7 +91,7 @@
     wrap.style.cssText =
       "position:fixed;right:12px;bottom:44px;z-index:1099;font-family:inherit;font-size:11px;max-width:300px;text-align:right;";
 
-    const btn = el("button", "sma-regime-pill", `F5 Regime: ${res.regime}`);
+    const btn = el("button", "sma-regime-pill", `Market Regime: ${res.regime}`);
     btn.type = "button";
     btn.setAttribute("aria-expanded", "false");
     const color =
