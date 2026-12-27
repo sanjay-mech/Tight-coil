@@ -1679,6 +1679,10 @@ def run_export(
                     f"   CMP <code>₹{wl.close:,.2f}</code> | Trigger <code>₹{wl.breakout_level:,.2f}</code> | SL <code>₹{wl.coil_low:,.2f}</code>"
                 )
         wl_lines.append("")
+        omitted_wl = len(sorted_wl) - len(capped_wl)
+        if omitted_wl > 0:
+            # M-27: Explicitly note overflow setups omitted from the Telegram alert cap
+            wl_lines.append(f"<i>+{omitted_wl} more setup{'s' if omitted_wl != 1 else ''} on the web screener.</i>")
         wl_lines.append("━━━━━━━━━━━━━━")
         wl_lines.append('🔎 <a href="https://trade-matrix.pages.dev/">Open Live Screener</a>')
         wl_lines.append("⚠️ <i>Educational only · Not investment advice</i>")
