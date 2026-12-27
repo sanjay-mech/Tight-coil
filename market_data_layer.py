@@ -282,12 +282,14 @@ class LiveMarketDataAdapter(MarketDataProvider):
             self.authenticate()
         self._open_connection()
         with self._lock:
-            self._health.connected = True
-            self._health.last_error = None
             subs = list(self._subscriptions)
         if subs:
             for batch in chunk_batches(subs, self.max_batch_size):
                 self._send_subscribe_batch(batch)
+        # M-30: Mark connected only after resubscribe completes
+        with self._lock:
+            self._health.connected = True
+            self._health.last_error = None
         return True
 
     def disconnect(self) -> None:
@@ -318,11 +320,13 @@ class LiveMarketDataAdapter(MarketDataProvider):
             try:
                 self._open_connection()
                 with self._lock:
-                    self._health.connected = True
-                    self._health.last_error = None
                     subs = list(self._subscriptions)
                 for batch in chunk_batches(subs, self.max_batch_size):
                     self._send_subscribe_batch(batch)
+                # M-30: Mark connected only after all resubscribe batches succeed
+                with self._lock:
+                    self._health.connected = True
+                    self._health.last_error = None
                 return True
             except Exception as exc:
                 with self._lock:

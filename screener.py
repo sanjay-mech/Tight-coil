@@ -295,6 +295,13 @@ def is_market_open(now: Optional[dt.datetime] = None, cfg: Dict[str, Any] = CONF
     cur = now or now_ist()
     if cur.weekday() >= 5:
         return False
+    # M-12: Honor NSE holiday calendar when checking market hours
+    try:
+        from snapshot_pipeline import load_nse_holidays
+        if cur.strftime("%Y-%m-%d") in load_nse_holidays(Path("nse_holidays.json")):
+            return False
+    except Exception:
+        pass
     mh = cfg["market_hours"]
     cur_min = cur.hour * 60 + cur.minute
     open_min = mh["open_hour"] * 60 + mh["open_minute"]
