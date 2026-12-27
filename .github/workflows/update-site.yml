@@ -191,14 +191,14 @@ jobs:
           fi
 
       - name: Save OHLCV parquet cache (keeps incremental bars across runs)
-        if: always() && steps.check_active.outputs.skip != 'true' && inputs.telegram_test != true
+        if: always() && steps.check_active.outputs.skip != 'true' && steps.check_holiday.outputs.skip != 'true' && inputs.telegram_test != true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: cache
           key: tightcoil-ohlcv-v2-${{ github.run_id }}
 
       - name: Commit updated scanner data to data branch
-        if: steps.check_active.outputs.skip != 'true' && env.SNAPSHOT_ONLY != 'true'
+        if: steps.check_active.outputs.skip != 'true' && steps.check_holiday.outputs.skip != 'true' && env.SNAPSHOT_ONLY != 'true'
         run: |
           t_start=$(date +%s)
           if [ "${{ inputs.telegram_test }}" != "true" ]; then
@@ -266,7 +266,11 @@ jobs:
                 git commit -m "chore: update screener site data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
                 pushed=0
                 for attempt in 1 2 3; do
-                  git pull --rebase --autostash origin data
+                  if ! git pull --rebase --autostash origin data; then
+                    git rebase --abort || true
+                    sleep 3
+                    continue
+                  fi
                   if git push origin HEAD:data; then
                     pushed=1
                     break
@@ -285,7 +289,11 @@ jobs:
               git commit -m "chore: update screener site data ($(TZ='Asia/Kolkata' date +'%Y-%m-%d %H:%M IST'))"
               pushed=0
               for attempt in 1 2 3; do
-                git pull --rebase --autostash origin main
+                if ! git pull --rebase --autostash origin main; then
+                  git rebase --abort || true
+                  sleep 3
+                  continue
+                fi
                 if git push; then
                   pushed=1
                   break
@@ -299,7 +307,7 @@ jobs:
           echo "- **Commit & Push ($TARGET_BRANCH)**: $((t_end - t_start))s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Auto-update fundamentals for new Breakouts & Coiling Watchlist
-        if: success() && steps.check_active.outputs.skip != 'true' && inputs.telegram_test != true
+        if: success() && steps.check_active.outputs.skip != 'true' && steps.check_holiday.outputs.skip != 'true' && inputs.telegram_test != true
         continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -312,7 +320,11 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore(data): auto-update fundamentals for new breakout/watchlist symbols"
             for attempt in 1 2 3; do
-              git pull --rebase --autostash origin main
+              if ! git pull --rebase --autostash origin main; then
+                git rebase --abort || true
+                sleep 3
+                continue
+              fi
               if git push; then
                 break
               fi

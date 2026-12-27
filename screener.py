@@ -1,6 +1,6 @@
 """Real-time momentum-breakout stock screener for NSE (India) stocks.
 
-Supports Angel One SmartAPI (default) and Yahoo Finance (fallback) across
+Supports Yahoo Finance (default) and Angel One SmartAPI (optional) across
 15-minute, 1-hour, and daily timeframes.
 """
 
