@@ -517,12 +517,8 @@
     });
     const data = await resp.json().catch(() => ({}));
     if (resp.ok && data.stats) {
+      // L-04: Refresh analytics only; do not overwrite unsaved promotion form edits
       state.stats = data.stats;
-      if (data.promotions) {
-        state.promotions = data.promotions;
-        populateTelegramForm();
-        renderSponsorsEditor();
-      }
       renderAnalytics();
     }
   }

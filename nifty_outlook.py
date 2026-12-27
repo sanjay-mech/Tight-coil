@@ -57,6 +57,13 @@ def compute_nifty_reference_ranges(
         straddle_raw = round(float(atm_ce_px) + float(atm_pe_px), 2)
         straddle_range = _range(straddle_raw * STRADDLE_SCALE_FACTOR)
 
+    iv_fallback_note = None
+    if iv_range is None and vix_range is not None:
+        iv_fallback_note = "ATM IV unavailable; using India VIX as volatility fallback."
+    straddle_dte_note = None
+    if straddle_range is not None and (dte is None or int(dte) > 1):
+        straddle_dte_note = f"Straddle scale {STRADDLE_SCALE_FACTOR}x is a same-session heuristic and not normalized for DTE={dte}."
+
     return {
         "asof_date": asof_date,
         "spot": spot_v,
@@ -68,6 +75,8 @@ def compute_nifty_reference_ranges(
         "iv_range": iv_range,
         "vix_range": vix_range,
         "straddle_range": straddle_range,
+        "iv_fallback_note": iv_fallback_note,
+        "straddle_dte_note": straddle_dte_note,
         "formula_notes": (
             f"IV move = Spot * IV * sqrt(1/{TRADING_DAYS_PER_YEAR}); "
             f"VIX move = Spot * VIX * sqrt(1/{TRADING_DAYS_PER_YEAR}); "

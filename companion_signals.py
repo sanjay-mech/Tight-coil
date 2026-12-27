@@ -26,7 +26,7 @@ SIGNAL_META = {
     },
     "high_tight_flag": {
         "label": "High Tight Flag",
-        "desc": "+20%+ prior impulse followed by a <=12% tight range consolidation near 52W highs.",
+        "desc": "+30%+ prior surge followed by a <=10% tight 10-day consolidation within 10% of 52W highs.",
     },
     "gap_hold": {
         "label": "Gap & Go Hold",
@@ -210,7 +210,9 @@ def evaluate_companion_signals_for_bars(
         v_avg = sum(vols[max(0, len(vols) + idx - 20):len(vols) + idx]) / 20.0
         if gap_pct >= 4.0 and v_avg > 0 and vols[idx] >= 2.0 * v_avg:
             mid = (opens[idx] + closes[idx]) / 2.0
-            if c >= mid and c >= lows[idx]:
+            # M-62: Reject gap-hold if any intervening close breached the gap-day low
+            held_since_gap = all(closes[k] >= lows[idx] for k in range(idx, 0))
+            if held_since_gap and c >= mid and c >= lows[idx]:
                 _add("gap_hold", lows[idx], f"+{gap_pct:.1f}% gap on {vols[idx] / v_avg:.1f}x vol, holding mid")
                 break
 

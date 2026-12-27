@@ -1188,12 +1188,16 @@ def format_scan_report(
 
     n_tf = len(timeframes)
     all_tf = sorted(s for s, tfs in passing_by_sym.items() if len(tfs) == n_tf and n_tf > 1)
+    three_tf = sorted((s, tfs) for s, tfs in passing_by_sym.items() if len(tfs) == 3 and n_tf > 3)
     two_tf = sorted((s, tfs) for s, tfs in passing_by_sym.items() if len(tfs) == 2 and n_tf > 2)
     one_tf = sorted((s, tfs) for s, tfs in passing_by_sym.items() if len(tfs) == 1)
 
     lines.append("\n--- Multi-Timeframe Summary ---")
     if n_tf > 1:
         lines.append(f"All {n_tf} TFs : {', '.join(all_tf) if all_tf else 'None'}")
+    if n_tf > 3:
+        three_str = ", ".join(f"{s} ({'+'.join(tfs)})" for s, tfs in three_tf)
+        lines.append(f"3 TFs    : {three_str if three_str else 'None'}")
     if n_tf > 2:
         two_str = ", ".join(f"{s} ({'+'.join(tfs)})" for s, tfs in two_tf)
         lines.append(f"2 TFs    : {two_str if two_str else 'None'}")
