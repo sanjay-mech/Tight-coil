@@ -1204,6 +1204,20 @@ class _VerifiedSmartWebSocketV2:
             ltp_raw = data.get("last_traded_price")
             if ltp_raw is None:
                 return
+            # M-17: Prefer exchange_timestamp (ms epoch) when present; fall back to receipt time
+            ex_ts_raw = data.get("exchange_timestamp")
+            tick_ts = None
+            ts_source = "receipt"
+            if ex_ts_raw is not None:
+                try:
+                    ex_ms = float(ex_ts_raw)
+                    if ex_ms > 0:
+                        tick_ts = dt.datetime.fromtimestamp(ex_ms / 1000.0, tz=dt.timezone.utc).astimezone(IST)
+                        ts_source = "exchange"
+                except (TypeError, ValueError, OSError):
+                    tick_ts = None
+            if tick_ts is None:
+                tick_ts = now_ist()
             tick = {
                 "ltp": float(ltp_raw) / 100.0,
                 "open": float(data.get("open_price_of_the_day", ltp_raw)) / 100.0,
@@ -1211,7 +1225,8 @@ class _VerifiedSmartWebSocketV2:
                 "low": float(data.get("low_price_of_the_day", ltp_raw)) / 100.0,
                 "volume": float(data.get("volume_trade_for_the_day", 0.0)),
                 "last_qty": float(data.get("last_traded_quantity", 0.0)),
-                "ts": now_ist(),
+                "ts": tick_ts,
+                "ts_source": ts_source,
             }
             self.on_tick(sym, tick)
 

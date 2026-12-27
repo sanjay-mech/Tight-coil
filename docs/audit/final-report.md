@@ -1,26 +1,22 @@
 # Audit Final Status Report
 
 - **Total findings:** 138
-- **Fixed & verified (`fixed_verified`):** 120 / 138 (87.0%)
-- **Open / Deferred:** 18
+- **Fixed & verified (`fixed_verified`):** 124 / 138 (89.9%)
+- **Open / Deferred:** 14
 
 ## By Severity
 
 | Severity | Total | Fixed & Verified | Open |
 |---|---:|---:|---:|
 | High | 60 | 60 | 0 |
-| Medium | 69 | 54 | 15 |
+| Medium | 69 | 58 | 11 |
 | Low | 9 | 6 | 3 |
 
 ## Open / Deferred Items (Honestly Preserved)
 
 | ID | Severity | File | Summary | Notes |
 |---|---|---|---|---|
-| `M-05` | Medium | `screener.py:390-395` | EMA seed differs between scanner (ewm) and IPO Base (SMA) | Deferred design / refactor item |
-| `M-07` | Medium | `screener.py:490-515` | Time-of-day RVOL timezone/bucket alignment quirks | Deferred design / refactor item |
-| `M-11` | Medium | `screener.py:1322-1424` | No-data outage misclassified as holiday | Deferred design / refactor item |
 | `M-12` | Medium | `screener.py:305-331` | Weekday-only calendar; validator cleaned frame discarded | Deferred design / refactor item |
-| `M-17` | Medium | `providers.py:1198-1215` | WebSocket uses receipt time instead of exchange timestamp | Deferred design / refactor item |
 | `M-21` | Medium | `providers.py:1866-2100` | Sticky Yahoo failure cache suppresses retries for 12h | Deferred design / refactor item |
 | `M-22` | Medium | `providers.py:1635-1843` | Angel daily/intraday cache timestamp and overwrite mismatch | Deferred design / refactor item |
 | `M-24` | Medium | `export_site.py:724-1786` | Repeated symbol fetches and sticky Other sector cache errors | Deferred design / refactor item |
@@ -38,4 +34,4 @@
 ## Optional Features F1–F11
 
 - All 11 features implemented with unit tests (`26/26 passed`).
-- **`F1`** (`docs/data-trust.js`) and **`F9`** (`#ruleChecklist` Explainable Rules card) are live in the web UI.
+- **`Data Trust`** (`docs/data-trust.js`), **`Market Regime`** (`docs/sma-regime.js`), and **`Rule Breakdown`** (`#ruleChecklist`) are live in the web UI.

@@ -394,7 +394,11 @@ def reconstruct_daily_asof(
 
 
 def compute_indicators(df: pd.DataFrame, cfg: Dict[str, Any] = CONFIG) -> pd.DataFrame:
-    """Add EMA 9/21/50/200, True Range, ATR(14), bar range, and 20-bar avg volume."""
+    """Add EMA 9/21/50/200 (ewm_v1, adjust=False seed), True Range, ATR(14), bar range, and 20-bar avg volume.
+
+    Note (M-05): Scanner retains pandas ewm(adjust=False) seeding as canonical v1
+    (distinct from SMA-seeded EMAs in IPO Base).
+    """
     out = df.copy()
     for span in cfg["ema_periods"]:
         out[f"ema{span}"] = out["close"].ewm(span=span, adjust=False).mean()
@@ -505,10 +509,13 @@ def compute_same_tod_rvol(
     t_date = ts_ist.date()
     t_time = ts_ist.time()
 
-    sub = intraday_15m[(intraday_15m.index.date <= t_date) & (intraday_15m.index.time <= t_time)]
+    # M-07: Normalize intraday index to IST before comparing .date / .time
+    idx_ist = intraday_15m.index.tz_localize(IST) if intraday_15m.index.tz is None else intraday_15m.index.tz_convert(IST)
+    sub = intraday_15m[(idx_ist.date <= t_date) & (idx_ist.time <= t_time)]
     if sub.empty:
         return None
-    daily_cum = sub["volume"].groupby(sub.index.date).sum()
+    sub_idx_ist = idx_ist[(idx_ist.date <= t_date) & (idx_ist.time <= t_time)]
+    daily_cum = sub["volume"].groupby(sub_idx_ist.date).sum()
     if t_date not in daily_cum.index:
         return None
     cur_cum = float(daily_cum.loc[t_date])
@@ -1336,7 +1343,8 @@ def classify_missing_today_bars(stats: Dict[str, Any], saw_today: bool) -> str:
         return "ok"
     successes = int(stats.get("fetch_successes", 0))
     errors = int(stats.get("fetch_errors", 0))
-    if successes > 0 and errors <= successes:
+    # M-11: Do not classify partial outages as holidays (require 0 errors or <=5% error rate on >=20 successes)
+    if successes > 0 and (errors == 0 or (successes >= 20 and errors * 20 <= successes)):
         return "holiday"
     return "error"
 
