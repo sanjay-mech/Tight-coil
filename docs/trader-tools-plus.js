@@ -495,40 +495,101 @@
     body.appendChild(tbl);
   }
 
-  async function renderShareTab(body) {
-    const sum = await fetchJsonSafe("data/summary.json");
-    const d1 = (sum && sum.results && sum.results["1d"]) || {};
-    const top = [...(d1.breakouts || []), ...(d1.watchlist || [])].slice(0, 6);
-    const asof = String((sum && (sum.data_asof || sum.generated_at_ist)) || "Latest");
+  async function renderShareTab(body, mode) {
+    const curMode = mode || "1d";
+    const toggleRow = el("div", "ttp-row");
+    const btn1d = el("button", `ttp-tab${curMode === "1d" ? " active" : ""}`, "1D Tight-Coil");
+    const btnIpo = el("button", `ttp-tab${curMode === "ipo" ? " active" : ""}`, "IPO Base Setups");
+    btn1d.type = "button";
+    btnIpo.type = "button";
+    btn1d.addEventListener("click", () => { body.textContent = ""; renderShareTab(body, "1d"); });
+    btnIpo.addEventListener("click", () => { body.textContent = ""; renderShareTab(body, "ipo"); });
+    toggleRow.appendChild(btn1d);
+    toggleRow.appendChild(btnIpo);
+    body.appendChild(toggleRow);
 
     const canvas = document.createElement("canvas");
     canvas.width = 760;
     canvas.height = 420;
     canvas.style.cssText = "width:100%;max-width:760px;border-radius:12px;border:1px solid #cbd5e1;display:block;margin-bottom:10px;";
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#101216";
-    ctx.fillRect(0, 0, 760, 420);
-    ctx.fillStyle = "#ffd43b";
-    ctx.font = "bold 28px sans-serif";
-    ctx.fillText("TradeMatrix · Top 1D Setups", 30, 52);
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "16px sans-serif";
-    ctx.fillText(`As of ${asof} · Educational only, not SEBI advice`, 30, 82);
 
-    ctx.font = "bold 18px sans-serif";
-    top.forEach((r, idx) => {
-      const y = 132 + idx * 42;
-      ctx.fillStyle = "#1e232a";
-      ctx.fillRect(30, y - 24, 700, 34);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(`${idx + 1}. ${r.symbol}`, 44, y);
-      ctx.fillStyle = r.passed_required ? "#4ade80" : "#ffd43b";
-      ctx.fillText(r.passed_required ? "BREAKOUT" : "COIL", 260, y);
-      ctx.fillStyle = "#e2e8f0";
-      ctx.fillText(`₹${Number(r.close || 0).toFixed(2)}`, 420, y);
-      const rv = Number.isFinite(Number(r.rvol_ratio)) ? `${Number(r.rvol_ratio).toFixed(2)}x` : "—";
-      ctx.fillText(`RVOL ${rv}`, 575, y);
-    });
+    let asof = "Latest";
+    let filePrefix = "tradematrix_top_setups";
+    if (curMode === "ipo") {
+      filePrefix = "tradematrix_ipo_bases";
+      const ipoData = await fetchJsonSafe("data/ipo_base_summary.json");
+      asof = String((ipoData && ipoData.generated_at_ist) || "Latest");
+      const allRows = (ipoData && Array.isArray(ipoData.rows)) ? ipoData.rows : [];
+      const priority = { Triggered: 0, Ready: 1, Watching: 2 };
+      const top = allRows
+        .filter((r) => r && r.symbol)
+        .sort((a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9) || (Number(a.trading_day_num) || 999) - (Number(b.trading_day_num) || 999))
+        .slice(0, 6);
+
+      ctx.fillStyle = "#101216";
+      ctx.fillRect(0, 0, 760, 420);
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 28px sans-serif";
+      ctx.fillText("TradeMatrix · Top IPO Base Setups", 30, 52);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "16px sans-serif";
+      ctx.fillText(`As of ${asof} · Educational only, not SEBI advice`, 30, 82);
+
+      if (!top.length) {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "18px sans-serif";
+        ctx.fillText("No IPO Base rows available in data/ipo_base_summary.json", 30, 150);
+      } else {
+        ctx.font = "bold 17px sans-serif";
+        top.forEach((r, idx) => {
+          const y = 132 + idx * 42;
+          ctx.fillStyle = "#1e232a";
+          ctx.fillRect(30, y - 24, 700, 34);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(`${idx + 1}. ${r.symbol}`, 44, y);
+          const st = String(r.status || "Watch").toUpperCase();
+          ctx.fillStyle = st === "TRIGGERED" ? "#4ade80" : st === "READY" ? "#ffd43b" : "#94a3b8";
+          ctx.fillText(st, 245, y);
+          ctx.fillStyle = "#38bdf8";
+          const dayTxt = r.day_badge || (r.trading_day_num ? `Day ${r.trading_day_num}` : "—");
+          ctx.fillText(String(dayTxt), 390, y);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fillText(`₹${Number(r.close || 0).toFixed(2)}`, 495, y);
+          const rngTxt = Number.isFinite(Number(r.range_pct)) ? `${Number(r.range_pct).toFixed(1)}%` : "—";
+          ctx.fillText(`Rng ${rngTxt}`, 620, y);
+        });
+      }
+    } else {
+      const sum = await fetchJsonSafe("data/summary.json");
+      const d1 = (sum && sum.results && sum.results["1d"]) || {};
+      const top = [...(d1.breakouts || []), ...(d1.watchlist || [])].slice(0, 6);
+      asof = String((sum && (sum.data_asof || sum.generated_at_ist)) || "Latest");
+
+      ctx.fillStyle = "#101216";
+      ctx.fillRect(0, 0, 760, 420);
+      ctx.fillStyle = "#ffd43b";
+      ctx.font = "bold 28px sans-serif";
+      ctx.fillText("TradeMatrix · Top 1D Setups", 30, 52);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "16px sans-serif";
+      ctx.fillText(`As of ${asof} · Educational only, not SEBI advice`, 30, 82);
+
+      ctx.font = "bold 18px sans-serif";
+      top.forEach((r, idx) => {
+        const y = 132 + idx * 42;
+        ctx.fillStyle = "#1e232a";
+        ctx.fillRect(30, y - 24, 700, 34);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(`${idx + 1}. ${r.symbol}`, 44, y);
+        ctx.fillStyle = r.passed_required ? "#4ade80" : "#ffd43b";
+        ctx.fillText(r.passed_required ? "BREAKOUT" : "COIL", 260, y);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillText(`₹${Number(r.close || 0).toFixed(2)}`, 420, y);
+        const rv = Number.isFinite(Number(r.rvol_ratio)) ? `${Number(r.rvol_ratio).toFixed(2)}x` : "—";
+        ctx.fillText(`RVOL ${rv}`, 575, y);
+      });
+    }
     ctx.fillStyle = "#64748b";
     ctx.font = "14px sans-serif";
     ctx.fillText("trade-matrix.pages.dev", 30, 396);
@@ -539,7 +600,7 @@
     dl.addEventListener("click", () => {
       const a = document.createElement("a");
       a.href = canvas.toDataURL("image/png");
-      a.download = `tradematrix_top_setups_${asof.replace(/[^0-9-]/g, "") || "latest"}.png`;
+      a.download = `${filePrefix}_${asof.replace(/[^0-9-]/g, "") || "latest"}.png`;
       a.click();
     });
     body.appendChild(dl);
