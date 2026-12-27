@@ -185,6 +185,7 @@ def _prepare_backtest_frames(
     frames_by_tf: Dict[str, Dict[str, pd.DataFrame]] = {}
     fwd_by_tf: Dict[str, Dict[str, pd.DataFrame]] = {}
     nifty_by_tf: Dict[str, Optional[pd.DataFrame]] = {}
+    short_history_by_tf: Dict[str, List[Dict[str, Any]]] = {}
     tfs = [tf for tf in timeframes if tf in ("1w", "1d", "1h", "15m")]
     total_steps = max(1, len(tfs) * len(symbols))
     done_steps = 0
@@ -196,6 +197,7 @@ def _prepare_backtest_frames(
         )
         tf_data: Dict[str, pd.DataFrame] = {}
         tf_fwd: Dict[str, pd.DataFrame] = {}
+        tf_short: List[Dict[str, Any]] = []
         bt_min_bars = int(cfg.get("min_weekly_bars", 40)) if tf == "1w" else int(cfg["min_bars"])
         for sym in symbols:
             done_steps += 1
@@ -207,6 +209,13 @@ def _prepare_backtest_frames(
                     progress_callback(done_steps, total_steps, f"{sym} {tf}")
                 continue
             if df is None or len(df) < bt_min_bars + max_h + 5:
+                if df is not None:
+                    tf_short.append({
+                        "symbol": sym,
+                        "bars": int(len(df)),
+                        "min_required_backtest": int(bt_min_bars + max_h + 5),
+                        "live_eligible": bool(len(df) >= bt_min_bars),
+                    })
                 if progress_callback is not None:
                     progress_callback(done_steps, total_steps, f"{sym} {tf}")
                 continue
@@ -229,14 +238,26 @@ def _prepare_backtest_frames(
             if progress_callback is not None:
                 progress_callback(done_steps, total_steps, f"{sym} {tf}")
 
+        if tf_short:
+            live_ok = sum(1 for r in tf_short if r["live_eligible"])
+            logger.info(
+                "Backtest [%s] excluded %d short-history symbol(s) (%d live-eligible)",
+                tf, len(tf_short), live_ok,
+            )
         frames_by_tf[tf] = tf_data
         fwd_by_tf[tf] = tf_fwd
+        short_history_by_tf[tf] = tf_short
 
     return {
         "ind": frames_by_tf,
         "fwd": fwd_by_tf,
         "nifty": nifty_by_tf,
-        "meta": {"entry_mode": eff_entry, "cost_bps": eff_cost},
+        "short_history": short_history_by_tf,
+        "meta": {
+            "entry_mode": eff_entry,
+            "cost_bps": eff_cost,
+            "short_history_counts": {tf: len(rows) for tf, rows in short_history_by_tf.items()},
+        },
     }
 
 
@@ -751,7 +772,15 @@ def run_parameter_sweep(
             continue
 
         all_ts = sorted({ts for df_ind in tf_data.values() for ts in df_ind.index})
-        mid_ts = all_ts[len(all_ts) // 2] if all_ts else None
+        mid_idx = len(all_ts) // 2
+        mid_ts = all_ts[mid_idx] if all_ts else None
+        # H-22: Purged/embargoed split so H1 forward labels cannot overlap H2
+        if len(all_ts) > 2 * max_h + 2:
+            h1_cutoff_ts = all_ts[max(0, mid_idx - max_h)]
+            h2_start_ts = all_ts[min(len(all_ts) - 1, mid_idx + max_h)]
+        else:
+            h1_cutoff_ts = mid_ts
+            h2_start_ts = mid_ts
 
         base_records: List[Dict[str, Any]] = []
         min_idx = int(loose_cfg["min_bars"]) - 1
@@ -785,7 +814,9 @@ def run_parameter_sweep(
                 )
 
         rows_out: List[Dict[str, Any]] = []
-        lines.append(f"\n--- Sweep Timeframe: {tf} ({len(tf_data)} symbols | split={mid_ts.strftime('%Y-%m-%d') if mid_ts is not None else 'N/A'}) ---")
+        lines.append(
+            f"\n--- Sweep Timeframe: {tf} ({len(tf_data)} symbols | split={mid_ts.strftime('%Y-%m-%d') if mid_ts is not None else 'N/A'} | purged_embargo={max_h}b) ---"
+        )
         header = f"{'ContrMax':>8} {'CoilW%':>7} | {'H1_N':>5} {'H1_Hit%':>7} {'H1_Avg5':>8} | {'H2_N':>5} {'H2_Hit%':>7} {'H2_Avg5':>8} | {'All_N':>5} {'All_Avg5':>8}"
         lines.append(header)
         lines.append("-" * len(header))
@@ -793,8 +824,9 @@ def run_parameter_sweep(
         for c_max in SWEEP_GRID["contraction_ratios"]:
             for w_max in SWEEP_GRID["coil_widths_by_tf"][tf]:
                 matched = [r for r in base_records if r["contr"] is not None and r["contr"] < c_max and r["coil_w"] <= w_max]
-                h1 = [r["ret_5"] for r in matched if mid_ts is None or r["ts"] < mid_ts]
-                h2 = [r["ret_5"] for r in matched if mid_ts is not None and r["ts"] >= mid_ts]
+                h1 = [r["ret_5"] for r in matched if h1_cutoff_ts is None or r["ts"] < h1_cutoff_ts]
+                h2 = [r["ret_5"] for r in matched if h2_start_ts is not None and r["ts"] >= h2_start_ts]
+                purged_n = len(matched) - len(h1) - len(h2)
                 all_r = [r["ret_5"] for r in matched]
 
                 def _stats(vals: List[float]) -> Tuple[int, float, float]:
@@ -815,6 +847,8 @@ def run_parameter_sweep(
                     "h2_count": h2_n,
                     "h2_hit_5": h2_hit,
                     "h2_avg_5": h2_avg,
+                    "purged_count": purged_n,
+                    "purged_embargo_bars": max_h,
                     "all_count": all_n,
                     "all_avg_5": all_avg,
                 }
