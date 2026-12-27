@@ -2366,9 +2366,23 @@ def compute_ipo_vs_main_payload(
             "up_10d_pct": round(up10, 1) if up10 is not None else None,
         }
 
+    def _cohort_for_slice(df_slice: "pd.DataFrame") -> Tuple[List[str], List[str]]:
+        # H-35: Derive IPO vs Main board membership point-in-time from df_slice only
+        sl_counts = df_slice.notna().sum()
+        if ipo_set:
+            sl_ipo = [c for c in cols if c in ipo_set and sl_counts[c] >= 10]
+            sl_main = [c for c in cols if c not in ipo_set and sl_counts[c] >= 200]
+        else:
+            sl_ipo = [c for c in cols if 10 <= sl_counts[c] < 240]
+            sl_main = [c for c in cols if sl_counts[c] >= 240]
+        return sl_ipo, sl_main
+
     def _eval_day(df_slice: "pd.DataFrame") -> Dict[str, Any]:
-        i_sub = df_slice[ipo_cols].ffill(limit=2)
-        m_sub = df_slice[main_cols].ffill(limit=2)
+        sl_ipo, sl_main = _cohort_for_slice(df_slice)
+        if not sl_ipo or not sl_main:
+            return {"score": 0.0, "tests": [], "ipo_count": len(sl_ipo), "main_count": len(sl_main)}
+        i_sub = df_slice[sl_ipo].ffill(limit=2)
+        m_sub = df_slice[sl_main].ffill(limit=2)
         i_last, m_last = i_sub.iloc[-1], m_sub.iloc[-1]
 
         def _med_ret(sub: "pd.DataFrame", last: "pd.Series", back: int) -> float:
@@ -2396,6 +2410,8 @@ def compute_ipo_vs_main_payload(
         score = ((i_1w - m_1w) / 1.5 + (i_2w - m_2w) / 2.0 + (i_20 - m_20) / 10.0 + (i_50 - m_50) / 10.0) / 2.0
         return {
             "score": round(score, 2),
+            "ipo_count": len(sl_ipo),
+            "main_count": len(sl_main),
             "tests": [
                 {"label": "1-week move (median stock)", "ipo": i_1w, "main": m_1w, "unit": "%", "tol": 0.4},
                 {"label": "2-week move (median stock)", "ipo": i_2w, "main": m_2w, "unit": "%", "tol": 0.4},
@@ -2412,7 +2428,13 @@ def compute_ipo_vs_main_payload(
         ev = _eval_day(sl)
         sc = ev["score"]
         ver = "IPOs leading" if sc >= 0.5 else ("Main board leading" if sc <= -0.5 else "Even")
-        history_10d.append({"date": str(sl.index[-1])[:10], "score": sc, "verdict": ver})
+        history_10d.append({
+            "date": str(sl.index[-1])[:10],
+            "score": sc,
+            "verdict": ver,
+            "ipo_count": ev.get("ipo_count", 0),
+            "main_count": ev.get("main_count", 0),
+        })
 
     today_ev = _eval_day(close_df)
     recent_scores = [h["score"] for h in history_10d[-3:]]
