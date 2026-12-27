@@ -17,15 +17,36 @@ UTC = dt.timezone.utc
 DEFAULT_UNIVERSE_CONFIG_PATH = Path("live_universe_config.json")
 
 
-def normalize_symbol(raw_symbol: str, symbol_changes: Optional[Dict[str, str]] = None) -> str:
-    """Normalize NSE symbol across providers (strip .NS/.BO/-EQ/-BE and apply renames)."""
+def normalize_symbol(
+    raw_symbol: str,
+    symbol_changes: Optional[Dict[str, Any]] = None,
+    asof_date: Optional[dt.date] = None,
+) -> str:
+    """Normalize NSE symbol across providers (strip .NS/.BO/-EQ/-BE and apply effective-dated renames).
+
+    Supports both legacy ``{OLD: NEW}`` and effective-dated
+    ``{OLD: {"to": NEW, "effective_date": "YYYY-MM-DD"}}`` entries (M-36).
+    """
     s = str(raw_symbol or "").strip().upper()
     for suffix in (".NS", ".BO", "-EQ", "-BE", "-SM", "-ST"):
         if s.endswith(suffix):
             s = s[: -len(suffix)]
             break
     if symbol_changes and s in symbol_changes:
-        s = str(symbol_changes[s]).strip().upper()
+        entry = symbol_changes[s]
+        if isinstance(entry, dict):
+            eff_raw = entry.get("effective_date")
+            target = str(entry.get("to") or "").strip().upper()
+            if target:
+                if asof_date is not None and eff_raw:
+                    try:
+                        if asof_date < dt.date.fromisoformat(str(eff_raw)[:10]):
+                            return s
+                    except ValueError:
+                        return s
+                s = target
+        else:
+            s = str(entry).strip().upper()
     return s
 
 

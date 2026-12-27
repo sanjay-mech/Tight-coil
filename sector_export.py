@@ -1514,6 +1514,8 @@ def compute_live_sectors_and_setups(
     ver_cfg = SECTOR_SCORE_CONFIG[active_ver]
     w_rs, w_50, w_52 = ver_cfg["weights"]
     use_liq = bool(ver_cfg["liquid_only"] and liquid_symbols)
+    # M-33: Label score_version honestly when v2 falls back to non-liquid v1 grouping
+    effective_ver = active_ver if (active_ver != "v2" or use_liq) else "v1"
     min_sz = int(ver_cfg["min_group_size"]) if use_liq else 3
     liq_set = {str(s).strip().upper() for s in (liquid_symbols or set()) if str(s).strip()}
 
@@ -1804,7 +1806,8 @@ def compute_live_sectors_and_setups(
     )
     sectors_out = {
         "asof": asof_ymd,
-        "score_version": active_ver,
+        "score_version": effective_ver,
+        "requested_score_version": active_ver,
         "score_formula": formula_str,
         "top_sectors": top7,
         "lookup_by_symbol": lookup_by_sym,
