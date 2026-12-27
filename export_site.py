@@ -547,13 +547,19 @@ def _safe_filename(symbol: str) -> str:
 
 
 def _safe_write_text(path: Path, text: str, retries: int = 4) -> None:
-    """Write UTF-8 text resiliently across transient Windows Defender/OneDrive file locks."""
+    """Write UTF-8 text atomically and resiliently across transient Windows file locks (M-26)."""
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
     for attempt in range(retries):
         try:
-            path.write_text(text, encoding="utf-8")
+            tmp_path.write_text(text, encoding="utf-8")
+            os.replace(tmp_path, path)
             return
         except OSError:
             if attempt >= retries - 1:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 raise
             time.sleep(0.08 * (attempt + 1))
 

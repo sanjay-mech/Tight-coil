@@ -98,6 +98,8 @@ def build_market_banner(config_path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, An
     above200 = 0
     total200 = 0
     max_date = ""
+    skipped_stale = 0
+    cached_series: List[tuple[str, pd.Series]] = []
 
     if cache_dir.exists():
         for pq in sorted(cache_dir.glob("*_1d.parquet")):
@@ -106,23 +108,29 @@ def build_market_banner(config_path: Path = DEFAULT_CONFIG_PATH) -> Dict[str, An
                 closes = _extract_close_series(df)
                 if closes is None:
                     continue
-                if isinstance(df.index, pd.DatetimeIndex) and len(df.index):
-                    d_str = str(df.index[-1])[:10]
-                    if d_str > max_date:
-                        max_date = d_str
-                last_c = float(closes.iloc[-1])
-                if len(closes) >= min50:
-                    ema50 = float(closes.ewm(span=50, adjust=False).mean().iloc[-1])
-                    total50 += 1
-                    if last_c > ema50:
-                        above50 += 1
-                if len(closes) >= min200:
-                    ema200 = float(closes.ewm(span=200, adjust=False).mean().iloc[-1])
-                    total200 += 1
-                    if last_c > ema200:
-                        above200 += 1
+                d_str = str(df.index[-1])[:10] if isinstance(df.index, pd.DatetimeIndex) and len(df.index) else ""
+                if d_str > max_date:
+                    max_date = d_str
+                cached_series.append((d_str, closes))
             except Exception:
                 continue
+
+    # M-52: Only aggregate symbols aligned to the latest common session date
+    for d_str, closes in cached_series:
+        if max_date and d_str and d_str != max_date:
+            skipped_stale += 1
+            continue
+        last_c = float(closes.iloc[-1])
+        if len(closes) >= min50:
+            ema50 = float(closes.ewm(span=50, adjust=False).mean().iloc[-1])
+            total50 += 1
+            if last_c > ema50:
+                above50 += 1
+        if len(closes) >= min200:
+            ema200 = float(closes.ewm(span=200, adjust=False).mean().iloc[-1])
+            total200 += 1
+            if last_c > ema200:
+                above200 += 1
 
     pct50 = round(above50 / total50 * 100.0, 1) if total50 > 0 else None
     pct200 = round(above200 / total200 * 100.0, 1) if total200 > 0 else None

@@ -1136,6 +1136,8 @@ def format_ipo_base_telegram_message(
     fresh_ready: List[Dict[str, Any]],
     older_triggered: List[Dict[str, Any]],
     asof_label: str = "",
+    fresh_max_days: int = 21,
+    max_age_days: int = 60,
 ) -> str:
     """Build concise HTML Telegram message for new IPO Base signals (Fresh IPOs first)."""
     import html as _html
@@ -1145,13 +1147,13 @@ def format_ipo_base_telegram_message(
         lines.append(f"📅 <i>{_html.escape(str(asof_label), quote=True)}</i>")
     lines.append(div)
     if fresh_triggered:
-        lines.append(f"\n🚨 <b>Fresh IPO Breakouts · Day ≤ 21 ({len(fresh_triggered)})</b>")
+        lines.append(f"\n🚨 <b>Fresh IPO Breakouts · Day ≤ {int(fresh_max_days)} ({len(fresh_triggered)})</b>")
         lines.extend(_format_alert_row(r, "🚀") for r in fresh_triggered)
     if fresh_ready:
         lines.append(f"\n👀 <b>Fresh IPOs Ready · Quiet Day ({len(fresh_ready)})</b>")
         lines.extend(_format_alert_row(r, "🟢") for r in fresh_ready)
     if older_triggered:
-        lines.append(f"\n⚡ <b>Other IPO Base Breakouts · ≤ 2M ({len(older_triggered)})</b>")
+        lines.append(f"\n⚡ <b>Other IPO Base Breakouts · ≤ {int(max_age_days)}D ({len(older_triggered)})</b>")
         lines.extend(_format_alert_row(r, "📈") for r in older_triggered)
     lines.append(f"\n{div}")
     lines.append(f'🌐 <a href="{IPO_BASE_SITE_URL}"><b>Open IPO Base Scanner →</b></a>')
