@@ -788,7 +788,8 @@ def compute_leaders_payload(
         if latest_session and str(ser.index[-1])[:10] != latest_session:
             continue
         vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
-        if len(vals) < 2:
+        # M-34: Exclude sparse <6-bar histories from multi-period leader denominators
+        if len(vals) < 6:
             continue
         tracked += 1
         meta = sym_meta.get(sym) or {}
@@ -953,7 +954,8 @@ def compute_clusters_payload(
         if latest_session and str(ser.index[-1])[:10] != latest_session:
             continue
         vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
-        if len(vals) < 2:
+        # M-34: Exclude sparse <6-bar histories from multi-period leader denominators
+        if len(vals) < 6:
             continue
         meta = sym_meta.get(sym) or {}
         raw_ind = str(meta.get("industry") or "").strip()
@@ -1217,7 +1219,8 @@ def compute_live_rs_payload(
         if latest_session and str(ser.index[-1])[:10] != latest_session:
             continue
         vals = [float(x) for x in ser.tolist() if x is not None and float(x) > 0]
-        if len(vals) < 2:
+        # M-34: Exclude sparse <6-bar histories from multi-period leader denominators
+        if len(vals) < 6:
             continue
         cur = vals[-1]
         prev = vals[-2]

@@ -742,12 +742,12 @@ def _resolve_sectors(
                     sector_map[sym] = sec
                     dirty = True
                 except Exception:
-                    sector_map[sym] = "Other"
-                    dirty = True
+                    # M-24: Do not persist transient fetch errors as sticky "Other" in sectors.json
+                    continue
             if dirty and cache_file is not None:
                 try:
                     cache_file.parent.mkdir(parents=True, exist_ok=True)
-                    cache_file.write_text(json.dumps(sector_map, indent=2, sort_keys=True), encoding="utf-8")
+                    _safe_write_text(cache_file, json.dumps(sector_map, indent=2, sort_keys=True))
                 except Exception:
                     pass
 
@@ -764,9 +764,10 @@ def _resolve_high52w_map(
     for sym in symbols:
         try:
             df_d = provider.fetch_ohlcv(sym, "1d", lookback_days=int(lookback_days), refresh_cache=False)
-            if df_d is not None and not df_d.empty:
+            if df_d is not None and len(df_d) >= 200:
                 h_max = float(df_d["high"].tail(252).max())
-                if h_max > 0:
+                # M-25: Require finite positive 52W high over >=200 sessions
+                if math.isfinite(h_max) and h_max > 0:
                     out[sym] = round(h_max, 2)
         except Exception:
             continue
