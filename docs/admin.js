@@ -207,6 +207,20 @@
     };
   }
 
+  function safeHttpUrl(raw, fallback) {
+    const fb = fallback || "#";
+    const s = String(raw || "").trim();
+    if (!s) return fb;
+    try {
+      const u = new URL(s);
+      return u.protocol === "https:" || u.protocol === "http:" ? u.href : fb;
+    } catch (e) {
+      return fb;
+    }
+  }
+
+  let _onDashboardShown = null;
+
   function renderTelegramPreview() {
     const tg = readTelegramForm();
     const box = document.getElementById("tgLivePreview");
@@ -216,6 +230,7 @@
       return;
     }
     const bg = tg.theme === "cyan" ? "bg-cyan" : tg.theme === "mint" ? "bg-mint" : "bg-yellow";
+    const safeUrl = safeHttpUrl(tg.url, "https://t.me/tradematricx");
     box.innerHTML = `
       <div class="promo-banner theme-${esc(tg.theme)}">
         <div class="promo-banner-main">
@@ -226,7 +241,7 @@
           </div>
         </div>
         <div class="promo-banner-actions">
-          <a href="${esc(tg.url)}" target="_blank" rel="noopener noreferrer" class="press btn-sm btn-primary-cta">${esc(tg.ctaText || "Join")}</a>
+          <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="press btn-sm btn-primary-cta">${esc(tg.ctaText || "Join")}</a>
         </div>
       </div>`;
   }
@@ -356,6 +371,7 @@
     populateTelegramForm();
     renderSponsorsEditor();
     loadTelegramStatus();
+    if (typeof _onDashboardShown === "function") _onDashboardShown();
   }
 
   function encodeUtf8Base64(text) {
@@ -892,6 +908,7 @@
         signOut("Session locked after 15 minutes of inactivity. Credentials cleared from memory.");
       }, INACTIVITY_MS);
     };
+    _onDashboardShown = bumpInactivity;
 
     ["pointerdown", "keydown", "input", "click"].forEach((evt) => {
       document.addEventListener(evt, bumpInactivity, { passive: true });
