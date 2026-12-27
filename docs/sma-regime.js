@@ -89,7 +89,7 @@
     const wrap = el("div", "sma-regime-bar");
     wrap.id = "smaRegimeBar";
 
-    const btn = el("button", "sma-regime-pill", `Market Regime: ${res.regime}`);
+    const btn = el("button", "sma-regime-pill", `SMA Regime: ${res.regime}`);
     btn.type = "button";
     btn.setAttribute("aria-expanded", "false");
     const color =
