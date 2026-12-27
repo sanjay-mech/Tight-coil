@@ -709,7 +709,10 @@ def evaluate_bar_at(
         b_df = df_ind.iloc[b_start : idx - k]
         c_hi = float(c_df["high"].max())
         c_lo = float(c_df["low"].min())
-        c_w = (c_hi - c_lo) / close * 100.0
+        # M-04: Measure coil width against pre-breakout coil reference close (not breakout bar close)
+        c_ref = float(c_df["close"].iloc[-1]) if "close" in c_df.columns and not c_df.empty else close
+        c_denom = c_ref if c_ref > 0 else close
+        c_w = (c_hi - c_lo) / c_denom * 100.0
         r_ok = c_w <= max_coil_pct
         c_m = float(c_df[metric_col].mean())
         b_m = float(b_df[metric_col].mean()) if not b_df.empty else 0.0
@@ -1078,11 +1081,9 @@ def append_signals_log(
                 changed = True
             elif (tf, sym) in by_tf_sym:
                 cur_ev = by_tf_sym[(tf, sym)]
-                # Bar closed; check if the scan moved to a new bar or no longer passes
+                # M-13: Missing closed-bar observation is distinct from an observed faded signal
                 if cur_ev.timestamp > r_ts:
-                    # Wait: only mark faded if we didn't get closed confirmation; if moved on, it did not confirm in-scan
-                    row_d["confirmed"] = "faded"
-                    transitions["faded"].append(dict(row_d))
+                    row_d["confirmed"] = "unobserved"
                     changed = True
 
     ctx = market_context or {}
