@@ -3,6 +3,7 @@
 
   const JOURNAL_KEY = "tradematrix_journal_plus_v1";
   const ALERTS_KEY = "tradematrix_custom_alerts_v1";
+  const NOTES_KEY = "tradematrix_stock_notes_v1";
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -495,18 +496,228 @@
     body.appendChild(tbl);
   }
 
-  async function renderShareTab(body, mode) {
+  async function renderMtfTab(body) {
+    body.appendChild(el("div", "", "Loading Multi-Timeframe matrix..."));
+    const sum = await fetchJsonSafe("data/summary.json");
+    body.textContent = "";
+    const results = (sum && sum.results) || {};
+    const tfs = ["1w", "1d", "1h", "15m"];
+    const map = {};
+    tfs.forEach((tf) => {
+      const obj = results[tf] || {};
+      (obj.breakouts || []).forEach((r) => {
+        const s = String(r.symbol || "").toUpperCase();
+        if (!s) return;
+        map[s] = map[s] || { sym: s, tfs: {}, count: 0 };
+        if (!map[s].tfs[tf]) map[s].count += 1;
+        map[s].tfs[tf] = "BK";
+      });
+      (obj.watchlist || []).forEach((r) => {
+        const s = String(r.symbol || "").toUpperCase();
+        if (!s) return;
+        map[s] = map[s] || { sym: s, tfs: {}, count: 0 };
+        if (!map[s].tfs[tf]) { map[s].count += 1; map[s].tfs[tf] = "COIL"; }
+      });
+    });
+    const rows = Object.values(map).sort((a, b) => b.count - a.count || a.sym.localeCompare(b.sym)).slice(0, 35);
+    if (!rows.length) {
+      body.appendChild(el("div", "", "No multi-timeframe alignments found."));
+      return;
+    }
+    const tbl = el("table", "ttp-table");
+    const thead = el("thead");
+    const hr = el("tr");
+    ["Symbol", "Align", "1W", "1D", "1H", "15M"].forEach((h) => hr.appendChild(el("th", "", h)));
+    thead.appendChild(hr); tbl.appendChild(thead);
+    const tbody = el("tbody");
+    rows.forEach((r) => {
+      const tr = el("tr");
+      tr.appendChild(el("td", "", r.sym));
+      const cTd = el("td");
+      cTd.appendChild(el("span", `ttp-badge ${r.count >= 3 ? "ttp-ok" : r.count === 2 ? "ttp-warn" : ""}`, `${r.count} TF`));
+      tr.appendChild(cTd);
+      tfs.forEach((tf) => {
+        const td = el("td");
+        const v = r.tfs[tf];
+        if (v) td.appendChild(el("span", `ttp-badge ${v === "BK" ? "ttp-ok" : "ttp-warn"}`, v));
+        else td.textContent = "—";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    body.appendChild(tbl);
+  }
+
+  function renderSizerTab(body) {
+    const journal = readJson(JOURNAL_KEY, []);
+    const openRisk = journal
+      .filter((x) => !(x.exitPx !== null && x.exitPx !== "" && Number(x.exitPx) > 0))
+      .reduce((acc, t) => acc + Math.max(0, (Number(t.entryPx) - Number(t.stopPx)) * Number(t.shares)), 0);
+
+    const row = el("div", "ttp-row");
+    const capI = el("input", "ttp-input"); capI.type = "number"; capI.value = "100000"; capI.placeholder = "Capital ₹";
+    const rskI = el("input", "ttp-input"); rskI.type = "number"; rskI.step = "0.25"; rskI.value = "1"; rskI.placeholder = "Risk %";
+    const dayI = el("input", "ttp-input"); dayI.type = "number"; dayI.step = "0.5"; dayI.value = "3"; dayI.placeholder = "Day Max %";
+    const entI = el("input", "ttp-input"); entI.type = "number"; entI.step = "0.05"; entI.placeholder = "Entry ₹";
+    const slI = el("input", "ttp-input"); slI.type = "number"; slI.step = "0.05"; slI.placeholder = "Stop ₹";
+    const calcBtn = el("button", "ttp-btn", "Calculate"); calcBtn.type = "button";
+    [capI, rskI, dayI, entI, slI, calcBtn].forEach((n) => row.appendChild(n));
+    body.appendChild(row);
+
+    const out = el("div", "ttp-kpis");
+    body.appendChild(out);
+
+    function calc() {
+      out.textContent = "";
+      const cap = Number(capI.value) || 0;
+      const rPct = Number(rskI.value) || 0;
+      const dMax = cap * ((Number(dayI.value) || 0) / 100);
+      const ent = Number(entI.value) || 0;
+      const sl = Number(slI.value) || 0;
+      const perSh = ent - sl;
+      if (!(cap > 0) || !(rPct > 0) || !(ent > 0) || !(sl > 0) || perSh <= 0) {
+        out.appendChild(el("div", "", "Enter valid Capital, Risk %, Entry, and Stop (Stop < Entry)."));
+        return;
+      }
+      const riskBudget = cap * (rPct / 100);
+      const qty = Math.floor(riskBudget / perSh);
+      const tradeRisk = qty * perSh;
+      const totalRisk = openRisk + tradeRisk;
+      const limitOk = totalRisk <= dMax;
+      [
+        ["Exact Qty", `${qty} sh`],
+        ["Capital Used", `₹${Math.round(qty * ent)}`],
+        ["Trade Risk", `₹${Math.round(tradeRisk)}`],
+        ["1R / 2R / 3R", `${(ent + perSh).toFixed(1)} / ${(ent + 2 * perSh).toFixed(1)} / ${(ent + 3 * perSh).toFixed(1)}`],
+        ["Daily Risk Check", limitOk ? `OK (₹${Math.round(totalRisk)}/${Math.round(dMax)})` : `OVER LIMIT (₹${Math.round(totalRisk)}/${Math.round(dMax)})`],
+      ].forEach(([k, v]) => {
+        const box = el("div", "ttp-kpi", k);
+        const s = el("strong", "", v);
+        if (k === "Daily Risk Check") s.style.color = limitOk ? "#0f6b3a" : "#991b1b";
+        box.appendChild(s);
+        out.appendChild(box);
+      });
+    }
+    calcBtn.addEventListener("click", calc);
+    body.appendChild(el("div", "", `Open pending risk from Journal: ₹${Math.round(openRisk)}`));
+  }
+
+  async function renderRotationTab(body) {
+    body.appendChild(el("div", "", "Loading sector rotation..."));
+    const data = await fetchJsonSafe("data/sector/sectors.json");
+    body.textContent = "";
+    const top = (data && data.top_sectors) || [];
+    if (!top.length) {
+      body.appendChild(el("div", "", "No sector rotation data available."));
+      return;
+    }
+    const tbl = el("table", "ttp-table");
+    const thead = el("thead");
+    const hr = el("tr");
+    ["Rank", "Sector / Industry", "Trend", "Streak", "Score"].forEach((h) => hr.appendChild(el("th", "", h)));
+    thead.appendChild(hr); tbl.appendChild(thead);
+    const tbody = el("tbody");
+    top.forEach((s, idx) => {
+      const tr = el("tr");
+      const delta = Number(s.rank_delta);
+      const trend = Number.isFinite(delta) && delta > 0
+        ? `↑ +${delta} Rising`
+        : Number.isFinite(delta) && delta < 0
+        ? `↓ ${delta} Falling`
+        : "– Steady";
+      const cls = Number.isFinite(delta) && delta > 0 ? "ttp-ok" : Number.isFinite(delta) && delta < 0 ? "ttp-bad" : "ttp-warn";
+      tr.appendChild(el("td", "", `#${s.rank ?? idx + 1}`));
+      tr.appendChild(el("td", "", String(s.sector || s.name || "—")));
+      const tTd = el("td");
+      tTd.appendChild(el("span", `ttp-badge ${cls}`, trend));
+      tr.appendChild(tTd);
+      tr.appendChild(el("td", "", String(s.streak || "—")));
+      tr.appendChild(el("td", "", s.score !== undefined ? String(s.score) : "—"));
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    body.appendChild(tbl);
+  }
+
+  function renderNotesTab(body) {
+    const notes = readJson(NOTES_KEY, []);
+    const form = el("div", "ttp-row");
+    const symI = el("input", "ttp-input"); symI.placeholder = "Symbol";
+    const tagS = document.createElement("select"); tagS.className = "ttp-input";
+    ["High Conv", "Wait", "Results", "Sector Lead", "Avoid"].forEach((t) => {
+      const o = document.createElement("option"); o.value = t; o.textContent = t; tagS.appendChild(o);
+    });
+    const txtI = el("input", "ttp-input"); txtI.placeholder = "Thesis note..."; txtI.style.width = "220px";
+    const addBtn = el("button", "ttp-btn", "+ Save Note"); addBtn.type = "button";
+    addBtn.addEventListener("click", () => {
+      const sym = symI.value.trim().toUpperCase();
+      const txt = txtI.value.trim();
+      if (!sym || !txt) return;
+      notes.unshift({ id: Date.now(), date: new Date().toISOString().slice(0, 10), symbol: sym, tag: tagS.value, note: txt });
+      writeJson(NOTES_KEY, notes);
+      body.textContent = "";
+      renderNotesTab(body);
+    });
+    [symI, tagS, txtI, addBtn].forEach((n) => form.appendChild(n));
+    body.appendChild(form);
+
+    if (!notes.length) {
+      body.appendChild(el("div", "", "No stock notes saved yet. Save your thesis or event reminder per symbol."));
+      return;
+    }
+    const tbl = el("table", "ttp-table");
+    const thead = el("thead");
+    const hr = el("tr");
+    ["Date", "Symbol", "Tag", "Note", ""].forEach((h) => hr.appendChild(el("th", "", h)));
+    thead.appendChild(hr); tbl.appendChild(thead);
+    const tbody = el("tbody");
+    notes.forEach((n) => {
+      const tr = el("tr");
+      tr.appendChild(el("td", "", n.date));
+      tr.appendChild(el("td", "", n.symbol));
+      const tTd = el("td");
+      tTd.appendChild(el("span", `ttp-badge ${n.tag === "High Conv" || n.tag === "Sector Lead" ? "ttp-ok" : n.tag === "Avoid" ? "ttp-bad" : "ttp-warn"}`, n.tag));
+      tr.appendChild(tTd);
+      tr.appendChild(el("td", "", n.note));
+      const dTd = el("td");
+      const dBtn = el("button", "ttp-btn ttp-btn-sec", "×"); dBtn.type = "button";
+      dBtn.addEventListener("click", () => {
+        writeJson(NOTES_KEY, notes.filter((x) => x.id !== n.id));
+        body.textContent = "";
+        renderNotesTab(body);
+      });
+      dTd.appendChild(dBtn); tr.appendChild(dTd);
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    body.appendChild(tbl);
+  }
+
+  async function renderShareTab(body, mode, theme) {
     const curMode = mode || "1d";
+    const curTheme = theme || "dark";
     const toggleRow = el("div", "ttp-row");
-    const btn1d = el("button", `ttp-tab${curMode === "1d" ? " active" : ""}`, "1D Tight-Coil");
-    const btnIpo = el("button", `ttp-tab${curMode === "ipo" ? " active" : ""}`, "IPO Base Setups");
-    btn1d.type = "button";
-    btnIpo.type = "button";
-    btn1d.addEventListener("click", () => { body.textContent = ""; renderShareTab(body, "1d"); });
-    btnIpo.addEventListener("click", () => { body.textContent = ""; renderShareTab(body, "ipo"); });
-    toggleRow.appendChild(btn1d);
-    toggleRow.appendChild(btnIpo);
+    [
+      ["1d", "1D Tight-Coil"],
+      ["1w", "Weekly (1W)"],
+      ["fno", "F&O Coils"],
+      ["ipo", "IPO Base"],
+    ].forEach(([m, lbl]) => {
+      const b = el("button", `ttp-tab${curMode === m ? " active" : ""}`, lbl);
+      b.type = "button";
+      b.addEventListener("click", () => { body.textContent = ""; renderShareTab(body, m, curTheme); });
+      toggleRow.appendChild(b);
+    });
+    const themeBtn = el("button", "ttp-btn ttp-btn-sec", curTheme === "dark" ? "Light Card" : "Dark Card");
+    themeBtn.type = "button";
+    themeBtn.addEventListener("click", () => { body.textContent = ""; renderShareTab(body, curMode, curTheme === "dark" ? "light" : "dark"); });
+    toggleRow.appendChild(themeBtn);
     body.appendChild(toggleRow);
+
+    const pal = curTheme === "light"
+      ? { bg: "#f8fafc", row: "#e2e8f0", title: "#0f172a", sub: "#475569", text: "#0f172a", green: "#15803d", amber: "#b45309", accent: "#0284c7" }
+      : { bg: "#101216", row: "#1e232a", title: "#ffd43b", sub: "#94a3b8", text: "#ffffff", green: "#4ade80", amber: "#ffd43b", accent: "#38bdf8" };
 
     const canvas = document.createElement("canvas");
     canvas.width = 760;
@@ -516,6 +727,9 @@
 
     let asof = "Latest";
     let filePrefix = "tradematrix_top_setups";
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, 760, 420);
+
     if (curMode === "ipo") {
       filePrefix = "tradematrix_ipo_bases";
       const ipoData = await fetchJsonSafe("data/ipo_base_summary.json");
@@ -527,34 +741,32 @@
         .sort((a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9) || (Number(a.trading_day_num) || 999) - (Number(b.trading_day_num) || 999))
         .slice(0, 6);
 
-      ctx.fillStyle = "#101216";
-      ctx.fillRect(0, 0, 760, 420);
-      ctx.fillStyle = "#38bdf8";
+      ctx.fillStyle = pal.accent;
       ctx.font = "bold 28px sans-serif";
       ctx.fillText("TradeMatrix · Top IPO Base Setups", 30, 52);
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = pal.sub;
       ctx.font = "16px sans-serif";
       ctx.fillText(`As of ${asof} · Educational only, not SEBI advice`, 30, 82);
 
       if (!top.length) {
-        ctx.fillStyle = "#cbd5e1";
+        ctx.fillStyle = pal.text;
         ctx.font = "18px sans-serif";
         ctx.fillText("No IPO Base rows available in data/ipo_base_summary.json", 30, 150);
       } else {
         ctx.font = "bold 17px sans-serif";
         top.forEach((r, idx) => {
           const y = 132 + idx * 42;
-          ctx.fillStyle = "#1e232a";
+          ctx.fillStyle = pal.row;
           ctx.fillRect(30, y - 24, 700, 34);
-          ctx.fillStyle = "#ffffff";
+          ctx.fillStyle = pal.text;
           ctx.fillText(`${idx + 1}. ${r.symbol}`, 44, y);
           const st = String(r.status || "Watch").toUpperCase();
-          ctx.fillStyle = st === "TRIGGERED" ? "#4ade80" : st === "READY" ? "#ffd43b" : "#94a3b8";
+          ctx.fillStyle = st === "TRIGGERED" ? pal.green : st === "READY" ? pal.amber : pal.sub;
           ctx.fillText(st, 245, y);
-          ctx.fillStyle = "#38bdf8";
+          ctx.fillStyle = pal.accent;
           const dayTxt = r.day_badge || (r.trading_day_num ? `Day ${r.trading_day_num}` : "—");
           ctx.fillText(String(dayTxt), 390, y);
-          ctx.fillStyle = "#e2e8f0";
+          ctx.fillStyle = pal.text;
           ctx.fillText(`₹${Number(r.close || 0).toFixed(2)}`, 495, y);
           const rngTxt = Number.isFinite(Number(r.range_pct)) ? `${Number(r.range_pct).toFixed(1)}%` : "—";
           ctx.fillText(`Rng ${rngTxt}`, 620, y);
@@ -562,40 +774,54 @@
       }
     } else {
       const sum = await fetchJsonSafe("data/summary.json");
-      const d1 = (sum && sum.results && sum.results["1d"]) || {};
-      const top = [...(d1.breakouts || []), ...(d1.watchlist || [])].slice(0, 6);
+      const tfKey = curMode === "1w" ? "1w" : "1d";
+      const bucket = (sum && sum.results && sum.results[tfKey]) || {};
+      let top = [...(bucket.breakouts || []), ...(bucket.watchlist || [])];
+      if (curMode === "fno") {
+        filePrefix = "tradematrix_fno_coils";
+        top = top.filter((r) => String(r.universe || "").toUpperCase().includes("F&O") || String(r.universe || "").toUpperCase().includes("FNO"));
+      } else if (curMode === "1w") {
+        filePrefix = "tradematrix_weekly_setups";
+      }
+      top = top.slice(0, 6);
       asof = String((sum && (sum.data_asof || sum.generated_at_ist)) || "Latest");
 
-      ctx.fillStyle = "#101216";
-      ctx.fillRect(0, 0, 760, 420);
-      ctx.fillStyle = "#ffd43b";
+      const heading = curMode === "1w" ? "TradeMatrix · Weekly (1W) Setups" : curMode === "fno" ? "TradeMatrix · F&O Coils" : "TradeMatrix · Top 1D Setups";
+      ctx.fillStyle = pal.title;
       ctx.font = "bold 28px sans-serif";
-      ctx.fillText("TradeMatrix · Top 1D Setups", 30, 52);
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(heading, 30, 52);
+      ctx.fillStyle = pal.sub;
       ctx.font = "16px sans-serif";
       ctx.fillText(`As of ${asof} · Educational only, not SEBI advice`, 30, 82);
 
-      ctx.font = "bold 18px sans-serif";
-      top.forEach((r, idx) => {
-        const y = 132 + idx * 42;
-        ctx.fillStyle = "#1e232a";
-        ctx.fillRect(30, y - 24, 700, 34);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(`${idx + 1}. ${r.symbol}`, 44, y);
-        ctx.fillStyle = r.passed_required ? "#4ade80" : "#ffd43b";
-        ctx.fillText(r.passed_required ? "BREAKOUT" : "COIL", 260, y);
-        ctx.fillStyle = "#e2e8f0";
-        ctx.fillText(`₹${Number(r.close || 0).toFixed(2)}`, 420, y);
-        const rv = Number.isFinite(Number(r.rvol_ratio)) ? `${Number(r.rvol_ratio).toFixed(2)}x` : "—";
-        ctx.fillText(`RVOL ${rv}`, 575, y);
-      });
+      if (!top.length) {
+        ctx.fillStyle = pal.text;
+        ctx.font = "18px sans-serif";
+        ctx.fillText("No setups in this bucket right now.", 30, 150);
+      } else {
+        ctx.font = "bold 18px sans-serif";
+        top.forEach((r, idx) => {
+          const y = 132 + idx * 42;
+          ctx.fillStyle = pal.row;
+          ctx.fillRect(30, y - 24, 700, 34);
+          ctx.fillStyle = pal.text;
+          ctx.fillText(`${idx + 1}. ${r.symbol}`, 44, y);
+          ctx.fillStyle = r.passed_required ? pal.green : pal.amber;
+          ctx.fillText(r.passed_required ? "BREAKOUT" : "COIL", 260, y);
+          ctx.fillStyle = pal.text;
+          ctx.fillText(`₹${Number(r.close || 0).toFixed(2)}`, 420, y);
+          const rv = Number.isFinite(Number(r.rvol_ratio)) ? `${Number(r.rvol_ratio).toFixed(2)}x` : "—";
+          ctx.fillText(`RVOL ${rv}`, 575, y);
+        });
+      }
     }
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = pal.sub;
     ctx.font = "14px sans-serif";
     ctx.fillText("trade-matrix.pages.dev", 30, 396);
 
     body.appendChild(canvas);
-    const dl = el("button", "ttp-btn", "Download Share Card PNG");
+    const btnRow = el("div", "ttp-row");
+    const dl = el("button", "ttp-btn", "Download PNG");
     dl.type = "button";
     dl.addEventListener("click", () => {
       const a = document.createElement("a");
@@ -603,7 +829,26 @@
       a.download = `${filePrefix}_${asof.replace(/[^0-9-]/g, "") || "latest"}.png`;
       a.click();
     });
-    body.appendChild(dl);
+    const cp = el("button", "ttp-btn ttp-btn-sec", "Copy Image");
+    cp.type = "button";
+    cp.addEventListener("click", () => {
+      if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
+        cp.textContent = "Use Download PNG";
+        return;
+      }
+      canvas.toBlob(async (blob) => {
+        if (!blob) return;
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          cp.textContent = "Copied!";
+        } catch (e) {
+          cp.textContent = "Use Download PNG";
+        }
+      });
+    });
+    btnRow.appendChild(dl);
+    btnRow.appendChild(cp);
+    body.appendChild(btnRow);
   }
 
   function openModal() {
@@ -621,6 +866,10 @@
     const body = el("div", "ttp-body");
 
     const defs = [
+      ["mtf", "MTF Matrix", renderMtfTab],
+      ["sizer", "Risk Sizer", renderSizerTab],
+      ["rotation", "Rotation", renderRotationTab],
+      ["notes", "Stock Notes", renderNotesTab],
       ["journal", "Journal & P/L", renderJournalTab],
       ["events", "F&O Events", renderEventsTab],
       ["heatmap", "Sector Heatmap", renderHeatmapTab],
@@ -650,7 +899,7 @@
     modal.appendChild(body);
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);
-    renderJournalTab(body);
+    renderMtfTab(body);
   }
 
   function init() {
