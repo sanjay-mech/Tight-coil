@@ -1099,7 +1099,8 @@ def compute_rrg_payload(
     dt_idx = pd.to_datetime(df.index)
     df.index = dt_idx.as_unit("ns") if hasattr(dt_idx, "as_unit") else dt_idx
     rets = df.pct_change(fill_method=None).replace([float("inf"), float("-inf")], float("nan"))
-    mkt_ret = rets.mean(axis=1, skipna=True).fillna(0.0)
+    # M-32: Drop dates where all constituent returns are missing instead of filling 0.0
+    mkt_ret = rets.mean(axis=1, skipna=True).dropna()
     bench_daily = (1.0 + mkt_ret).cumprod() * 100.0
 
     sym_meta = sector_map.get("symbols") or {}
@@ -2290,6 +2291,8 @@ def compute_money_flow_payload(
         "asof": asof_ymd,
         "max_points": 12,
         "leader": leader_row["name"],
+        "turnover_basis": "close_x_volume_proxy",
+        "flow_disclaimer": "Share of traded turnover (activity share), not net money inflow.",
         "segments": seg_rows,
         "indexed_1m": {"dates": dates_1m, "series": series_1m},
         "weekly_shares": weekly_shares,
