@@ -751,7 +751,8 @@ def fetch_nse_young_ipo_symbols(
             listed_dt = dt.datetime.strptime(listed_raw, "%d-%b-%Y").date()
         except Exception:
             continue
-        if listed_dt >= cutoff:
+        # M-16: Enforce upper date bound so future-dated listings are excluded
+        if cutoff <= listed_dt <= today:
             young.append(sym)
             listing_dates[sym] = listed_dt.isoformat()
     unique_syms = sorted(set(young))
