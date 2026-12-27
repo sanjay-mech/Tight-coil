@@ -117,6 +117,12 @@ def refresh_sector_data(
     sess = _create_nse_session(limiter, timeout=timeout)
     summary: Dict[str, Any] = {"asof": asof_ymd, "updated": [], "kept_seeded": []}
 
+    # Stage intermediate updates in memory until validate_close_matrix passes (H-34)
+    staged_rs: Optional[Dict[str, Any]] = None
+    staged_idx: Optional[Dict[str, Any]] = None
+    staged_read: Optional[Dict[str, Any]] = None
+    staged_news: Optional[Dict[str, Any]] = None
+
     # 1. Daily Bhavcopy -> refresh rs.json prices/chg_pct when available
     rs_path = sector_dir / "rs.json"
     rs_existing = _read_existing_json(rs_path)
@@ -136,8 +142,7 @@ def refresh_sector_data(
                         stocks[sym] = row
                 rs_existing["asof"] = asof_ymd
                 rs_existing["stocks"] = stocks
-                _atomic_write_json(rs_path, rs_existing)
-                summary["updated"].append("rs.json")
+                staged_rs = rs_existing
             else:
                 summary["kept_seeded"].append("rs.json")
         else:
@@ -173,15 +178,13 @@ def refresh_sector_data(
                 idx_json, idx_existing, asof_ymd, close_df=close_df, sector_map=sector_map
             )
             if updated_idx and updated_idx is not idx_existing:
-                _atomic_write_json(idx_path, updated_idx)
-                summary["updated"].append("indices.json")
+                staged_idx = updated_idx
             else:
                 summary["kept_seeded"].append("indices.json")
             nifty_off = extract_nifty_pct_from_high(idx_json)
             if nifty_off is not None and read_existing:
                 read_existing["nifty_pct_from_high"] = nifty_off
-                _atomic_write_json(read_path, read_existing)
-                summary["updated"].append("read.json")
+                staged_read = read_existing
         else:
             summary["kept_seeded"].append("indices.json")
     except Exception as exc:
@@ -197,9 +200,7 @@ def refresh_sector_data(
         if ann_resp.ok:
             ann_rows = ann_resp.json()
             if isinstance(ann_rows, list) and ann_rows:
-                merged_news = merge_corporate_announcements(news_existing, ann_rows, asof_ymd)
-                _atomic_write_json(news_path, merged_news)
-                summary["updated"].append("news.json")
+                staged_news = merge_corporate_announcements(news_existing, ann_rows, asof_ymd)
             else:
                 summary["kept_seeded"].append("news.json")
         else:
@@ -208,13 +209,12 @@ def refresh_sector_data(
         log.warning("NSE announcements fetch failed (%s); keeping seeded news.json", exc)
         summary["kept_seeded"].append("news.json")
 
-    # 4. Compute leaders.json, clusters.json, closes.json, rrg.json, AND live rs/read/sessions/highs-lows/sectors/setups from 250d close matrix
+    # 4. Validate close matrix BEFORE writing any staged RS/indices/read/news outputs (H-34)
     try:
-        rs_existing = _read_existing_json(rs_path)
         sectors_existing = _read_existing_json(sector_dir / "sectors.json")
         sessions_existing = _read_existing_json(sector_dir / "sessions.json")
         read_latest = _read_existing_json(read_path)
-        idx_latest = _read_existing_json(idx_path)
+        idx_latest = staged_idx if staged_idx is not None else _read_existing_json(idx_path)
         if not close_df.empty:
             from data_quality import validate_close_matrix
 
@@ -232,6 +232,24 @@ def refresh_sector_data(
                 return summary
 
             close_df = dq["clean_df"]
+
+        # Quality gate passed (or no close matrix fetched): flush staged updates
+        if staged_rs is not None:
+            _atomic_write_json(rs_path, staged_rs)
+            summary["updated"].append("rs.json")
+            rs_existing = staged_rs
+        if staged_idx is not None:
+            _atomic_write_json(idx_path, staged_idx)
+            summary["updated"].append("indices.json")
+        if staged_read is not None:
+            _atomic_write_json(read_path, staged_read)
+            summary["updated"].append("read.json")
+            read_latest = staged_read
+        if staged_news is not None:
+            _atomic_write_json(news_path, staged_news)
+            summary["updated"].append("news.json")
+
+        if not close_df.empty:
             data_asof = str(close_df.index[-1])[:10]
             # 4a. Live weighted RS 1-99 percentile (liquid set) + 52W High%
             lists_dir = sector_dir.parent / "lists"

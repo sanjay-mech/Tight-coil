@@ -47,8 +47,43 @@
     if (icon) icon.innerHTML = t === "dark" ? "&#9788;" : "&#9790;";
   }
 
+  const ALLOWED_API_ORIGINS = new Set([
+    "https://tightcoil-admin-api.sanjayjd44.workers.dev",
+  ]);
+
+  function isAllowedApiUrl(parsed) {
+    if (!parsed) return false;
+    const isLocal =
+      parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (isLocal && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+      return true;
+    }
+    if (parsed.protocol !== "https:") return false;
+    if (ALLOWED_API_ORIGINS.has(parsed.origin)) return true;
+    if (window.location && window.location.origin && parsed.origin === window.location.origin) {
+      return true;
+    }
+    const cfgBase = window.TIGHTCOIL_CONFIG && window.TIGHTCOIL_CONFIG.apiBase;
+    if (cfgBase) {
+      try {
+        const cfgOrigin = new URL(String(cfgBase).trim()).origin;
+        if (parsed.origin === cfgOrigin) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
   function cleanApiBase(raw) {
-    return String(raw || "").trim().replace(/\/+$/, "");
+    const trimmed = String(raw || "").trim().replace(/\/+$/, "");
+    if (!trimmed) return "";
+    try {
+      const parsed = new URL(trimmed);
+      if (!isAllowedApiUrl(parsed)) return "";
+      const path = parsed.pathname.replace(/\/+$/, "");
+      return `${parsed.origin}${path}`;
+    } catch (e) {
+      return "";
+    }
   }
 
   function getConfiguredApiBase() {

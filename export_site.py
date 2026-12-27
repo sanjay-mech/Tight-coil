@@ -1435,9 +1435,8 @@ def run_export(
     for tf in tf_list:
         evals = results_by_tf.get(tf, [])
         for ev in evals:
-            if ev.is_forming and ev.timestamp is not None and is_bar_closed_at(ev.timestamp, tf, now=now, cfg=cfg):
-                ev.is_forming = False
-                ev.confirmed = True
+            # H-24: Do not promote a forming signal to confirmed purely from wall clock;
+            # keep ev.is_forming / ev.confirmed tied to the fetched, validated bar state.
             eval_lookup.setdefault(ev.symbol, {})[tf] = ev
             evaluated_symbols_set.add(ev.symbol)
         all_evals_flat.extend(evals)
