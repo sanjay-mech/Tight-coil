@@ -3698,25 +3698,42 @@
       listEl.innerHTML = '<div class="empty-state-box">No individual rules recorded.</div>';
     } else {
       const readyRuleIds = new Set(["coil_range", "coil_contraction"]);
-      listEl.innerHTML = entries
+      let f9Pass = 0, f9Fail = 0, f9Warn = 0, f9Unknown = 0;
+      const itemsHtml = entries
         .map(([name, detail]) => {
-          const text = String(detail ?? "");
-          const m = text.match(/^\s*(PASS|FAIL|WARN(?:\s*\(optional\))?)\b\s*/i);
+          const raw = detail === null || detail === undefined ? "" : String(detail).trim();
+          const m = raw.match(/^\s*(PASS|FAIL|UNKNOWN|WARN(?:\s*\(optional\))?)\b\s*/i);
           const tagWord = m ? m[1].toUpperCase() : "";
-          const body = m ? text.slice(m[0].length) : text;
+          const body = m ? raw.slice(m[0].length) : raw;
           let cls = "rule-pass";
           let label = "PASS";
-          if (failed.has(name) || tagWord === "FAIL") {
+          if (!raw || raw.toUpperCase() === "N/A" || tagWord === "UNKNOWN") {
+            cls = "rule-warn";
+            label = "UNKNOWN";
+            f9Unknown += 1;
+          } else if (failed.has(name) || tagWord === "FAIL") {
             cls = "rule-fail";
             label = "FAIL";
+            f9Fail += 1;
           } else if (tagWord.startsWith("WARN")) {
             cls = "rule-warn";
             label = "WARN";
+            f9Warn += 1;
+          } else {
+            f9Pass += 1;
           }
           const readyNote = readyRuleIds.has(name) ? '<span class="ready-badge">Ready rule</span>' : "";
-          return `<div class="rule-item ${cls}"><div class="rule-top"><strong>${label} &middot; ${esc(humanRule(name))}</strong>${readyNote}</div><div>${esc(body)}</div></div>`;
+          return `<div class="rule-item ${cls}"><div class="rule-top"><strong>${label} &middot; ${esc(humanRule(name))}</strong>${readyNote}</div><div>${esc(body || "Missing input")}</div></div>`;
         })
         .join("");
+      const f9Confirmed = f9Fail === 0 && f9Unknown === 0 && entries.length > 0;
+      const f9Badge = f9Confirmed
+        ? "CONFIRMED"
+        : f9Unknown > 0
+        ? "PENDING / UNKNOWN"
+        : "NOT CONFIRMED";
+      const f9Card = `<div class="rule-item ${f9Confirmed ? "rule-pass" : "rule-warn"}" data-f9-panel="true" style="margin-bottom:8px;"><div class="rule-top"><strong>F9 Explainable Rules &middot; ${f9Pass}/${entries.length} PASS</strong><span class="ready-badge">${esc(f9Badge)}</span></div><div>Pass: ${f9Pass} &middot; Fail: ${f9Fail} &middot; Warn: ${f9Warn} &middot; Unknown: ${f9Unknown}${ev.timestamp ? ` &middot; Bar: ${esc(String(ev.timestamp).slice(0, 16))}` : ""}</div></div>`;
+      listEl.innerHTML = f9Card + itemsHtml;
       const exp = window.TightCoilAlerts?.buildSignalExplanation?.(ev);
       const mtf = window.TightCoilAlerts?.computeMultiTimeframeAlignment?.(state.selectedSymbol, state.summary);
       if (exp) {

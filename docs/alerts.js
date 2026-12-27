@@ -692,12 +692,23 @@
       : (Number.isFinite(Number(e.vol_ratio)) ? `${Number(e.vol_ratio).toFixed(2)}x vol` : "");
     const dryTxt = e.coil_dry_vol ? " with dry volume inside the coil" : "";
     const bo = Number.isFinite(Number(e.breakout_level)) ? Number(e.breakout_level).toFixed(2) : "trigger";
-    const stop = Number.isFinite(Number(e.coil_low)) ? Number(e.coil_low).toFixed(2) : "coil low";
+    const stopRaw = Number.isFinite(Number(e.coil_low))
+      ? Number(e.coil_low)
+      : (Number.isFinite(Number(e.stop)) ? Number(e.stop) : null);
+    const stopTxt = stopRaw !== null ? stopRaw.toFixed(2) : null;
 
-    const why = e.is_coiling_watchlist
-      ? `Price is coiling in a ${cw} (${bars}) range${dryTxt}, ${Number.isFinite(Number(e.dist_to_breakout_pct)) ? `${Number(e.dist_to_breakout_pct).toFixed(2)}%` : "just"} below the ${bo} trigger level.`
-      : `Price closed above the ${bo} trigger after a ${cw} (${bars}) contraction${dryTxt}${vol ? ` on ${vol}` : ""}.`;
-    const invalidate = `A close below the coil low (${stop}) invalidates this setup structure. Educational only, not investment advice.`;
+    let why;
+    if (e.passed_required === false && !e.is_coiling_watchlist) {
+      const cTxt = Number.isFinite(Number(e.close)) ? Number(e.close).toFixed(2) : "latest close";
+      why = `Not confirmed on latest bar (close ${cTxt} vs ${bo} trigger). Check the F9 failed rules below.`;
+    } else if (e.is_coiling_watchlist) {
+      why = `Price is coiling in a ${cw} (${bars}) range${dryTxt}, ${Number.isFinite(Number(e.dist_to_breakout_pct)) ? `${Number(e.dist_to_breakout_pct).toFixed(2)}%` : "just"} below the ${bo} trigger level.`;
+    } else {
+      why = `Price closed above the ${bo} trigger after a ${cw} (${bars}) contraction${dryTxt}${vol ? ` on ${vol}` : ""}.`;
+    }
+    const invalidate = stopTxt
+      ? `A close below ${stopTxt} invalidates this setup structure. Educational only, not investment advice.`
+      : "A close below the coil low invalidates this setup structure. Educational only, not investment advice.";
     return { why, invalidate };
   }
 
