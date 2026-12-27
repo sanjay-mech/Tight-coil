@@ -43,7 +43,7 @@ function corsHeaders(env, request) {
   const allowVal = reqOrigin && allowedList.includes(reqOrigin) ? reqOrigin : "";
   const headers = {
     "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
   };
@@ -168,6 +168,8 @@ async function checkAdminRateLimit(request, env) {
     }
   } catch (err) {
     console.warn(JSON.stringify({ event: "rate_limit_read_error", msg: String(err && err.message || err) }));
+    // Fail closed for admin endpoints when rate-limit store is unavailable (H-11)
+    return { limited: true, ipHash, retryAfter: 30, unavailable: true };
   }
   return { limited: false, ipHash, retryAfter: 0 };
 }
@@ -250,6 +252,9 @@ export default {
       } catch {
         return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env, request);
       }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return jsonResp({ ok: false, error: "JSON object required" }, 400, env, request);
+      }
       const nowSec = Math.floor(Date.now() / 1000);
       const day = istDayString();
       const isoNow = new Date().toISOString();
@@ -257,18 +262,26 @@ export default {
 
       if (type === "click") {
         const promoId = String(body.promoId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
-        if (promoId) {
-          await env.DB.prepare(
-            `INSERT INTO promo_clicks (promo_id, day, clicks) VALUES (?, ?, 1)
-             ON CONFLICT(promo_id, day) DO UPDATE SET clicks = clicks + 1`
-          )
-            .bind(promoId, day)
-            .run();
+        if (!promoId) {
+          return jsonResp({ ok: false, error: "Invalid promoId" }, 400, env, request);
         }
+        // Only record clicks for registered active promotions (H-10)
+        const knownPromo = await env.DB.prepare(
+          "SELECT id FROM promotions WHERE id = ? LIMIT 1"
+        ).bind(promoId).first().catch(() => null);
+        if (!knownPromo) {
+          return jsonResp({ ok: false, error: "Unknown promoId" }, 400, env, request);
+        }
+        await env.DB.prepare(
+          `INSERT INTO promo_clicks (promo_id, day, clicks) VALUES (?, ?, 1)
+           ON CONFLICT(promo_id, day) DO UPDATE SET clicks = clicks + 1`
+        )
+          .bind(promoId, day)
+          .run();
         return jsonResp({ ok: true }, 200, env, request);
       }
 
-      const rawId = String(body.vid || request.headers.get("CF-Connecting-IP") || "anon");
+      const rawId = String(body.vid || request.headers.get("CF-Connecting-IP") || "anon").slice(0, 128);
       const ua = String(request.headers.get("User-Agent") || "").slice(0, 64);
       const vHash = await sha256Hex(`${rawId}|${ua}`);
 
@@ -432,19 +445,19 @@ export default {
       }
       const clean = sanitizePromotions(body);
       const nowIso = new Date().toISOString();
-      await env.DB.prepare(
-        `INSERT INTO app_config (key, value, updated_at) VALUES ('promotions', ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-      )
-        .bind(JSON.stringify(clean), nowIso)
-        .run();
-
       const ghPat = String(env.GITHUB_PAT || "").trim();
       const repo = String(env.GITHUB_REPO || "sanjay-mech/Tight-coil").trim();
       if (!ghPat) {
+        await env.DB.prepare(
+          `INSERT INTO app_config (key, value, updated_at) VALUES ('promotions', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+        )
+          .bind(JSON.stringify(clean), nowIso)
+          .run();
         return jsonResp({ ok: true, updatedAt: nowIso, promotions: clean, gitCommitted: false }, 200, env, request);
       }
 
+      // H-13: Commit Git canonical file BEFORE mutating D1 to avoid split-brain on GitHub failure
       const targetFile = "docs/data/promotions.json";
       const ghHeaders = {
         Authorization: `Bearer ${ghPat}`,
@@ -472,8 +485,14 @@ export default {
       });
       if (!putResp.ok) {
         const errObj = await putResp.json().catch(() => ({}));
-        return jsonResp({ ok: false, error: errObj.message || `GitHub HTTP ${putResp.status}` }, 502, env, request);
+        return jsonResp({ ok: false, error: errObj.message || `GitHub HTTP ${putResp.status}`, gitCommitted: false }, 502, env, request);
       }
+      await env.DB.prepare(
+        `INSERT INTO app_config (key, value, updated_at) VALUES ('promotions', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      )
+        .bind(JSON.stringify(clean), nowIso)
+        .run();
       return jsonResp({ ok: true, updatedAt: nowIso, promotions: clean, gitCommitted: true }, 200, env, request);
     }
 
@@ -531,7 +550,8 @@ export default {
       if (!val) {
         return jsonResp({ ok: false, error: "Snapshot not found" }, 404, env, request);
       }
-      const etag = `"snap-${key}-${val.length}"`;
+      // Cryptographic ETag prevents same-length body collisions (H-09)
+      const etag = `"snap-${key}-${(await sha256Hex(val)).slice(0, 32)}"`;
       if (request.headers.get("If-None-Match") === etag) {
         return new Response(null, { status: 304, headers: { ETag: etag, ...corsHeaders(env, request) } });
       }
@@ -567,9 +587,152 @@ export default {
       if (!raw || raw.length > 512 * 1024) {
         return jsonResp({ ok: false, error: "Payload empty or exceeds 512KB limit" }, 400, env, request);
       }
-      JSON.parse(raw);
+      try {
+        const parsedSnap = JSON.parse(raw);
+        if (!parsedSnap || typeof parsedSnap !== "object" || Array.isArray(parsedSnap)) {
+          return jsonResp({ ok: false, error: "Snapshot JSON object required" }, 400, env, request);
+        }
+      } catch {
+        return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env, request);
+      }
       await env.SNAPSHOT_KV.put(`snap:${key}`, raw);
       return jsonResp({ ok: true, key, bytes: raw.length }, 200, env, request);
+    }
+
+    // --- Google Account Login & Per-User Data Sync ---
+    if (path === "/api/auth/google" && request.method === "POST") {
+      const clientId = String(env.GOOGLE_CLIENT_ID || "").trim();
+      const sessionSecret = String(env.USER_SESSION_SECRET || "").trim();
+      if (!clientId || !sessionSecret) {
+        return jsonResp({ ok: false, error: "Google auth not configured on Worker (set GOOGLE_CLIENT_ID and USER_SESSION_SECRET)" }, 503, env, request);
+      }
+      let body = {};
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResp({ ok: false, error: "Invalid JSON body" }, 400, env, request);
+      }
+      const credential = String((body && body.credential) || "").trim();
+      if (!credential) {
+        return jsonResp({ ok: false, error: "Missing Google credential" }, 400, env, request);
+      }
+      const infoResp = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+      if (!infoResp.ok) {
+        return jsonResp({ ok: false, error: "Invalid Google ID token" }, 401, env, request);
+      }
+      const info = await infoResp.json();
+      if (String(info.aud || "") !== clientId) {
+        return jsonResp({ ok: false, error: "Token audience mismatch" }, 401, env, request);
+      }
+      if (String(info.email_verified || "") !== "true") {
+        return jsonResp({ ok: false, error: "Google email is not verified" }, 401, env, request);
+      }
+      const userId = String(info.sub || "").trim();
+      const email = String(info.email || "").trim().toLowerCase();
+      const name = String(info.name || email.split("@")[0] || "").slice(0, 120);
+      const picture = String(info.picture || "").slice(0, 500);
+      if (!userId || !email) {
+        return jsonResp({ ok: false, error: "Incomplete Google profile" }, 401, env, request);
+      }
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO users (id, email, name, picture, created_at, last_login_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+         ON CONFLICT(id) DO UPDATE SET
+           email = excluded.email,
+           name = excluded.name,
+           picture = excluded.picture,
+           last_login_at = excluded.last_login_at`
+      ).bind(userId, email, name, picture, nowIso).run();
+
+      const exp = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+      const payloadB64 = btoa(JSON.stringify({ sub: userId, email, exp }))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      const sigKey = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(sessionSecret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sigBuf = await crypto.subtle.sign("HMAC", sigKey, new TextEncoder().encode(payloadB64));
+      const sigB64 = btoa(String.fromCharCode(...new Uint8Array(sigBuf)))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      return jsonResp({
+        ok: true,
+        token: `${payloadB64}.${sigB64}`,
+        user: { id: userId, email, name, picture },
+      }, 200, env, request);
+    }
+
+    async function verifyUserSession(req) {
+      const sessionSecret = String(env.USER_SESSION_SECRET || "").trim();
+      if (!sessionSecret) return null;
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return null;
+      const tok = auth.slice(7).trim();
+      const parts = tok.split(".");
+      if (parts.length !== 2) return null;
+      const [payloadB64, sigB64] = parts;
+      const sigKey = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(sessionSecret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const expectedBuf = await crypto.subtle.sign("HMAC", sigKey, new TextEncoder().encode(payloadB64));
+      const expectedB64 = btoa(String.fromCharCode(...new Uint8Array(expectedBuf)))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      if (!constantTimeEquals(sigB64, expectedB64)) return null;
+      try {
+        const padded = payloadB64.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(payloadB64.length / 4) * 4, "=");
+        const payload = JSON.parse(atob(padded));
+        if (!payload || !payload.sub || !payload.exp) return null;
+        if (Math.floor(Date.now() / 1000) > Number(payload.exp)) return null;
+        return payload;
+      } catch {
+        return null;
+      }
+    }
+
+    if (path === "/api/user/data" && request.method === "GET") {
+      const sess = await verifyUserSession(request);
+      if (!sess) return jsonResp({ ok: false, error: "Unauthorized" }, 401, env, request);
+      const row = await env.DB.prepare("SELECT data_json, updated_at FROM user_data WHERE user_id = ?1").bind(sess.sub).first();
+      if (!row) return jsonResp({ ok: true, data: null, updated_at: null }, 200, env, request);
+      let parsed = null;
+      try { parsed = JSON.parse(row.data_json); } catch { parsed = null; }
+      return jsonResp({ ok: true, data: parsed, updated_at: row.updated_at }, 200, env, request);
+    }
+
+    if (path === "/api/user/data" && request.method === "PUT") {
+      const sess = await verifyUserSession(request);
+      if (!sess) return jsonResp({ ok: false, error: "Unauthorized" }, 401, env, request);
+      const raw = await request.text();
+      if (!raw || raw.length > 512 * 1024) {
+        return jsonResp({ ok: false, error: "Payload empty or exceeds 512KB limit" }, 400, env, request);
+      }
+      let parsed;
+      try { parsed = JSON.parse(raw); } catch { return jsonResp({ ok: false, error: "Invalid JSON" }, 400, env, request); }
+      if (!parsed || typeof parsed !== "object" || typeof parsed.keys !== "object") {
+        return jsonResp({ ok: false, error: "Invalid user data shape" }, 400, env, request);
+      }
+      const nowIso = new Date().toISOString();
+      const serialized = JSON.stringify({ schema_v: 1, updated_at: nowIso, keys: parsed.keys });
+      await env.DB.prepare(
+        `INSERT INTO user_data (user_id, data_json, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`
+      ).bind(sess.sub, serialized, nowIso).run();
+      return jsonResp({ ok: true, updated_at: nowIso, bytes: serialized.length }, 200, env, request);
+    }
+
+    if (path === "/api/user/delete" && request.method === "POST") {
+      const sess = await verifyUserSession(request);
+      if (!sess) return jsonResp({ ok: false, error: "Unauthorized" }, 401, env, request);
+      await env.DB.prepare("DELETE FROM user_data WHERE user_id = ?1").bind(sess.sub).run();
+      return jsonResp({ ok: true }, 200, env, request);
     }
 
     return jsonResp({ ok: false, error: "Not found" }, 404, env, request);

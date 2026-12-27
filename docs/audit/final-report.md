@@ -1,14 +1,14 @@
 # Audit Final Status Report
 
 - **Total findings:** 138
-- **Fixed & verified (`fixed_verified`):** 117 / 138 (84.8%)
-- **Open / Deferred:** 21
+- **Fixed & verified (`fixed_verified`):** 118 / 138 (85.5%)
+- **Open / Deferred:** 20
 
 ## By Severity
 
 | Severity | Total | Fixed & Verified | Open |
 |---|---:|---:|---:|
-| High | 60 | 59 | 1 |
+| High | 60 | 60 | 0 |
 | Medium | 69 | 52 | 17 |
 | Low | 9 | 6 | 3 |
 
@@ -16,7 +16,6 @@
 
 | ID | Severity | File | Summary | Notes |
 |---|---|---|---|---|
-| `H-13` | High | `worker/src/index.js:411-477` | Inconsistent admin edit promotion between D1 and Git | Pending user review of uncommitted local edits in `worker/src/index.js` |
 | `M-05` | Medium | `screener.py:390-395` | EMA seed differs between scanner (ewm) and IPO Base (SMA) | Deferred design / refactor item |
 | `M-07` | Medium | `screener.py:490-515` | Time-of-day RVOL timezone/bucket alignment quirks | Deferred design / refactor item |
 | `M-11` | Medium | `screener.py:1322-1424` | No-data outage misclassified as holiday | Deferred design / refactor item |
@@ -42,7 +41,3 @@
 
 - All 11 features implemented with unit tests (`26/26 passed`).
 - **`F1`** (`docs/data-trust.js`) and **`F9`** (`#ruleChecklist` Explainable Rules card) are live in the web UI.
-
-## Locally Fixed (Uncommitted — Left for User Review)
-
-`worker/src/index.js` contains pre-existing local user edits (Google auth / D1) alongside locally verified fixes for `H-09`, `H-10`, `H-11`, and `M-08`.
