@@ -126,7 +126,8 @@ def classify_participant_flow(
                 short_cov += abs(s_chg)
                 drivers["short_covering"].append({"participant": ct, "contracts": abs(s_chg)})
 
-            stance = "net bought" if net_chg > 0 else ("net sold" if net_chg < 0 else "flat")
+            # M-50: Label net OI change accurately rather than bought/sold
+            stance = "net OI up" if net_chg > 0 else ("net OI down" if net_chg < 0 else "flat")
             rows.append({
                 "participant": ct,
                 "long": int(c[lk]),

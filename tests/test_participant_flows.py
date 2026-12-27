@@ -59,7 +59,7 @@ def test_slice1_and_2_reconciliation_and_worked_example():
     fii_row = next(r for r in flow["groups"]["fut_idx"]["rows"] if r["participant"] == "FII")
     assert fii_row["long_chg"] == 1927
     assert fii_row["short_chg"] == -1321
-    assert fii_row["stance"] == "net bought"
+    assert fii_row["stance"] == "net OI up"
     assert "unwinding" in flow["groups"]["fut_idx"]["plain_read"].lower()
 
     # Broken reconciliation must be flagged "unreconciled"
