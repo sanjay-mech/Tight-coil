@@ -4233,13 +4233,132 @@
         });
       }
     });
-    document.getElementById("chartExpandToggle")?.addEventListener("click", (e) => {
-      state.chartExpanded = !state.chartExpanded;
-      const btn = e.currentTarget;
-      btn.classList.toggle("active", state.chartExpanded);
-      btn.setAttribute("aria-pressed", state.chartExpanded ? "true" : "false");
-      btn.textContent = state.chartExpanded ? "Collapse" : "Expand";
-      document.querySelector(".inspector-card")?.classList.toggle("is-expanded", state.chartExpanded);
+    function syncExpandedChartSize() {
+      const canvas = document.getElementById("tvChart");
+      if (!canvas || !state.tvChart) return;
+      requestAnimationFrame(() => {
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(240, Math.floor(rect.width || canvas.clientWidth || document.documentElement.clientWidth));
+        const h = Math.max(220, Math.floor(rect.height || canvas.clientHeight || (state.chartExpanded ? window.innerHeight - 92 : 420)));
+        try {
+          state.tvChart.applyOptions({
+            width: w,
+            height: h,
+            rightPriceScale: { visible: true, borderVisible: true },
+          });
+          if (state.chartExpanded) {
+            state.tvChart.timeScale().fitContent();
+          }
+        } catch (_) {}
+      });
+    }
+
+    function ensureFsTopbar(card) {
+      let bar = card.querySelector(".fs-chart-topbar");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.className = "fs-chart-topbar";
+        bar.innerHTML = `
+          <div class="fs-tb-left">
+            <span class="fs-sym" id="fsSymLabel">—</span>
+            <span class="fs-px" id="fsPxLabel"></span>
+            <span class="fs-chg" id="fsChgLabel"></span>
+          </div>
+          <div class="fs-tb-center">
+            <button type="button" class="press btn-sm" data-fs-tf="15m">15m</button>
+            <button type="button" class="press btn-sm" data-fs-tf="1h">1H</button>
+            <button type="button" class="press btn-sm" data-fs-tf="1d">D</button>
+            <button type="button" class="press btn-sm" data-fs-tf="1w">W</button>
+          </div>
+          <div class="fs-tb-right">
+            <a class="fs-tv-link" id="fsTvLink" href="#" target="_blank" rel="noopener noreferrer">Live in TradingView &#8599;</a>
+            <button type="button" class="fs-collapse-btn" id="fsCollapseBtn" title="Exit expanded view (Esc)">Collapse &times;</button>
+          </div>
+        `;
+        card.insertBefore(bar, card.firstChild);
+        bar.querySelector("#fsCollapseBtn")?.addEventListener("click", () => setChartExpanded(false));
+        bar.querySelectorAll("[data-fs-tf]").forEach((tb) => {
+          tb.addEventListener("click", () => {
+            const tf = tb.getAttribute("data-fs-tf");
+            if (tf && state.selectedSymbol) {
+              selectSymbol(state.selectedSymbol, tf);
+              setTimeout(syncFsTopbarMeta, 80);
+            }
+          });
+        });
+      }
+      return bar;
+    }
+
+    function syncFsTopbarMeta() {
+      const card = document.querySelector(".inspector-card");
+      if (!card) return;
+      const bar = ensureFsTopbar(card);
+      const sym = String(state.selectedSymbol || "").trim().toUpperCase();
+      const symEl = bar.querySelector("#fsSymLabel");
+      const pxEl = bar.querySelector("#fsPxLabel");
+      const chgEl = bar.querySelector("#fsChgLabel");
+      const tvLink = bar.querySelector("#fsTvLink");
+      if (symEl) symEl.textContent = sym || "—";
+      const pxTxt = document.getElementById("inspectorPrice")?.textContent || "";
+      const chgTxt = document.getElementById("inspectorChange")?.textContent || "";
+      if (pxEl) pxEl.textContent = pxTxt;
+      if (chgEl) {
+        chgEl.textContent = chgTxt;
+        chgEl.className = "fs-chg " + (chgTxt.includes("-") ? "down" : chgTxt.includes("+") ? "up" : "");
+      }
+      if (tvLink) {
+        tvLink.href = sym ? `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(sym)}` : "#";
+      }
+      const curTf = String(state.chartTf || "1d").toLowerCase();
+      bar.querySelectorAll("[data-fs-tf]").forEach((tb) => {
+        tb.classList.toggle("active", tb.getAttribute("data-fs-tf") === curTf);
+      });
+    }
+
+    let _fsPlaceholder = null;
+    function setChartExpanded(next) {
+      state.chartExpanded = Boolean(next);
+      const btn = document.getElementById("chartExpandToggle");
+      if (btn) {
+        btn.classList.toggle("active", state.chartExpanded);
+        btn.setAttribute("aria-pressed", state.chartExpanded ? "true" : "false");
+        btn.textContent = state.chartExpanded ? "Collapse" : "Expand";
+      }
+      const card = document.querySelector(".inspector-card");
+      if (card) {
+        if (state.chartExpanded) {
+          ensureFsTopbar(card);
+          syncFsTopbarMeta();
+          // Portal directly to document.body so no ancestor transform/filter offsets position:fixed
+          if (card.parentNode !== document.body) {
+            _fsPlaceholder = document.createComment("fs-inspector-home");
+            card.parentNode.insertBefore(_fsPlaceholder, card);
+            document.body.appendChild(card);
+          }
+        } else if (_fsPlaceholder && _fsPlaceholder.parentNode) {
+          _fsPlaceholder.parentNode.insertBefore(card, _fsPlaceholder);
+          _fsPlaceholder.parentNode.removeChild(_fsPlaceholder);
+          _fsPlaceholder = null;
+        }
+        card.classList.toggle("is-expanded", state.chartExpanded);
+      }
+      document.body.classList.toggle("is-chart-expanded", state.chartExpanded);
+      syncExpandedChartSize();
+      setTimeout(syncExpandedChartSize, 120);
+    }
+    state._setChartExpanded = setChartExpanded;
+
+    document.getElementById("chartExpandToggle")?.addEventListener("click", () => {
+      setChartExpanded(!state.chartExpanded);
+    });
+    window.addEventListener("resize", () => {
+      if (state.chartExpanded) syncExpandedChartSize();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && state.chartExpanded) {
+        setChartExpanded(false);
+      }
     });
     document.getElementById("inspectorAlertBtn")?.addEventListener("click", () => {
       if (!state.selectedSymbol || !window.TightCoilAlerts) return;
@@ -4687,9 +4806,10 @@
       }).catch(() => {});
     });
 
-    document.getElementById("shotBtn").addEventListener("click", () => {
+    document.getElementById("shotBtn").addEventListener("click", async () => {
       if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function") return;
-      const canvas = state.tvChart.takeScreenshot();
+      const canvas = await captureExpandedChartScreenshot();
+      if (!canvas) return;
       const link = document.createElement("a");
       link.download = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
       link.href = canvas.toDataURL("image/png");
@@ -5113,12 +5233,50 @@
     });
   }
 
+  async function captureExpandedChartScreenshot() {
+    if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function") return null;
+    const wasExpanded = Boolean(state.chartExpanded);
+    const canvasEl = document.getElementById("tvChart");
+    const prevW = canvasEl ? canvasEl.clientWidth : 0;
+    const prevH = canvasEl ? canvasEl.clientHeight : 0;
+    const waitFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+
+    if (!wasExpanded && typeof state._setChartExpanded === "function") {
+      state._setChartExpanded(true);
+      await waitFrame();
+      await new Promise((r) => setTimeout(r, 180));
+      await waitFrame();
+    } else {
+      await waitFrame();
+    }
+
+    let shot = null;
+    try {
+      shot = state.tvChart.takeScreenshot();
+    } finally {
+      if (!wasExpanded && typeof state._setChartExpanded === "function") {
+        state._setChartExpanded(false);
+        await waitFrame();
+        if (prevW > 0 && prevH > 0) {
+          try {
+            state.tvChart.applyOptions({ width: Math.floor(prevW), height: Math.floor(prevH) });
+          } catch (_) {}
+        }
+      }
+    }
+    return shot;
+  }
+
   async function exportShareCardPng() {
     if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function" || !state.selectedSymbol) return;
     await loadScriptOnce("app/share-card.js?v=20261212a");
     if (window.TightCoilShareCard && typeof window.TightCoilShareCard.exportShareCardPng === "function") {
+      const expandedShot = await captureExpandedChartScreenshot();
+      const chartArg = expandedShot
+        ? Object.assign(Object.create(state.tvChart), { takeScreenshot: () => expandedShot })
+        : state.tvChart;
       window.TightCoilShareCard.exportShareCardPng({
-        tvChart: state.tvChart,
+        tvChart: chartArg,
         selectedSymbol: state.selectedSymbol,
         payload: state.chartDataCache.get(state.selectedSymbol),
         chartTf: state.chartTf,

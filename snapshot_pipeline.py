@@ -193,6 +193,7 @@ def extract_data_as_of_utc(summary_payload: Dict[str, Any], fallback_utc: dt.dat
                         continue
                     try:
                         # Bar timestamps may be naive IST ("2026-12-11 15:15") or date ("2026-12-11")
+                        # Use bar END time (not open time) for delay calculation (H-12)
                         if len(ts_raw) == 10:
                             parsed = dt.datetime.strptime(ts_raw, "%Y-%m-%d").replace(
                                 hour=15, minute=30, tzinfo=IST
@@ -201,6 +202,11 @@ def extract_data_as_of_utc(summary_payload: Dict[str, Any], fallback_utc: dt.dat
                             parsed = dt.datetime.fromisoformat(ts_raw)
                             if parsed.tzinfo is None:
                                 parsed = parsed.replace(tzinfo=IST)
+                            tf_key = str(row.get("timeframe") or "").lower()
+                            if tf_key == "15m":
+                                parsed = parsed + dt.timedelta(minutes=15)
+                            elif tf_key == "1h":
+                                parsed = parsed + dt.timedelta(hours=1)
                         cand_utc = parsed.astimezone(UTC)
                         if latest is None or cand_utc > latest:
                             latest = cand_utc

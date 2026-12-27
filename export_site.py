@@ -1022,15 +1022,28 @@ def compute_signal_outcomes(
             row_res["ret_latest_pct"] = round((float(df["close"].iloc[-1]) / entry_px - 1.0) * 100.0, 2)
         outcomes_by_key[(ts_raw, tf, sym)] = row_res
 
-        # 7-Day Forward Testing Trade Record: SL from coil low at trigger, 2R Target, track 7 sessions after BO date
-        coil_win = int((cfg.get("timeframes") or {}).get(tf, {}).get("coil_bars", 10))
-        coil_slice = df.iloc[max(0, pos - coil_win) : pos]
-        sl_px = float(coil_slice["low"].min()) if not coil_slice.empty else float(df["low"].iloc[pos])
-        if sl_px <= 0 or sl_px >= entry_px:
-            fallback_slice = df.iloc[max(0, pos - 5) : pos + 1]
-            sl_px = float(fallback_slice["low"].min()) if not fallback_slice.empty else round(entry_px * 0.96, 2)
-            if sl_px >= entry_px:
-                sl_px = round(entry_px * 0.96, 2)
+        # 7-Day Forward Testing Trade Record: prefer logged stop from signals_log.csv (H-26)
+        logged_stop_val: Optional[float] = None
+        try:
+            raw_sl = r.get("stop") or r.get("stop_loss")
+            if raw_sl is not None and str(raw_sl).strip() != "":
+                cand_sl = float(raw_sl)
+                if 0 < cand_sl < entry_px:
+                    logged_stop_val = cand_sl
+        except (TypeError, ValueError):
+            logged_stop_val = None
+
+        if logged_stop_val is not None:
+            sl_px = logged_stop_val
+        else:
+            coil_win = int((cfg.get("timeframes") or {}).get(tf, {}).get("coil_bars", 10))
+            coil_slice = df.iloc[max(0, pos - coil_win) : pos]
+            sl_px = float(coil_slice["low"].min()) if not coil_slice.empty else float(df["low"].iloc[pos])
+            if sl_px <= 0 or sl_px >= entry_px:
+                fallback_slice = df.iloc[max(0, pos - 5) : pos + 1]
+                sl_px = float(fallback_slice["low"].min()) if not fallback_slice.empty else round(entry_px * 0.96, 2)
+                if sl_px >= entry_px:
+                    sl_px = round(entry_px * 0.96, 2)
         risk_ps = max(0.01, entry_px - sl_px)
         target_px = round(entry_px + 2.0 * risk_ps, 2)
         risk_pct = round((entry_px - sl_px) / entry_px * 100.0, 2)
@@ -1825,7 +1838,18 @@ def run_export(
 
     total_elapsed_s = time.monotonic() - t0
     export_elapsed_s = max(0.0, total_elapsed_s - elapsed_s)
-    scan_status = "slow" if total_elapsed_s > 720.0 else "ok"
+    eval_cnt = len(evaluated_symbols_set)
+    skip_cnt = len(skipped_symbols)
+    total_uni = eval_cnt + skip_cnt
+    # Status reflects actual scan coverage as well as duration (H-25)
+    if eval_cnt == 0:
+        scan_status = "failed"
+    elif total_uni > 0 and (skip_cnt / total_uni) > 0.25:
+        scan_status = "degraded"
+    elif total_elapsed_s > 720.0:
+        scan_status = "slow"
+    else:
+        scan_status = "ok"
     prev_last_ok = ""
     if summary_path.exists():
         try:

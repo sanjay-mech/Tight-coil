@@ -9301,3 +9301,228 @@ details[open] > :not(summary) {
     display: none !important;
   }
 }
+
+/* =========================================================================
+   Full-Viewport Expanded Chart Workspace (TradingView-style, matches ref)
+   ========================================================================= */
+body.is-chart-expanded {
+  overflow: hidden !important;
+}
+
+.fs-chart-topbar {
+  display: none;
+}
+
+.inspector-card.is-expanded {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2000 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+  background: var(--surface, #ffffff) !important;
+}
+
+[data-theme="light"] .inspector-card.is-expanded {
+  background: #ffffff !important;
+}
+
+.inspector-card.is-expanded .fs-chart-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1.5px solid var(--edge, #d9d6cf);
+  background: var(--surface, #ffffff);
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.fs-tb-left,
+.fs-tb-center,
+.fs-tb-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fs-sym {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.fs-px {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.fs-chg {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fs-chg.up { color: #16a34a; }
+.fs-chg.down { color: #dc2626; }
+
+.fs-tv-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1.5px solid #15130f;
+  background: #ffd23f;
+  color: #15130f;
+  text-decoration: none;
+}
+
+.fs-tv-link:hover {
+  filter: brightness(0.97);
+}
+
+.fs-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1.5px solid var(--edge);
+  background: var(--paper-2);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.fs-collapse-btn:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.inspector-card.is-expanded .inspector-body {
+  order: 2;
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+}
+
+.inspector-card.is-expanded .chart-stage {
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  position: relative !important;
+  padding: 0 !important;
+}
+
+.inspector-card.is-expanded .chart-canvas {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+}
+
+.inspector-card.is-expanded .checklist-panel,
+.inspector-card.is-expanded #chartMetrics,
+.inspector-card.is-expanded #inspectorSectorBlock {
+  display: none !important;
+}
+
+.inspector-card.is-expanded #pocketVolStrip {
+  position: absolute !important;
+  left: 10px !important;
+  bottom: 24% !important;
+  z-index: 10 !important;
+  background: transparent !important;
+  padding: 2px 4px !important;
+  pointer-events: none !important;
+}
+
+/* Slim single-row bottom indicator bar in expanded mode (matches reference footer strip) */
+.inspector-card.is-expanded .overlay-bar {
+  order: 3;
+  flex: 0 0 auto !important;
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  padding: 4px 12px !important;
+  border-top: 1.5px solid var(--edge, #d9d6cf) !important;
+  border-bottom: 0 !important;
+  background: var(--surface, #ffffff) !important;
+  background-image: none !important;
+  font-size: 11px !important;
+  gap: 8px 12px !important;
+  white-space: nowrap !important;
+  scrollbar-width: none;
+}
+
+.inspector-card.is-expanded .overlay-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.inspector-card.is-expanded .overlay-toggles {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px 10px !important;
+  flex: 0 0 auto !important;
+}
+
+.inspector-card.is-expanded .overlay-toggles label {
+  font-size: 11px !important;
+  white-space: nowrap !important;
+}
+
+.inspector-card.is-expanded .chart-legend {
+  display: none !important;
+}
+
+.inspector-card.is-expanded .chart-range-bar {
+  margin-left: auto;
+  flex: 0 0 auto !important;
+  flex-wrap: nowrap !important;
+  gap: 4px !important;
+}
+
+.inspector-card.is-expanded #chartExpandToggle {
+  display: none !important;
+}
+
+@media (max-width: 720px) {
+  .inspector-card.is-expanded .fs-chart-topbar {
+    padding: 6px 8px;
+    gap: 4px 6px;
+  }
+  .inspector-card.is-expanded .overlay-bar {
+    overflow-x: auto;
+    flex-wrap: nowrap !important;
+    white-space: nowrap;
+  }
+}
