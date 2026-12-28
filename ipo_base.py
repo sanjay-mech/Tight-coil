@@ -936,6 +936,37 @@ def _fetch_missing_ipo_bars(symbol: str, cache_dir: Path, period_1d: str = "3mo"
     return fetched
 
 
+def _backfill_daily_from_1h(
+    bars_1d: List[Dict[str, Any]],
+    bars_1h: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Backfill missing daily bars from real 1h bars when Yahoo's 1d feed is truncated."""
+    if not bars_1h:
+        return bars_1d
+    by_date: Dict[str, Dict[str, Any]] = {str(b["date"]): b for b in bars_1d if b.get("date")}
+    grouped_1h: Dict[str, List[Dict[str, Any]]] = {}
+    for b in bars_1h:
+        d = str(b.get("date") or "")[:10]
+        if d:
+            grouped_1h.setdefault(d, []).append(b)
+    added = False
+    for d, day_bars in grouped_1h.items():
+        if d in by_date or not day_bars:
+            continue
+        by_date[d] = {
+            "date": d,
+            "open": float(day_bars[0]["open"]),
+            "high": max(float(x["high"]) for x in day_bars),
+            "low": min(float(x["low"]) for x in day_bars),
+            "close": float(day_bars[-1]["close"]),
+            "volume": sum(float(x.get("volume") or 0.0) for x in day_bars),
+        }
+        added = True
+    if not added:
+        return bars_1d
+    return [by_date[d] for d in sorted(by_date)]
+
+
 def export_ipo_base(
     config_path: Path = DEFAULT_CONFIG_PATH,
     list_path: Path = DEFAULT_LIST_PATH,
@@ -1009,9 +1040,21 @@ def export_ipo_base(
         try:
             df = pd.read_parquet(pq)
             bars_1d = normalize_daily_df(df)
-            session_day_map = {b["date"]: idx_d + 1 for idx_d, b in enumerate(bars_1d)}
         except Exception:
             continue
+
+        # Load 1h bars early so truncated 1d feeds (e.g. LALBABA) are backfilled from real 1h sessions
+        bars_1h: List[Dict[str, Any]] = []
+        if pq_1h.exists():
+            try:
+                df_1h = pd.read_parquet(pq_1h)
+                bars_1h = normalize_intraday_df(df_1h)
+            except Exception:
+                bars_1h = []
+        if bars_1h:
+            bars_1d = _backfill_daily_from_1h(bars_1d, bars_1h)
+
+        session_day_map = {b["date"]: idx_d + 1 for idx_d, b in enumerate(bars_1d)}
 
         if not bars_1d:
             continue
@@ -1034,14 +1077,7 @@ def export_ipo_base(
         rows.append(row)
         all_signals.extend(sigs)
 
-        # Evaluate 1h timeframe using daily session_day_map when available
-        bars_1h: List[Dict[str, Any]] = []
-        if pq_1h.exists():
-            try:
-                df_1h = pd.read_parquet(pq_1h)
-                bars_1h = normalize_intraday_df(df_1h)
-            except Exception:
-                bars_1h = []
+        # Evaluate 1h timeframe using updated daily session_day_map
         row_1h, chart_1h, _ = scan_symbol(
             sym, bars_1h, cfg=cfg, listing_date=listing_dates.get(sym), timeframe="1h", session_day_map=session_day_map or None
         )
