@@ -80,7 +80,7 @@ def _dispatch_telegram(text: str, kind: str, status_path: Path, parse_mode: Opti
 log = logging.getLogger("export_site")
 
 DEFAULT_TIMEFRAMES: Tuple[str, ...] = ("1w", "1d", "1h", "15m")
-DEFAULT_CHART_BARS = 90
+DEFAULT_CHART_BARS = 250
 DEFAULT_NEAR_MISS_LIMIT = 20
 DEFAULT_SIGNALS_TAIL = 60
 NSE_PRICE_TICK = 0.05

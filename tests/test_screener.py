@@ -2605,9 +2605,9 @@ def test_chart_trimming_round_trip_preserves_ema200_levels_and_rsi() -> None:
       ema200: {json.dumps([{"time": b[0], "value": b[9]} for b in tf_full["bars"] if b[9] is not None])},
       rsi14: {json.dumps([{"time": b[0], "value": b[10]} for b in tf_full["bars"] if b[10] is not None])}
     }});
-    if (uCompact.candles.length !== 90) throw new Error('Bad unpacked candle len');
-    if (uCompact.ema200.length !== 90) throw new Error('EMA200 missing on compact view');
-    if (uCompact.ema200[89].value !== uFullLegacy.ema200[uFullLegacy.ema200.length - 1].value) throw new Error('EMA200 mismatch');
+    if (uCompact.candles.length !== {export_site.DEFAULT_CHART_BARS}) throw new Error('Bad unpacked candle len');
+    if (uCompact.ema200.length !== {export_site.DEFAULT_CHART_BARS}) throw new Error('EMA200 missing on compact view');
+    if (uCompact.ema200[{export_site.DEFAULT_CHART_BARS - 1}].value !== uFullLegacy.ema200[uFullLegacy.ema200.length - 1].value) throw new Error('EMA200 mismatch');
     if (uCompact.rsi14[uCompact.rsi14.length - 1].value !== uFullLegacy.rsi14[uFullLegacy.rsi14.length - 1].value) throw new Error('RSI14 mismatch');
     console.log('OK');
     """
