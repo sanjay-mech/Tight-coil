@@ -231,10 +231,10 @@ jobs:
               for jf in ipo_lists.json ipo_lists_history.json ipo_lists_perf.json news_filings.json events.json market_banner.json daily_summary_state.json; do
                 [ -f "docs/data/$jf" ] && cp -a "docs/data/$jf" "../wt_data/docs/data/$jf" || true
               done
-              if [ -d docs/data/ipo_base_charts ]; then
-                mkdir -p ../wt_data/docs/data/ipo_base_charts
-                rm -rf ../wt_data/docs/data/ipo_base_charts/*
-                cp -a docs/data/ipo_base_charts/. ../wt_data/docs/data/ipo_base_charts/
+              if [ -d docs/data/ipo_base ]; then
+                mkdir -p ../wt_data/docs/data/ipo_base
+                rm -rf ../wt_data/docs/data/ipo_base/*
+                cp -a docs/data/ipo_base/. ../wt_data/docs/data/ipo_base/
               fi
               cp -a docs/data/charts/. ../wt_data/docs/data/charts/
               cp -a docs/data/lists/. ../wt_data/docs/data/lists/
@@ -258,7 +258,7 @@ jobs:
                 for jf in ipo_lists.json ipo_lists_history.json ipo_lists_perf.json news_filings.json events.json market_banner.json daily_summary_state.json; do
                   [ -f "docs/data/$jf" ] && git add "docs/data/$jf" || true
                 done
-                [ -d docs/data/ipo_base_charts ] && git add docs/data/ipo_base_charts || true
+                [ -d docs/data/ipo_base ] && git add docs/data/ipo_base || true
                 git add -f docs/data/lists/young_ipo_symbols.txt docs/data/lists/fno_symbols.txt docs/data/lists/liquid_mcap_300_symbols.txt || true
                 [ -f docs/data/telegram_status.json ] && git add docs/data/telegram_status.json
               fi
