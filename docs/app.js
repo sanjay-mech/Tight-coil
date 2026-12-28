@@ -3194,18 +3194,22 @@
     const pvStripEl = document.getElementById("pocketVolStrip");
 
     if (showRsi) {
-      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.34 } });
+      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.40 } });
     } else {
-      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.24 } });
+      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.28 } });
     }
 
-    const volScaleMargins = showRsi ? { top: 0.70, bottom: 0.18 } : { top: 0.78, bottom: 0.0 };
+    const volScaleMargins = showRsi ? { top: 0.62, bottom: 0.20 } : { top: 0.74, bottom: 0.0 };
     const volSeries = chart.addHistogramSeries({
       priceFormat: { type: "volume" },
       priceScaleId: "vol",
+      base: 0,
+      lastValueVisible: false,
+      priceLineVisible: false,
     });
     chart.priceScale("vol").applyOptions({
       scaleMargins: volScaleMargins,
+      autoScale: true,
       borderVisible: false,
     });
 
