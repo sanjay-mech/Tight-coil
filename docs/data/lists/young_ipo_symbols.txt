@@ -1,4 +1,4 @@
-# Young IPO NSE EQ symbols (listed last 365d) refreshed from https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv at 2026-12-24 09:21:44 IST
+# Young IPO NSE EQ symbols (listed last 365d) refreshed from https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv at 2026-12-28 11:21:39 IST
 3BBLACKBIO
 AARNAV
 AASTHA
@@ -23,6 +23,7 @@ AMAL
 AMARJOTHI
 AMBALALSA
 ANDREWYU
+ANJALILAB
 ANNAPURNA
 ANNU
 ANSALBU
@@ -362,6 +363,7 @@ TEMPSENS
 TGVSL
 THACKER
 THAKDEV
+TIERAMET
 TIMEX
 TMCINDIA
 TONBO
