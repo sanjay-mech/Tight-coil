@@ -6286,11 +6286,12 @@
     let closedBadgeHtml = "";
     try {
       const clk = getIstClock();
-      if (!clk.isMarketOpen) {
+      if (!clk.marketOpen) {
         const hols = new Set((window.TightCoilAlerts && window.TightCoilAlerts.NSE_HOLIDAYS) || []);
         const istBase = new Date(Date.now() + 5.5 * 3600 * 1000);
         const minsNow = clk.hour * 60 + clk.minute;
-        let offset = (clk.isTradingDay && minsNow < (9 * 60 + 15)) ? 0 : 1;
+        const isTradingDay = Boolean(clk.isWeekday && !clk.isHoliday);
+        let offset = (isTradingDay && minsNow < (9 * 60 + 15)) ? 0 : 1;
         let nextDayLbl = "Mon";
         for (let i = 0; i < 10; i += 1) {
           const cand = new Date(istBase.getTime() + (offset + i) * 86400000);
