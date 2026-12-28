@@ -1,11 +1,13 @@
 {
-  "last_sent_date": "2026-12-24",
-  "last_sent_at_ist": "2026-12-28 11:36 IST",
-  "last_hash": "06bc6e00f4e956b3",
+  "last_sent_date": "2026-12-28",
+  "last_sent_at_ist": "2026-12-28 16:00 IST",
+  "last_hash": "9747a86ad9ca6716",
   "sent_dates": [
-    "2026-12-24"
+    "2026-12-24",
+    "2026-12-28"
   ],
   "sent_hashes": [
-    "06bc6e00f4e956b3"
+    "06bc6e00f4e956b3",
+    "9747a86ad9ca6716"
   ]
 }
