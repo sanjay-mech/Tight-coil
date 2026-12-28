@@ -1778,6 +1778,16 @@ def run_export(
                             swing_only_targets.add(sk)
                 except Exception:
                     pass
+        # Always keep chart JSONs for all F&O symbols so clicking any F&O stock never 404s
+        fno_list_path = output_dir / "lists" / "fno_symbols.txt"
+        if fno_list_path.exists():
+            try:
+                for line in fno_list_path.read_text(encoding="utf-8").splitlines():
+                    fsym = line.strip().upper()
+                    if fsym and not fsym.startswith("#") and fsym not in chart_targets:
+                        swing_only_targets.add(fsym)
+            except Exception:
+                pass
         chart_targets.update(swing_only_targets)
 
         # Prune old chart JSONs so repo stays small over repeated daily CI commits
