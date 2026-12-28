@@ -27,7 +27,7 @@
         position: fixed;
         right: 12px;
         bottom: 12px;
-        z-index: 1098;
+        z-index: 100;
         cursor: pointer;
         border: 1px solid #0f172a;
         border-radius: 999px;
@@ -39,7 +39,7 @@
         box-shadow: 0 3px 10px rgba(0,0,0,.18);
       }
       @media (max-width: 1024px) {
-        .ttp-fab { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); right: 10px; }
+        .ttp-fab { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 10px; }
       }
       .ttp-backdrop {
         position: fixed;
@@ -140,19 +140,29 @@
         border-color: rgba(100,116,139,.45);
       }
       .ttp-badge {
-        display: inline-block;
-        padding: 2px 7px;
+        display: inline-flex;
+        align-items: center;
+        white-space: nowrap;
+        padding: 2px 6px;
         border-radius: 999px;
         font-size: 10px;
         font-weight: 700;
+        line-height: 1.2;
       }
       .ttp-ok { background: #e7f7ee; color: #0f6b3a; }
       .ttp-warn { background: #fff7e0; color: #8a5a00; }
-      .ttp-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+      .ttp-table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: auto; }
       .ttp-table th, .ttp-table td {
         text-align: left;
-        padding: 6px;
+        padding: 6px 4px;
         border-bottom: 1px solid rgba(100,116,139,.2);
+        white-space: nowrap;
+      }
+      @media (max-width: 480px) {
+        .ttp-body { padding: 10px 8px; }
+        .ttp-table { font-size: 10.5px; }
+        .ttp-table th, .ttp-table td { padding: 5px 3px; }
+        .ttp-badge { padding: 2px 5px; font-size: 9.5px; }
       }
     `;
     document.head.appendChild(st);

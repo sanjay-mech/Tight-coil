@@ -4808,7 +4808,8 @@ a.sd-more-item {
     position: fixed;
     top: 0;
     left: 0;
-    bottom: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    height: auto;
     z-index: 150;
     width: 248px;
     transform: translateX(-105%);
@@ -4817,6 +4818,7 @@ a.sd-more-item {
   }
   .sidebar.drawer-open {
     transform: translateX(0);
+    z-index: 1200;
   }
   .mobile-header {
     display: flex !important;
@@ -6771,32 +6773,42 @@ a.sd-more-item {
     font-weight: 800;
   }
 
+  #scannerView .m-card-top {
+    flex-wrap: wrap;
+  }
+
   #scannerView .m-card-top .tag {
     font-size: 11px;
     padding: 2px 6px;
     border-width: var(--mob-border);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   #scannerView .m-card-compact-sub {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px 8px;
   }
 
   #scannerView .m-card-compact-ind .ind-chip,
   #scannerView .m-card-compact-ind .tag {
     font-size: 11px;
     padding: 2px 6px;
+    white-space: nowrap;
   }
 
   #scannerView .m-card-compact-levels {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
     color: var(--ink-2);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
+    max-width: 100%;
   }
 
   #scannerView .m-card-grid,
