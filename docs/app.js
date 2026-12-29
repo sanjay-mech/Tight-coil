@@ -453,7 +453,7 @@
     }
     if (!state.klinePromise) {
       state.klinePromise = loadScriptOnce("vendor/klinecharts-10.1.2.min.js")
-        .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229j"))
+        .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229k"))
         .then(() => {
           state.klineLoaded = true;
         })

@@ -42,7 +42,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="preload" href="style.css?v=20261229n" as="style" />
   <link rel="preload" href="alerts.js?v=20261226a" as="script" />
-  <link rel="preload" href="app.js?v=20261229s" as="script" />
+  <link rel="preload" href="app.js?v=20261229t" as="script" />
   <link rel="stylesheet" href="style.css?v=20261229n" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
@@ -764,11 +764,19 @@
                     <option value="area">Area</option>
                   </select>
                   <span class="kline-draw-tools" id="klineDrawTools" role="group" aria-label="Drawing tools">
-                    <button type="button" class="press btn-sm" data-kdraw="trendline" aria-pressed="false" title="Draw trendline (click/tap 2 points)">&#9585; Trend</button>
-                    <button type="button" class="press btn-sm" data-kdraw="hline" aria-pressed="false" title="Draw horizontal line (click/tap 1 point)">&#9473; H-Line</button>
-                    <button type="button" class="press btn-sm" data-kdraw="ray" aria-pressed="false" title="Draw extended ray (2 points)">&#8599; Ray</button>
-                    <button type="button" class="press btn-sm" data-kdraw="fib" aria-pressed="false" title="Draw Fibonacci retracement (2 points)">Fib</button>
+                    <button type="button" class="press btn-sm" data-kdraw="trendline" aria-pressed="false" title="Trendline segment (2 points)">&#9585; Trend</button>
+                    <button type="button" class="press btn-sm" data-kdraw="xline" aria-pressed="false" title="Extended straight line (2 points)">&#8596; X-Line</button>
+                    <button type="button" class="press btn-sm" data-kdraw="ray" aria-pressed="false" title="Extended ray (2 points)">&#8599; Ray</button>
+                    <button type="button" class="press btn-sm" data-kdraw="hline" aria-pressed="false" title="Horizontal line (1 point)">&#9473; H-Line</button>
+                    <button type="button" class="press btn-sm" data-kdraw="hray" aria-pressed="false" title="Horizontal ray right (1 point)">&rarr; H-Ray</button>
+                    <button type="button" class="press btn-sm" data-kdraw="vline" aria-pressed="false" title="Vertical date line (1 point)">&#9475; V-Line</button>
+                    <button type="button" class="press btn-sm" data-kdraw="channel" aria-pressed="false" title="Price channel (3 points)">&#9552; Channel</button>
+                    <button type="button" class="press btn-sm" data-kdraw="parallel" aria-pressed="false" title="Parallel lines (3 points)">&#8741; Parallel</button>
+                    <button type="button" class="press btn-sm" data-kdraw="box" aria-pressed="false" title="Shaded base / supply-demand zone (2 points)">&#9645; Box</button>
+                    <button type="button" class="press btn-sm" data-kdraw="fib" aria-pressed="false" title="Fibonacci retracement (2 points)">Fib</button>
                     <button type="button" class="press btn-sm" data-kdraw="measure" aria-pressed="false" title="Measure price range &amp; % (2 points)">% Ruler</button>
+                    <button type="button" class="press btn-sm" data-kdraw="brush" aria-pressed="false" title="Freehand brush">Brush</button>
+                    <button type="button" class="press btn-sm" data-kdraw="pricetag" aria-pressed="false" title="Price tag on axis (1 point)">&#8377; Tag</button>
                     <button type="button" class="press btn-sm" data-kdraw="note" aria-pressed="false" title="Pin a text note (1 point)">Note</button>
                     <button type="button" class="press btn-sm" id="klineClearDrawBtn" title="Clear drawings on this chart">Clear</button>
                   </span>
@@ -990,6 +998,6 @@
   <script src="dashboard.js?v=20261226g"></script>
   <script src="pwa-install.js?v=20261227a" defer></script>
   <script src="trader-tools-plus.js?v=20261228b" defer></script>
-  <script src="app.js?v=20261229s"></script>
+  <script src="app.js?v=20261229t"></script>
 </body>
 </html>

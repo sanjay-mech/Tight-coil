@@ -763,6 +763,38 @@
       },
     });
 
+    // User-drawable shaded Rectangle / Base / Supply-Demand Zone (2 points)
+    kc.registerOverlay({
+      name: "tcRectZone",
+      totalStep: 3,
+      needDefaultPointFigure: true,
+      needDefaultXAxisFigure: true,
+      needDefaultYAxisFigure: true,
+      zLevel: 4,
+      createPointFigures: function (params) {
+        const coords = params.coordinates;
+        if (!coords || coords.length < 2) return [];
+        const x1 = Math.min(coords[0].x, coords[1].x);
+        const y1 = Math.min(coords[0].y, coords[1].y);
+        const w = Math.max(2, Math.abs(coords[1].x - coords[0].x));
+        const h = Math.max(2, Math.abs(coords[1].y - coords[0].y));
+        const stroke = (params.overlay && params.overlay.styles && params.overlay.styles.line && params.overlay.styles.line.color) || "#38bdf8";
+        return [
+          {
+            type: "rect",
+            attrs: { x: x1, y: y1, width: w, height: h },
+            styles: {
+              style: "stroke_fill",
+              color: "rgba(56, 189, 248, 0.14)",
+              borderColor: stroke,
+              borderSize: 1.6,
+              borderStyle: "solid",
+            },
+          },
+        ];
+      },
+    });
+
     registered = true;
   }
 
@@ -1091,10 +1123,18 @@
 
   function toolToOverlayName(tool) {
     if (tool === "trendline") return "segment";
+    if (tool === "xline") return "straightLine";
     if (tool === "hline") return "horizontalStraightLine";
+    if (tool === "hray") return "horizontalRayLine";
+    if (tool === "vline") return "verticalStraightLine";
     if (tool === "ray") return "rayLine";
+    if (tool === "channel") return "priceChannelLine";
+    if (tool === "parallel") return "parallelStraightLine";
+    if (tool === "box") return "tcRectZone";
     if (tool === "fib") return "fibonacciLine";
     if (tool === "measure") return "tcMeasure";
+    if (tool === "brush") return "brush";
+    if (tool === "pricetag") return "simpleTag";
     if (tool === "note") return "simpleAnnotation";
     return null;
   }
