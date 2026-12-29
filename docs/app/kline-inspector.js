@@ -379,6 +379,8 @@
       calc: function (dataList, indicator) {
         const ext = (indicator && indicator.extendData) || {};
         const pocket = Boolean(ext.pocketVol);
+        const showSma = ext.showSma !== false;
+        const exclCurrent = Boolean(ext.exclCurrent);
         const upColor = ext.upColor || "rgba(184,243,74,0.45)";
         const downColor = ext.downColor || "rgba(255,107,94,0.45)";
         const muted = ext.mutedColor || "#475569";
@@ -390,31 +392,46 @@
         const qStart = Math.max(0, dataList.length - 63);
         let maxVolYIdx = -1;
         let maxVolYVal = -1;
+        let minVolYIdx = -1;
+        let minVolYVal = Infinity;
+        const hasYear = dataList.length >= 252;
         const yStart = Math.max(0, dataList.length - 252);
         return dataList.map((k, i) => {
           const v = Number(k.volume || 0);
+          let sma50 = 0;
+          if (exclCurrent) {
+            if (i > 0) {
+              const prevCount = Math.min(i, 50);
+              sma50 = prevCount > 0 ? rolling / prevCount : 0;
+            }
+          }
           rolling += v;
           if (i >= 50) rolling -= Number(dataList[i - 50].volume || 0);
-          const sma50 = rolling / Math.min(i + 1, 50);
+          if (!exclCurrent) {
+            sma50 = rolling / Math.min(i + 1, 50);
+          }
           if (i >= qStart && v > maxVolQVal) { maxVolQVal = v; maxVolQIdx = i; }
           if (i >= qStart && v > 0 && v < minVolQVal) { minVolQVal = v; minVolQIdx = i; }
-          if (i >= yStart && v > maxVolYVal) { maxVolYVal = v; maxVolYIdx = i; }
+          if (hasYear && i >= yStart && v > maxVolYVal) { maxVolYVal = v; maxVolYIdx = i; }
+          if (hasYear && i >= yStart && v > 0 && v < minVolYVal) { minVolYVal = v; minVolYIdx = i; }
           let color = k.close >= k.open ? upColor : downColor;
           if (pocket) color = k._pvColor || muted;
           return {
             vol: v,
-            sma50: pocket && sma50 > 0 ? Math.round(sma50) : undefined,
+            sma50: pocket && showSma && sma50 > 0 ? Math.round(sma50) : undefined,
             color,
             _pvMarker: null,
           };
-        }).map((row, i, arr) => {
+        }).map((row, i) => {
           if (pocket) {
-            if (maxVolYIdx >= 0 && maxVolYIdx === maxVolQIdx && arr.length >= 120 && i === maxVolYIdx) {
+            if (hasYear && maxVolYIdx >= 0 && maxVolYIdx === maxVolQIdx && i === maxVolYIdx) {
               row._pvMarker = { text: "HVY", color: "#1e88e5" };
             } else if (maxVolQIdx >= 0 && i === maxVolQIdx) {
               row._pvMarker = { text: "HVQ", color: "#1e88e5" };
+            } else if (hasYear && minVolYIdx >= 0 && minVolYIdx === minVolQIdx && minVolYIdx !== maxVolYIdx && i === minVolYIdx) {
+              row._pvMarker = { text: "LVY", color: "#ff9800" };
             } else if (minVolQIdx >= 0 && minVolQIdx !== maxVolQIdx && i === minVolQIdx) {
-              row._pvMarker = { text: "Q", color: "#ff9800" };
+              row._pvMarker = { text: "LVQ", color: "#ff9800" };
             }
           }
           return row;
@@ -689,7 +706,11 @@
     registered = true;
   }
 
-  function buildBars(tfData, pal, showPocketVol) {
+  function buildBars(tfData, pal, showPocketVol, pvOpts) {
+    const pv = pvOpts || {};
+    const ppLen = [5, 10, 20].includes(Number(pv.ppLen)) ? Number(pv.ppLen) : 10;
+    const exclCurrent = pv.exclCurrent !== false;
+    const paintCandles = pv.paintCandles !== false;
     const rawCandles = (tfData && Array.isArray(tfData.candles)) ? tfData.candles : [];
     const mapByTime = (arr) => {
       const m = new Map();
@@ -736,38 +757,65 @@
     const pvMap = new Map();
     let rollingSum = 0;
     let rollingValSum = 0;
+    let rollingUp = 0;
+    let rollingDn = 0;
+    const isUpArr = new Array(bars.length);
     for (let i = 0; i < bars.length; i += 1) {
       const b = bars[i];
       const v = b.volume;
-      rollingSum += v;
-      rollingValSum += v * b.close;
-      if (i >= 50) {
-        rollingSum -= bars[i - 50].volume;
-        rollingValSum -= bars[i - 50].volume * bars[i - 50].close;
-      }
-      const winLen = Math.min(i + 1, 50);
-      const sma50 = winLen > 0 ? rollingSum / winLen : 0;
-      const avgValCr = winLen > 0 ? (rollingValSum / winLen) / 1e7 : null;
       const prevClose = i > 0 ? bars[i - 1].close : b.open;
       const isUp = b.close >= prevClose;
+      isUpArr[i] = isUp;
 
-      let maxDown10 = 0;
-      for (let j = Math.max(0, i - 10); j < i; j += 1) {
-        const pjPrev = j > 0 ? bars[j - 1].close : bars[j].open;
-        if (bars[j].close < pjPrev && bars[j].volume > maxDown10) maxDown10 = bars[j].volume;
+      let sma50 = 0;
+      let avgValCr = null;
+      if (exclCurrent) {
+        if (i > 0) {
+          const prevLen = Math.min(i, 50);
+          sma50 = prevLen > 0 ? rollingSum / prevLen : 0;
+          avgValCr = prevLen > 0 ? (rollingValSum / prevLen) / 1e7 : null;
+        }
       }
-      const isPP = isUp && maxDown10 > 0 && v > maxDown10;
+      rollingSum += v;
+      rollingValSum += v * b.close;
+      if (isUp) rollingUp += v;
+      else rollingDn += v;
+      if (i >= 50) {
+        const old = bars[i - 50];
+        rollingSum -= old.volume;
+        rollingValSum -= old.volume * old.close;
+        if (isUpArr[i - 50]) rollingUp -= old.volume;
+        else rollingDn -= old.volume;
+      }
+      if (!exclCurrent) {
+        const winLen = Math.min(i + 1, 50);
+        sma50 = winLen > 0 ? rollingSum / winLen : 0;
+        avgValCr = winLen > 0 ? (rollingValSum / winLen) / 1e7 : null;
+      }
+
+      let maxDownN = 0;
+      for (let j = Math.max(0, i - ppLen); j < i; j += 1) {
+        if (!isUpArr[j] && bars[j].volume > maxDownN) maxDownN = bars[j].volume;
+      }
+      const isPP = isUp && maxDownN > 0 && v > maxDownN;
       let color = pal.mutedVol;
       let tag = "";
       if (isPP) { color = "#2196f3"; tag = "PP"; }
       else if (sma50 > 0 && v > sma50) { color = isUp ? "#26a69a" : "#ef5350"; tag = isUp ? "High Up" : "High Dn"; }
       else if (sma50 > 0 && v <= sma50 * 0.25) { color = "#ff9800"; tag = "DRY"; }
       if (showPocketVol) b._pvColor = color;
+      const rvolPct = sma50 > 0 ? (v / sma50) * 100 : null;
+      const buzzPct = sma50 > 0 ? ((v - sma50) / sma50) * 100 : null;
+      const udRatio = rollingDn > 0 ? rollingUp / rollingDn : null;
       pvMap.set(b.timestamp, {
         vol: v,
         avgValCr,
-        rvolPct: sma50 > 0 ? (v / sma50) * 100 : null,
+        rvolPct,
+        buzzPct,
+        udRatio,
+        ppLen,
         tag,
+        _paintCandles: paintCandles,
       });
     }
     return { bars, pvMap };
@@ -1284,7 +1332,9 @@
     registerExtensions();
     destroy();
 
-    const { bars, pvMap } = buildBars(tfData, pal, opts.showPocketVol && !activeCloseOnly);
+    const pvOpts = opts.pvOpts || {};
+    const pvPaint = Boolean(opts.showPocketVol && !activeCloseOnly && pvOpts.paintCandles !== false);
+    const { bars, pvMap } = buildBars(tfData, pal, opts.showPocketVol && !activeCloseOnly, pvOpts);
     if (!bars.length) return { ok: false, reason: "empty" };
 
     activeContainer = container;
@@ -1313,7 +1363,7 @@
     container.appendChild(chartEl);
 
     const chart = window.klinecharts.init(chartEl, {
-      styles: buildStyles(pal, activeCloseOnly, opts.showPocketVol && !activeCloseOnly, activeChartType),
+      styles: buildStyles(pal, activeCloseOnly, pvPaint, activeChartType),
       zoomEnabled: true,
       scrollEnabled: true,
       timezone: "Asia/Kolkata",
@@ -1334,7 +1384,7 @@
       },
     });
     if (!chart) return { ok: false, reason: "init_failed" };
-    chart._tcPocketVol = Boolean(opts.showPocketVol && !activeCloseOnly);
+    chart._tcPocketVol = pvPaint;
     activeChart = chart;
     activeContainer = chartEl;
 
@@ -1389,6 +1439,8 @@
         paneId: VOL_PANE_ID,
         extendData: {
           pocketVol: Boolean(opts.showPocketVol),
+          showSma: pvOpts.showSma !== false,
+          exclCurrent: pvOpts.exclCurrent !== false,
           upColor: pal.upVol,
           downColor: pal.downVol,
           mutedColor: pal.mutedVol,

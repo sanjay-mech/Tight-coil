@@ -9899,3 +9899,73 @@ body.is-chart-expanded {
 .ec-oi-box {
   height: 220px;
 }
+
+/* Simple Volume with Pocket Pivots settings bar */
+.pv-cfg-btn {
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  border-radius: 6px;
+  border: 1.5px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.pv-cfg-btn[aria-expanded="true"] {
+  background: var(--yellow, #ffd84d);
+  color: #111111;
+}
+.pv-cfg-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-top: 1.5px solid var(--edge);
+  border-bottom: 1.5px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.pv-cfg-bar.hidden {
+  display: none !important;
+}
+.pv-cfg-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pv-cfg-lbl {
+  opacity: 0.7;
+  margin-right: 2px;
+}
+.pv-seg-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 5px;
+  border: 1.5px solid var(--edge);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.pv-seg-btn.active {
+  background: #2196f3;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+.pv-cfg-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pv-cfg-note {
+  margin-left: auto;
+  opacity: 0.65;
+  font-weight: 600;
+  font-size: 10.5px;
+}
+

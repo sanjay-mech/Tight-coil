@@ -453,7 +453,7 @@
     }
     if (!state.klinePromise) {
       state.klinePromise = loadScriptOnce("vendor/klinecharts-10.1.2.min.js")
-        .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229b"))
+        .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229d"))
         .then(() => {
           state.klineLoaded = true;
         })
@@ -3133,13 +3133,50 @@
     });
   }
 
-  function renderPvStripForStat(pvStripEl, stat, showPocketVol) {
+  const PV_OPTS_KEY = "tightcoil-pv-opts-v1";
+  function getPvOpts() {
+    const def = { ppLen: 10, metric: "rvol", exclCurrent: true, paintCandles: true, showSma: true };
+    try {
+      const saved = JSON.parse(localStorage.getItem(PV_OPTS_KEY) || "null");
+      if (!saved || typeof saved !== "object") return def;
+      return {
+        ppLen: [5, 10, 20].includes(Number(saved.ppLen)) ? Number(saved.ppLen) : 10,
+        metric: saved.metric === "buzz" ? "buzz" : "rvol",
+        exclCurrent: saved.exclCurrent !== false,
+        paintCandles: saved.paintCandles !== false,
+        showSma: saved.showSma !== false,
+      };
+    } catch (e) {
+      return def;
+    }
+  }
+  function savePvOpts(opts) {
+    try { localStorage.setItem(PV_OPTS_KEY, JSON.stringify(opts)); } catch (e) {}
+  }
+  function syncPvCfgUI(opts) {
+    const o = opts || getPvOpts();
+    document.querySelectorAll("#pvCfgBar [data-pv-len]").forEach((b) => {
+      b.classList.toggle("active", Number(b.getAttribute("data-pv-len")) === o.ppLen);
+    });
+    document.querySelectorAll("#pvCfgBar [data-pv-metric]").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-pv-metric") === o.metric);
+    });
+    const ex = document.getElementById("pvExclCur");
+    if (ex) ex.checked = Boolean(o.exclCurrent);
+    const pc = document.getElementById("pvPaintCandles");
+    if (pc) pc.checked = Boolean(o.paintCandles);
+    const sm = document.getElementById("pvShowSma");
+    if (sm) sm.checked = Boolean(o.showSma);
+  }
+
+  function renderPvStripForStat(pvStripEl, stat, showPocketVol, pvOpts) {
     if (!pvStripEl) return;
     if (!showPocketVol || !stat) {
       pvStripEl.style.display = "none";
       pvStripEl.innerHTML = "";
       return;
     }
+    const opts = pvOpts || getPvOpts();
     const fmtVolL = (v) => {
       if (!Number.isFinite(v) || v <= 0) return "0";
       if (v >= 1e7) return `${(v / 1e7).toFixed(2)} Cr`;
@@ -3148,22 +3185,38 @@
       return String(Math.round(v));
     };
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const rvolNum = stat.rvolPct;
-    const rvolOk = rvolNum != null && rvolNum >= 100;
     const greyBg = isDark ? "rgba(148,163,184,0.18)" : "rgba(100,116,139,0.16)";
     const greyFg = isDark ? "#e2e8f0" : "#334155";
     const greenBg = isDark ? "rgba(38,166,154,0.22)" : "rgba(38,166,154,0.18)";
     const greenFg = isDark ? "#5eead4" : "#0f766e";
     const redBg = isDark ? "rgba(239,83,80,0.22)" : "rgba(239,83,80,0.16)";
     const redFg = isDark ? "#fca5a5" : "#991b1b";
+
+    let volMetricHtml = "";
+    if (opts.metric === "buzz") {
+      if (stat.buzzPct != null && Number.isFinite(stat.buzzPct)) {
+        const bOk = stat.buzzPct >= 0;
+        const bSign = stat.buzzPct > 0 ? "+" : "";
+        volMetricHtml = `<span style="padding:2px 8px;border-radius:5px;background:${bOk ? greenBg : redBg};color:${bOk ? greenFg : redFg};" title="Volume Buzz = (Vol - Avg50) / Avg50 (0% = average)">Buzz: ${bSign}${Math.round(stat.buzzPct)}%</span>`;
+      }
+    } else if (stat.rvolPct != null && Number.isFinite(stat.rvolPct)) {
+      const rvolOk = stat.rvolPct >= 100;
+      volMetricHtml = `<span style="padding:2px 8px;border-radius:5px;background:${rvolOk ? greenBg : redBg};color:${rvolOk ? greenFg : redFg};" title="Relative Volume = Vol / Avg50 (100% = average)">RVol: ${Math.round(stat.rvolPct)}%</span>`;
+    }
+
+    const udHtml = stat.udRatio != null && Number.isFinite(stat.udRatio)
+      ? `<span style="padding:2px 8px;border-radius:5px;background:${stat.udRatio >= 1 ? greenBg : redBg};color:${stat.udRatio >= 1 ? greenFg : redFg};" title="50-bar Up/Down Volume Ratio">U/D: ${stat.udRatio.toFixed(2)}</span>`
+      : "";
+
     const tagBadge = stat.tag
-      ? `<span style="padding:2px 7px;border-radius:5px;background:${stat.tag === "PP" ? "rgba(33,150,243,0.18)" : stat.tag === "DRY" ? "rgba(255,152,0,0.20)" : greyBg};color:${stat.tag === "PP" ? "#1e88e5" : stat.tag === "DRY" ? "#c2410c" : greyFg};">${stat.tag === "PP" ? "Pocket Pivot" : stat.tag === "DRY" ? "Dry Vol" : stat.tag}</span>`
+      ? `<span style="padding:2px 7px;border-radius:5px;background:${stat.tag === "PP" ? "rgba(33,150,243,0.18)" : stat.tag === "DRY" ? "rgba(255,152,0,0.20)" : greyBg};color:${stat.tag === "PP" ? "#1e88e5" : stat.tag === "DRY" ? "#c2410c" : greyFg};">${stat.tag === "PP" ? `Pocket Pivot (${stat.ppLen || opts.ppLen})` : stat.tag === "DRY" ? "Dry Vol" : stat.tag}</span>`
       : "";
     pvStripEl.style.display = "flex";
     pvStripEl.innerHTML = [
       `<span style="padding:2px 8px;border-radius:5px;background:${greyBg};color:${greyFg};">Vol ${fmtVolL(stat.vol)}</span>`,
       stat.avgValCr != null ? `<span style="padding:2px 8px;border-radius:5px;background:${greenBg};color:${greenFg};">Avg &#8377;Vol: ${stat.avgValCr.toFixed(2)} Cr</span>` : "",
-      rvolNum != null ? `<span style="padding:2px 8px;border-radius:5px;background:${rvolOk ? greenBg : redBg};color:${rvolOk ? greenFg : redFg};">RVol: ${Math.round(rvolNum)}%</span>` : "",
+      volMetricHtml,
+      udHtml,
       tagBadge,
     ].filter(Boolean).join("");
   }
@@ -3215,6 +3268,8 @@
         const showPivots = Boolean(document.getElementById("showPivots")?.checked);
         const showRsi = Boolean(document.getElementById("showRsi")?.checked);
         const showPocketVol = Boolean(document.getElementById("showPocketVol")?.checked);
+        const pvOpts = getPvOpts();
+        syncPvCfgUI(pvOpts);
         const showBoll = Boolean(document.getElementById("showBoll")?.checked);
         const showVwap = Boolean(document.getElementById("showVwap")?.checked);
         const showMacd = Boolean(document.getElementById("showMacd")?.checked);
@@ -3267,13 +3322,14 @@
           showPivots,
           showRsi,
           showPocketVol,
+          pvOpts,
           showBoll,
           showVwap,
           showMacd,
           showAtr,
           events: eventPins,
           onDrawToolChange: syncDrawToolUI,
-          onPv: (stat) => renderPvStripForStat(pvStripEl, stat, showPocketVol && !tfData.close_only),
+          onPv: (stat) => renderPvStripForStat(pvStripEl, stat, showPocketVol && !tfData.close_only, pvOpts),
           onHud: (b, prev) => {
             if (!b) return;
             const chg = prev && prev.close ? ((b.close - prev.close) / prev.close) * 100 : null;
@@ -4602,6 +4658,35 @@
         window.TightCoilKLine.setChartType(val);
       }
     });
+
+    // Simple Volume with Pocket Pivots settings (PP length, RVol/Buzz, excl. current bar, paint candles, Vol SMA50)
+    syncPvCfgUI();
+    document.getElementById("pvSettingsBtn")?.addEventListener("click", (e) => {
+      const bar = document.getElementById("pvCfgBar");
+      const btn = e.currentTarget;
+      if (!bar) return;
+      const opening = bar.classList.contains("hidden");
+      bar.classList.toggle("hidden", !opening);
+      btn.setAttribute("aria-expanded", opening ? "true" : "false");
+    });
+    const rerenderWithPvOpts = (patch) => {
+      const next = Object.assign(getPvOpts(), patch);
+      savePvOpts(next);
+      syncPvCfgUI(next);
+      if (state.selectedSymbol && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+        const payload = state.chartDataCache.get(state.selectedSymbol);
+        if (payload) renderChart(payload);
+      }
+    };
+    document.querySelectorAll("#pvCfgBar [data-pv-len]").forEach((btn) => {
+      btn.addEventListener("click", () => rerenderWithPvOpts({ ppLen: Number(btn.getAttribute("data-pv-len") || 10) }));
+    });
+    document.querySelectorAll("#pvCfgBar [data-pv-metric]").forEach((btn) => {
+      btn.addEventListener("click", () => rerenderWithPvOpts({ metric: btn.getAttribute("data-pv-metric") === "buzz" ? "buzz" : "rvol" }));
+    });
+    document.getElementById("pvExclCur")?.addEventListener("change", (e) => rerenderWithPvOpts({ exclCurrent: Boolean(e.target.checked) }));
+    document.getElementById("pvPaintCandles")?.addEventListener("change", (e) => rerenderWithPvOpts({ paintCandles: Boolean(e.target.checked) }));
+    document.getElementById("pvShowSma")?.addEventListener("change", (e) => rerenderWithPvOpts({ showSma: Boolean(e.target.checked) }));
 
     ["posCapital", "posRiskPct", "posRMult", "posBrokerage"].forEach((id) => {
       document.getElementById(id)?.addEventListener("input", () => {

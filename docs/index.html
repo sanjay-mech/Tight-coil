@@ -40,10 +40,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261229c" as="style" />
+  <link rel="preload" href="style.css?v=20261229d" as="style" />
   <link rel="preload" href="alerts.js?v=20261226a" as="script" />
-  <link rel="preload" href="app.js?v=20261229c" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261229c" />
+  <link rel="preload" href="app.js?v=20261229d" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261229d" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
@@ -739,7 +739,8 @@
                   <label for="showCoil"><input type="checkbox" id="showCoil" checked /> Coil / Wedge</label>
                   <label for="showPivots"><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
                   <label for="showRsi"><input type="checkbox" id="showRsi" checked /> RSI (14)</label>
-                  <label for="showPocketVol" title="Simple Volume with Pocket Pivots: Blue=Pocket Pivot (up vol > max down vol in 10 bars), Green/Red=Above 50-bar Vol SMA, Orange=Dry Vol (<=25% of SMA50), Slate=Normal. Colors both price candles and volume bars."><input type="checkbox" id="showPocketVol" checked /> Simple Volume with Pocket Pivots</label>
+                  <label for="showPocketVol" title="Simple Volume with Pocket Pivots (by finallynitin): Blue=Pocket Pivot (up vol > max down vol in N bars), Green/Red=Above 50-bar Vol Avg, Orange=Dry Vol (<=25% of Avg50), Slate=Normal."><input type="checkbox" id="showPocketVol" checked /> Simple Volume with Pocket Pivots</label>
+                  <button type="button" class="press pv-cfg-btn" id="pvSettingsBtn" aria-expanded="false" aria-controls="pvCfgBar" title="Simple Volume settings (PP length, RVol/Buzz, Excl. current bar, Paint candles, Vol SMA50)">&#9881;</button>
                   <label for="showBoll" class="kline-only-ctrl"><input type="checkbox" id="showBoll" /> BOLL</label>
                   <label for="showVwap" class="kline-only-ctrl"><input type="checkbox" id="showVwap" /> VWAP</label>
                   <label for="showMacd" class="kline-only-ctrl"><input type="checkbox" id="showMacd" /> MACD</label>
@@ -778,6 +779,23 @@
                 <div class="chart-stage">
                   <div id="tvChart" class="chart-canvas">
                     <div class="skeleton skeleton-chart"></div>
+                  </div>
+                  <div id="pvCfgBar" class="pv-cfg-bar hidden" role="group" aria-label="Simple Volume with Pocket Pivots settings">
+                    <span class="pv-cfg-grp">
+                      <span class="pv-cfg-lbl">PP Len</span>
+                      <button type="button" class="press pv-seg-btn" data-pv-len="5">5</button>
+                      <button type="button" class="press pv-seg-btn active" data-pv-len="10">10</button>
+                      <button type="button" class="press pv-seg-btn" data-pv-len="20">20</button>
+                    </span>
+                    <span class="pv-cfg-grp">
+                      <span class="pv-cfg-lbl">Vol</span>
+                      <button type="button" class="press pv-seg-btn active" data-pv-metric="rvol">RVol</button>
+                      <button type="button" class="press pv-seg-btn" data-pv-metric="buzz">Buzz</button>
+                    </span>
+                    <label class="pv-cfg-chk"><input type="checkbox" id="pvExclCur" checked /> Excl. cur bar</label>
+                    <label class="pv-cfg-chk"><input type="checkbox" id="pvPaintCandles" checked /> Paint candles</label>
+                    <label class="pv-cfg-chk"><input type="checkbox" id="pvShowSma" checked /> Vol SMA50</label>
+                    <span class="pv-cfg-note" title="Chart JSON stores up to 90 bars per timeframe, so HVY/LVY (252d) fire only on longer series.">HVQ/LVQ (63-bar)</span>
                   </div>
                   <div id="pocketVolStrip" class="pv-pill-strip" aria-label="Pocket pivot volume summary" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px 4px;font-size:11.5px;font-weight:700;"></div>
                   <div id="chartMetrics" class="metrics-strip"></div>
@@ -957,6 +975,6 @@
   <script src="dashboard.js?v=20261226g"></script>
   <script src="pwa-install.js?v=20261227a" defer></script>
   <script src="trader-tools-plus.js?v=20261228b" defer></script>
-  <script src="app.js?v=20261229c"></script>
+  <script src="app.js?v=20261229d"></script>
 </body>
 </html>
