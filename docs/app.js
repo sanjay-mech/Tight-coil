@@ -13,7 +13,7 @@
   const PROMO_PREVIEW_KEY = "tightcoil-admin-promo-preview";
   const LOCAL_STATS_KEY = "tightcoil-local-stats";
   const VISITOR_ID_KEY = "tightcoil-vid";
-  const SECTOR_ASSET_VER = "20261226m";
+  const SECTOR_ASSET_VER = "20261229a";
   try {
     if (new URLSearchParams(window.location.search).get("oi_csv") === "1") {
       localStorage.setItem("tightcoil-owner-oi", "1");
@@ -66,6 +66,14 @@
     chartLogScale: false,
     chartExpanded: false,
     chartRangeBars: 0,
+    chartEngine: (function () {
+      try {
+        const saved = localStorage.getItem("tightcoil-chart-engine");
+        return saved === "lwc" ? "lwc" : "kline";
+      } catch (e) {
+        return "kline";
+      }
+    })(),
     chartDataCache: new Map(),
     chartFetchPromises: new Map(),
     tvChart: null,
@@ -80,6 +88,8 @@
     sectorJsonCache: new Map(),
     sectorScriptPromise: null,
     sectorRrgPromise: null,
+    klinePromise: null,
+    klineLoaded: false,
     inspectorViewed: false,
   };
 
@@ -444,6 +454,84 @@
       s.addEventListener("load", () => { s.setAttribute("data-loaded", "1"); resolve(); }, { once: true });
       s.addEventListener("error", () => { s.remove(); reject(new Error(`Failed to load ${src}`)); }, { once: true });
       document.body.appendChild(s);
+    });
+  }
+
+  function ensureKLineLoaded() {
+    if (window.klinecharts && window.TightCoilKLine) {
+      state.klineLoaded = true;
+      return Promise.resolve();
+    }
+    if (!state.klinePromise) {
+      state.klinePromise = loadScriptOnce("vendor/klinecharts-10.1.2.min.js")
+        .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229b"))
+        .then(() => {
+          state.klineLoaded = true;
+        })
+        .catch((err) => {
+          state.klinePromise = null;
+          throw err;
+        });
+    }
+    return state.klinePromise;
+  }
+
+  let _eventsPinCache = null;
+  let _eventsPinPromise = null;
+  function getSymbolEventPins(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    if (!sym) return Promise.resolve([]);
+    if (_eventsPinCache) return Promise.resolve(_eventsPinCache.get(sym) || []);
+    if (!_eventsPinPromise) {
+      const map = new Map();
+      const pushPin = (s, date, kind, note) => {
+        const key = String(s || "").toUpperCase();
+        if (!key || !date) return;
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push({ date, kind, note: note || "" });
+      };
+      _eventsPinPromise = Promise.all([
+        fetch("data/events.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch("data/news_filings.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]).then(([evDoc, nfDoc]) => {
+        if (evDoc && Array.isArray(evDoc.groups)) {
+          evDoc.groups.forEach((g) => {
+            (g.events || []).forEach((it) => pushPin(it.symbol, it.date || g.date, "event", it.note || it.type));
+          });
+        }
+        if (nfDoc && nfDoc.tabs) {
+          Object.values(nfDoc.tabs).forEach((arr) => {
+            if (!Array.isArray(arr)) return;
+            arr.forEach((it) => {
+              const dt = String(it.date || it.filed_at || it.ts || "").slice(0, 10);
+              pushPin(it.symbol || it.sym, dt, "filing", it.title || it.subject || "");
+            });
+          });
+        }
+        _eventsPinCache = map;
+        return map;
+      });
+    }
+    return _eventsPinPromise.then((m) => m.get(sym) || []);
+  }
+
+  function syncChartEngineUI() {
+    const isKline = state.chartEngine === "kline";
+    document.querySelectorAll("#chartEngineTabs [data-cengine]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-cengine") === state.chartEngine);
+    });
+    const tools = document.getElementById("klineDrawTools");
+    if (tools) tools.classList.toggle("hidden", !isKline);
+    document.querySelectorAll(".kline-only-ctrl").forEach((el) => {
+      el.classList.toggle("hidden", !isKline);
+    });
+  }
+
+  function syncDrawToolUI(tool) {
+    document.querySelectorAll("#klineDrawTools [data-kdraw]").forEach((btn) => {
+      const on = Boolean(tool) && btn.getAttribute("data-kdraw") === tool;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
     });
   }
 
@@ -2668,6 +2756,11 @@
 
   // ---- Chart & Mobile Full-Screen Panel ----
   function destroyChart() {
+    document.querySelectorAll(".kline-hud-bar").forEach((el) => el.remove());
+    if (window.TightCoilKLine && typeof window.TightCoilKLine.destroy === "function") {
+      try { window.TightCoilKLine.destroy(); } catch (e) {}
+    }
+    syncDrawToolUI(null);
     if (state.resizeObserver) {
       state.resizeObserver.disconnect();
       state.resizeObserver = null;
@@ -2679,6 +2772,10 @@
   }
 
   function resizeActiveChart() {
+    if (window.TightCoilKLine && window.TightCoilKLine.isActive && window.TightCoilKLine.isActive()) {
+      window.TightCoilKLine.resize();
+      return;
+    }
     const container = document.getElementById("tvChart");
     if (state.tvChart && container && container.clientWidth > 0) {
       state.tvChart.applyOptions({
@@ -2692,6 +2789,7 @@
     const sec = document.getElementById("chartInspectorSection");
     if (!sec) return;
     const alreadyOpen = sec.classList.contains("inspector-drawer-open");
+    state.inspectorViewed = true;
     sec.classList.remove("hidden");
     sec.classList.add("inspector-drawer-open");
     document.getElementById("chartDrawerBackdrop")?.classList.remove("hidden");
@@ -2710,10 +2808,22 @@
     if (!isScanFam) sec.classList.add("hidden");
     document.getElementById("chartDrawerBackdrop")?.classList.add("hidden");
     document.body.style.overflow = "";
+    destroyChart();
+    const chartBox = document.getElementById("tvChart");
+    if (chartBox && state.chartEngine === "kline" && state.selectedSymbol) {
+      chartBox.innerHTML = `<div class="empty-state-box kline-lazy-prompt"><strong>Chart closed</strong><div>Click any row above or open this chart again to load KLineChart.</div><div style="margin-top:8px;"><button type="button" class="press btn-sm" id="klineReloadClosedBtn">Load ${esc(state.selectedSymbol)}</button></div></div>`;
+      chartBox.querySelector("#klineReloadClosedBtn")?.addEventListener("click", () => {
+        state.inspectorViewed = true;
+        openChartDrawer();
+        const cached = state.chartDataCache.get(state.selectedSymbol);
+        if (cached) renderChart(cached);
+        else selectSymbol(state.selectedSymbol, state.chartTf, true);
+      });
+    }
     if (!fromPopstate && history.state && history.state.chartDrawer) {
+      state._closingChartDrawer = true;
       history.back();
     }
-    requestAnimationFrame(resizeActiveChart);
   }
 
   function renderSectorChartFallback(symbol, container, chartTitle, chartSubtitle, errMessage) {
@@ -3068,7 +3178,205 @@
     });
   }
 
+  function renderPvStripForStat(pvStripEl, stat, showPocketVol) {
+    if (!pvStripEl) return;
+    if (!showPocketVol || !stat) {
+      pvStripEl.style.display = "none";
+      pvStripEl.innerHTML = "";
+      return;
+    }
+    const fmtVolL = (v) => {
+      if (!Number.isFinite(v) || v <= 0) return "0";
+      if (v >= 1e7) return `${(v / 1e7).toFixed(2)} Cr`;
+      if (v >= 1e5) return `${(v / 1e5).toFixed(2)} L`;
+      if (v >= 1e3) return `${(v / 1e3).toFixed(1)} K`;
+      return String(Math.round(v));
+    };
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const rvolNum = stat.rvolPct;
+    const rvolOk = rvolNum != null && rvolNum >= 100;
+    const greyBg = isDark ? "rgba(148,163,184,0.18)" : "rgba(100,116,139,0.16)";
+    const greyFg = isDark ? "#e2e8f0" : "#334155";
+    const greenBg = isDark ? "rgba(38,166,154,0.22)" : "rgba(38,166,154,0.18)";
+    const greenFg = isDark ? "#5eead4" : "#0f766e";
+    const redBg = isDark ? "rgba(239,83,80,0.22)" : "rgba(239,83,80,0.16)";
+    const redFg = isDark ? "#fca5a5" : "#991b1b";
+    const tagBadge = stat.tag
+      ? `<span style="padding:2px 7px;border-radius:5px;background:${stat.tag === "PP" ? "rgba(33,150,243,0.18)" : stat.tag === "DRY" ? "rgba(255,152,0,0.20)" : greyBg};color:${stat.tag === "PP" ? "#1e88e5" : stat.tag === "DRY" ? "#c2410c" : greyFg};">${stat.tag === "PP" ? "Pocket Pivot" : stat.tag === "DRY" ? "Dry Vol" : stat.tag}</span>`
+      : "";
+    pvStripEl.style.display = "flex";
+    pvStripEl.innerHTML = [
+      `<span style="padding:2px 8px;border-radius:5px;background:${greyBg};color:${greyFg};">Vol ${fmtVolL(stat.vol)}</span>`,
+      stat.avgValCr != null ? `<span style="padding:2px 8px;border-radius:5px;background:${greenBg};color:${greenFg};">Avg &#8377;Vol: ${stat.avgValCr.toFixed(2)} Cr</span>` : "",
+      rvolNum != null ? `<span style="padding:2px 8px;border-radius:5px;background:${rvolOk ? greenBg : redBg};color:${rvolOk ? greenFg : redFg};">RVol: ${Math.round(rvolNum)}%</span>` : "",
+      tagBadge,
+    ].filter(Boolean).join("");
+  }
+
+  function renderChartWithKLine(payload, tfData, container) {
+    const sec = document.getElementById("chartInspectorSection");
+    const drawerOpen = Boolean(sec && sec.classList.contains("inspector-drawer-open"));
+    const shouldLoad = drawerOpen || state.chartExpanded;
+    const ev = tfData.eval;
+    const lastC = tfData.candles[tfData.candles.length - 1];
+
+    if (!shouldLoad) {
+      if (container) {
+        container.innerHTML = `<div class="empty-state-box kline-lazy-prompt"><strong>${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())}</strong><div>KLineChart loads on demand when the Chart Inspector opens.</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="press btn-sm" id="klineLoadNowBtn">Open Chart</button></div></div>`;
+        container.querySelector("#klineLoadNowBtn")?.addEventListener("click", () => {
+          state.inspectorViewed = true;
+          openChartDrawer();
+          renderChart(payload);
+        });
+      }
+      renderMetricsAndChecklist(payload.close_only ? {
+        close: lastC.close,
+        sector: (payload._secInfo && payload._secInfo.sector) || (payload._rsRow && payload._rsRow.sector) || "-",
+        pct_from_52w_high: payload._from52,
+        rs_nifty_pct: null,
+        _sd_rs: payload._rsRow ? payload._rsRow.rs : null,
+      } : ev, lastC, Boolean(payload.close_only));
+      return;
+    }
+
+    const reqSym = payload.symbol;
+    const reqTf = state.chartTf;
+    if (!state.klineLoaded && container) {
+      container.innerHTML = `<div class="kline-loading-state"><div class="skeleton skeleton-chart"></div><span class="kline-loading-label">Loading KLineChart v10.1.2&hellip;</span></div>`;
+    }
+
+    Promise.all([
+      ensureKLineLoaded(),
+      Boolean(document.getElementById("showEvents")?.checked) ? getSymbolEventPins(reqSym) : Promise.resolve([]),
+    ])
+      .then(([, eventPins]) => {
+        if (state.chartEngine !== "kline" || state.selectedSymbol !== reqSym || state.chartTf !== reqTf) return;
+        const host = document.getElementById("tvChart");
+        if (!host) return;
+        const showEmas = Boolean(document.getElementById("showEmas")?.checked);
+        const showLevels = Boolean(document.getElementById("showLevels")?.checked);
+        const showTargets = Boolean(document.getElementById("showTargets")?.checked);
+        const showCoil = Boolean(document.getElementById("showCoil")?.checked);
+        const showPivots = Boolean(document.getElementById("showPivots")?.checked);
+        const showRsi = Boolean(document.getElementById("showRsi")?.checked);
+        const showPocketVol = Boolean(document.getElementById("showPocketVol")?.checked);
+        const showBoll = Boolean(document.getElementById("showBoll")?.checked);
+        const showVwap = Boolean(document.getElementById("showVwap")?.checked);
+        const showMacd = Boolean(document.getElementById("showMacd")?.checked);
+        const showAtr = Boolean(document.getElementById("showAtr")?.checked);
+        const chartType = (document.getElementById("klineChartType")?.value) || "candle_solid";
+        const pvStripEl = document.getElementById("pocketVolStrip");
+
+        const stage = host.parentElement;
+        if (stage) {
+          stage.querySelectorAll(".kline-hud-bar").forEach((el) => el.remove());
+        }
+        const hudEl = document.createElement("div");
+        hudEl.className = "tv-chart-hud kline-hud-bar";
+        hudEl.id = "tvChartHud";
+
+        const metaBadges = [];
+        if (ev) {
+          if (ev.rs_nifty_pct != null && Number.isFinite(Number(ev.rs_nifty_pct))) {
+            const rsN = Number(ev.rs_nifty_pct);
+            metaBadges.push(`<span class="kline-chip ${rsN >= 0 ? "pos" : "neg"}">RS ${rsN >= 0 ? "+" : ""}${rsN.toFixed(1)}%</span>`);
+          }
+          if (ev.coil_width_pct != null && Number.isFinite(Number(ev.coil_width_pct))) {
+            metaBadges.push(`<span class="kline-chip">Coil ${Number(ev.coil_width_pct).toFixed(1)}%</span>`);
+          }
+          if (ev.contraction_ratio != null && Number.isFinite(Number(ev.contraction_ratio))) {
+            metaBadges.push(`<span class="kline-chip">CR ${Number(ev.contraction_ratio).toFixed(2)}</span>`);
+          }
+          if (ev.dist_to_breakout_pct != null && Number.isFinite(Number(ev.dist_to_breakout_pct))) {
+            const db = Number(ev.dist_to_breakout_pct);
+            metaBadges.push(`<span class="kline-chip">BO ${db >= 0 ? "+" : ""}${db.toFixed(1)}%</span>`);
+          }
+        }
+        if (eventPins && eventPins.length) {
+          metaBadges.push(`<span class="kline-chip kline-chip-ev" title="${esc(eventPins.map((p) => `${p.date}: ${p.note}`).slice(0, 5).join(" | "))}">${eventPins.length} Event${eventPins.length > 1 ? "s" : ""}</span>`);
+        }
+
+        const res = window.TightCoilKLine.render({
+          container: host,
+          payload,
+          tfData,
+          tf: reqTf,
+          theme: state.theme,
+          chartType,
+          logScale: state.chartLogScale,
+          rangeBars: state.chartRangeBars,
+          showEmas,
+          showLevels,
+          showTargets,
+          showCoil,
+          showPivots,
+          showRsi,
+          showPocketVol,
+          showBoll,
+          showVwap,
+          showMacd,
+          showAtr,
+          events: eventPins,
+          onDrawToolChange: syncDrawToolUI,
+          onPv: (stat) => renderPvStripForStat(pvStripEl, stat, showPocketVol && !tfData.close_only),
+          onHud: (b, prev) => {
+            if (!b) return;
+            const chg = prev && prev.close ? ((b.close - prev.close) / prev.close) * 100 : null;
+            const chgCls = chg != null ? (chg >= 0 ? "pos" : "neg") : "";
+            const vol = Number(b.volume || 0);
+            const volTxt = vol >= 1e5 ? `${(vol / 1e5).toFixed(2)}L` : vol > 0 ? Math.round(vol).toLocaleString("en-IN") : "-";
+            hudEl.innerHTML = [
+              `<span>O <b>${fmtNum(b.open ?? b.close)}</b></span>`,
+              `<span>H <b>${fmtNum(b.high ?? b.close)}</b></span>`,
+              `<span>L <b>${fmtNum(b.low ?? b.close)}</b></span>`,
+              `<span>C <b class="${chgCls}">${fmtNum(b.close)}</b></span>`,
+              chg != null ? `<span class="${chgCls}"><b>${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</b></span>` : "",
+              `<span>Vol <b>${volTxt}</b></span>`,
+              tfData.close_only ? `<span class="kline-badge-muted">Close-only</span>` : "",
+              ...metaBadges,
+            ].filter(Boolean).join("");
+          },
+        });
+
+        if (!res || !res.ok) {
+          host.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Unable to render KLineChart</strong><div>${res && res.reason === "empty" ? `No candle bars found for ${esc(reqSym)} (${esc(reqTf.toUpperCase())}).` : "Chart renderer failed to initialize."}</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="press btn-sm" id="klineSwitchLegacyBtn">Switch to Legacy Chart</button></div></div>`;
+          host.querySelector("#klineSwitchLegacyBtn")?.addEventListener("click", () => {
+            setChartEngine("lwc");
+          });
+          return;
+        }
+        if (stage) stage.insertBefore(hudEl, host);
+        else host.appendChild(hudEl);
+        const shotBtn = document.getElementById("shotBtn");
+        if (shotBtn) shotBtn.disabled = false;
+      })
+      .catch((err) => {
+        if (state.chartEngine !== "kline" || state.selectedSymbol !== reqSym) return;
+        const host = document.getElementById("tvChart");
+        if (host) {
+          host.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Couldn't load KLineChart</strong><div>${esc(err && err.message || "Network or script error")}</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="press btn-sm" id="klineRetryBtn">Retry</button><button type="button" class="press btn-sm" id="klineFallbackLwcBtn">Use Legacy Chart</button></div></div>`;
+          host.querySelector("#klineRetryBtn")?.addEventListener("click", () => renderChart(payload));
+          host.querySelector("#klineFallbackLwcBtn")?.addEventListener("click", () => setChartEngine("lwc"));
+        }
+      });
+
+    if (payload.close_only) {
+      const rsRow = payload._rsRow;
+      const secInfo = payload._secInfo;
+      renderMetricsAndChecklist({
+        close: lastC.close,
+        sector: (secInfo && secInfo.sector) || (rsRow && rsRow.sector) || "-",
+        pct_from_52w_high: payload._from52,
+        rs_nifty_pct: null,
+        _sd_rs: rsRow ? rsRow.rs : null,
+      }, lastC, true);
+    } else {
+      renderMetricsAndChecklist(ev, lastC);
+    }
+  }
+
   function renderChart(payload) {
+    syncChartEngineUI();
     const rawTfData = (payload.timeframes || {})[state.chartTf];
     const tfData = unpackChartTf(rawTfData);
     const container = document.getElementById("tvChart");
@@ -3077,8 +3385,12 @@
     if (!tfData || !tfData.candles || !tfData.candles.length) {
       document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())}`;
       document.getElementById("chartSubtitle").textContent = "No candle data available for this timeframe";
+      const avail = Object.keys(payload.timeframes || {}).filter((k) => payload.timeframes[k]?.bars?.length || payload.timeframes[k]?.candles?.length);
       if (container) {
-        container.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>No data for this timeframe</strong><div>Select another Chart timeframe above.</div></div>`;
+        container.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>No ${esc(state.chartTf.toUpperCase())} candle history for ${esc(payload.symbol)}</strong><div>${avail.length ? `Available timeframes: ${avail.map((k) => `<button type="button" class="press btn-sm" data-empty-tf="${esc(k)}">${esc(k.toUpperCase())}</button>`).join(" ")}` : "No candle timeframes exist in this file."}</div></div>`;
+        container.querySelectorAll("[data-empty-tf]").forEach((b) => {
+          b.addEventListener("click", () => selectSymbol(payload.symbol, b.getAttribute("data-empty-tf"), true));
+        });
       }
       renderMetricsAndChecklist(null, null);
       return;
@@ -3098,6 +3410,11 @@
       : payload.close_only
       ? `Daily Close Chart (${tfData.candles.length}d) · EMAs & RSI(14) · As of ${payload.generated_at_ist}`
       : `Updated ${payload.generated_at_ist}`;
+
+    if (state.chartEngine === "kline") {
+      renderChartWithKLine(payload, tfData, container);
+      return;
+    }
 
     if (typeof LightweightCharts === "undefined" || typeof LightweightCharts.createChart !== "function") {
       if (container) {
@@ -3927,6 +4244,13 @@
 
   function switchView(viewName, scrollTargetId, opts) {
     const view = ALL_VIEWS.has(viewName) ? viewName : "scanner";
+    const prevView = state.activeView;
+    if (prevView && prevView !== view && window.TightCoilECharts && typeof window.TightCoilECharts.disposeView === "function") {
+      try {
+        window.TightCoilECharts.disposeView(prevView);
+        if (prevView === "fii_dii") window.TightCoilECharts.disposeView("fii_dii_oi");
+      } catch (e) {}
+    }
     state.activeView = view;
     state.activeNav = scrollTargetId || view;
 
@@ -4227,10 +4551,49 @@
     document.getElementById("chartDrawerBackdrop")?.addEventListener("click", () => closeChartDrawer(false));
     document.getElementById("prevChartBtn")?.addEventListener("click", () => stepSymbolSelection(-1));
     document.getElementById("nextChartBtn")?.addEventListener("click", () => stepSymbolSelection(1));
+    function setChartEngine(next) {
+      const eng = next === "lwc" ? "lwc" : "kline";
+      state.chartEngine = eng;
+      try { localStorage.setItem("tightcoil-chart-engine", eng); } catch (e) {}
+      syncChartEngineUI();
+      if (state.selectedSymbol) {
+        if (eng === "kline") state.inspectorViewed = true;
+        const cached = state.chartDataCache.get(state.selectedSymbol);
+        if (cached) renderChart(cached);
+        else selectSymbol(state.selectedSymbol, state.chartTf, true);
+      }
+      announce(eng === "kline" ? "Switched to KLineChart" : "Switched to Legacy chart");
+    }
+
+    syncChartEngineUI();
+    document.querySelectorAll("#chartEngineTabs [data-cengine]").forEach((btn) => {
+      btn.addEventListener("click", () => setChartEngine(btn.getAttribute("data-cengine")));
+    });
+    document.querySelectorAll("#klineDrawTools [data-kdraw]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) return;
+        const tool = btn.getAttribute("data-kdraw");
+        const cur = window.TightCoilKLine.getActiveTool();
+        window.TightCoilKLine.setDrawingTool(cur === tool ? null : tool);
+        if (cur !== tool) {
+          announce(tool === "trendline" ? "Trendline tool active: click or tap 2 points" : "Horizontal line tool active: click or tap a price level");
+        }
+      });
+    });
+    document.getElementById("klineClearDrawBtn")?.addEventListener("click", () => {
+      if (window.TightCoilKLine) {
+        window.TightCoilKLine.clearDrawings();
+        announce("Cleared drawings on this chart");
+      }
+    });
     document.querySelectorAll("[data-crange]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.chartRangeBars = Number(btn.getAttribute("data-crange") || 0);
         document.querySelectorAll("[data-crange]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+          window.TightCoilKLine.applyRange(state.chartRangeBars);
+          return;
+        }
         if (state.tvChart && state.selectedSymbol) {
           const cached = state.chartDataCache.get(state.selectedSymbol);
           const tfData = unpackChartTf(cached?.timeframes?.[state.chartTf]);
@@ -4248,6 +4611,10 @@
       const btn = e.currentTarget;
       btn.classList.toggle("active", state.chartLogScale);
       btn.setAttribute("aria-pressed", state.chartLogScale ? "true" : "false");
+      if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+        window.TightCoilKLine.applyLogScale(state.chartLogScale);
+        return;
+      }
       if (state.tvChart && typeof LightweightCharts !== "undefined" && LightweightCharts.PriceScaleMode) {
         state.tvChart.applyOptions({
           rightPriceScale: { mode: state.chartLogScale ? LightweightCharts.PriceScaleMode.Logarithmic : 0 },
@@ -4255,6 +4622,10 @@
       }
     });
     function syncExpandedChartSize() {
+      if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+        requestAnimationFrame(() => window.TightCoilKLine.resize());
+        return;
+      }
       const canvas = document.getElementById("tvChart");
       if (!canvas || !state.tvChart) return;
       requestAnimationFrame(() => {
@@ -4377,6 +4748,11 @@
       if (state.chartExpanded) syncExpandedChartSize();
     });
     document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && window.TightCoilKLine && window.TightCoilKLine.getActiveTool && window.TightCoilKLine.getActiveTool()) {
+        ev.stopImmediatePropagation();
+        window.TightCoilKLine.setDrawingTool(null);
+        return;
+      }
       if (ev.key === "Escape" && state.chartExpanded) {
         setChartExpanded(false);
       }
@@ -4790,13 +5166,20 @@
       });
     });
 
-    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi", "showPocketVol"].forEach((id) => {
+    ["showEmas", "showLevels", "showTargets", "showCoil", "showPivots", "showRsi", "showPocketVol", "showBoll", "showVwap", "showMacd", "showAtr", "showEvents"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", () => {
         renderChartLegend();
         if (!state.selectedSymbol) return;
         const payload = state.chartDataCache.get(state.selectedSymbol);
         if (payload) renderChart(payload);
       });
+    });
+
+    document.getElementById("klineChartType")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+        window.TightCoilKLine.setChartType(val);
+      }
     });
 
     ["posCapital", "posRiskPct", "posRMult", "posBrokerage"].forEach((id) => {
@@ -4828,6 +5211,19 @@
     });
 
     document.getElementById("shotBtn").addEventListener("click", async () => {
+      if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+        const dataUrl = window.TightCoilKLine.getPictureDataUrl();
+        if (!dataUrl) {
+          announce("Could not export chart PNG");
+          return;
+        }
+        const link = document.createElement("a");
+        link.download = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
+        link.href = dataUrl;
+        link.click();
+        announce(`Exported ${link.download}`);
+        return;
+      }
       if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function") return;
       const canvas = await captureExpandedChartScreenshot();
       if (!canvas) return;
@@ -4947,6 +5343,10 @@
 
     // Back/forward button & horizontal swipe-right gesture closes chart drawer or restores full deep-link state
     window.addEventListener("popstate", () => {
+      if (state._closingChartDrawer) {
+        state._closingChartDrawer = false;
+        return;
+      }
       const insp = document.getElementById("chartInspectorSection");
       if (insp && insp.classList.contains("inspector-drawer-open") && !(history.state && history.state.chartDrawer)) {
         closeChartDrawer(true);
@@ -5256,6 +5656,9 @@
   }
 
   async function captureExpandedChartScreenshot() {
+    if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+      return window.TightCoilKLine.takeScreenshotCanvas();
+    }
     if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function") return null;
     const wasExpanded = Boolean(state.chartExpanded);
     const canvasEl = document.getElementById("tvChart");
@@ -5290,12 +5693,13 @@
   }
 
   async function exportShareCardPng() {
-    if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function" || !state.selectedSymbol) return;
+    const klineActive = state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive();
+    if ((!klineActive && (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function")) || !state.selectedSymbol) return;
     await loadScriptOnce("app/share-card.js?v=20261212a");
     if (window.TightCoilShareCard && typeof window.TightCoilShareCard.exportShareCardPng === "function") {
       const expandedShot = await captureExpandedChartScreenshot();
       const chartArg = expandedShot
-        ? Object.assign(Object.create(state.tvChart), { takeScreenshot: () => expandedShot })
+        ? Object.assign(Object.create(state.tvChart || {}), { takeScreenshot: () => expandedShot })
         : state.tvChart;
       window.TightCoilShareCard.exportShareCardPng({
         tvChart: chartArg,

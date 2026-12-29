@@ -545,6 +545,55 @@
 
       ${subGridHtml}
 
+      <section class="sec-block" id="sdHeatmapSection">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">APACHE ECHARTS &middot; SECTORS WORKBENCH</div>
+            <h2 class="sec-title" id="sdHmTitle">NSE Sector Heatmap &amp; Breadth</h2>
+            <p class="hint" id="sdHmHint">43 NSE indices (<code>3M</code> omitted — not in <code>indices.json</code>; switch to <strong>Industries</strong> for <code>3M %</code>). Tap any cell/tile to jump to Swing Setups or Scanner.</p>
+          </div>
+          <div class="seg-group" id="sdHmModeTabs" role="group" aria-label="Heatmap view mode">
+            <button type="button" class="press seg-btn active" data-hm-mode="indices">Indices</button>
+            <button type="button" class="press seg-btn" data-hm-mode="industries">Industries</button>
+            <button type="button" class="press seg-btn" data-hm-mode="calendar">Calendar</button>
+            <button type="button" class="press seg-btn" data-hm-mode="treemap">Treemap</button>
+          </div>
+        </div>
+        <div class="card-frame sd-panel-pad">
+          <div class="ec-controls-bar" id="sdHmControls">
+            <label class="ec-ctrl-lbl">Sort
+              <select id="sdHmSort" class="kline-type-select" aria-label="Sort heatmap rows">
+                <option value="score">Score</option>
+                <option value="ret_1d_pct">1D %</option>
+                <option value="ret_1w_pct">1W %</option>
+                <option value="ret_1m_pct">1M %</option>
+                <option value="ret_1y_pct">1Y %</option>
+                <option value="under_high_pct">vs 52W</option>
+              </select>
+            </label>
+            <label class="ec-ctrl-lbl">Group
+              <select id="sdHmParent" class="kline-type-select" aria-label="Filter by parent sector">
+                <option value="ALL">All Sectors</option>
+                ${Array.from(new Set(normIndices.map((r) => String(r.parent_sector || "Other")))).sort().map((ps) => `<option value="${esc(ps)}">${esc(ps)}</option>`).join("")}
+              </select>
+            </label>
+            <label class="ec-ctrl-chk"><input type="checkbox" id="sdHmNear52" /> Near 52W</label>
+            <label class="ec-ctrl-lbl" id="sdHmTreeMetricWrap" style="display:none;">Color
+              <select id="sdHmTreeMetric" class="kline-type-select" aria-label="Treemap color metric">
+                <option value="ret_1m_pct">1M %</option>
+                <option value="ret_1w_pct">1W %</option>
+                <option value="ret_3m_pct">3M %</option>
+              </select>
+            </label>
+            <div class="seg-group" id="sdHmClickAction" role="group" aria-label="Click action">
+              <button type="button" class="press seg-btn active" data-hm-action="swing">Click &rarr; Swing</button>
+              <button type="button" class="press seg-btn" data-hm-action="scanner">Click &rarr; Scanner</button>
+            </div>
+          </div>
+          <div id="sdEchartsHeatmap" class="ec-chart-box ec-heatmap-box" aria-label="NSE Sector Indices Returns Heatmap"></div>
+        </div>
+      </section>
+
       <section class="sec-block">
         <div class="sec-head">
           <div>
@@ -582,6 +631,65 @@
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d && document.body.contains(mrRoot)) window.MarketRead.mount(mrRoot, d); })
         .catch(() => {});
+    }
+    const hmEl = host.querySelector("#sdEchartsHeatmap");
+    if (hmEl) {
+      Promise.all([
+        app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a"),
+        app()?.fetchSectorJson?.("leaders").catch(() => null),
+      ])
+        .then(([, leadersDoc]) => {
+          if (localState.activeView !== "sectors" || !document.body.contains(hmEl)) return;
+          const indRows = (leadersDoc && leadersDoc.groups && leadersDoc.groups.industries) || [];
+          let hmCtrl = null;
+          window.TightCoilECharts?.mountSectorsHeatmap(hmEl, normIndices, {
+            sessions: allSessions,
+            industries: indRows,
+            onSelectSector: (secName) => {
+              localState.swingSectorFilter = secName || "";
+              app().goTo("swing");
+            },
+            onFilterScanner: (secName) => {
+              app()?.filterScannerByIndustry?.(secName);
+            },
+          }).then((ctrl) => { hmCtrl = ctrl; });
+
+          const syncHmVisibility = (mode) => {
+            const sortSel = host.querySelector("#sdHmSort");
+            const parentSel = host.querySelector("#sdHmParent");
+            const n52 = host.querySelector("#sdHmNear52")?.parentElement;
+            const tm = host.querySelector("#sdHmTreeMetricWrap");
+            const ca = host.querySelector("#sdHmClickAction");
+            if (sortSel?.parentElement) sortSel.parentElement.style.display = (mode === "indices" || mode === "industries") ? "" : "none";
+            if (parentSel?.parentElement) parentSel.parentElement.style.display = mode === "calendar" ? "none" : "";
+            if (n52) n52.style.display = mode === "indices" ? "" : "none";
+            if (tm) tm.style.display = mode === "treemap" ? "" : "none";
+            if (ca) ca.style.display = mode === "calendar" ? "none" : "";
+          };
+
+          host.querySelectorAll("#sdHmModeTabs [data-hm-mode]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const mode = btn.getAttribute("data-hm-mode");
+              host.querySelectorAll("#sdHmModeTabs [data-hm-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+              syncHmVisibility(mode);
+              hmCtrl?.update({ mode });
+            });
+          });
+          host.querySelector("#sdHmSort")?.addEventListener("change", (e) => hmCtrl?.update({ sortBy: e.target.value }));
+          host.querySelector("#sdHmParent")?.addEventListener("change", (e) => hmCtrl?.update({ parentFilter: e.target.value }));
+          host.querySelector("#sdHmNear52")?.addEventListener("change", (e) => hmCtrl?.update({ near52wOnly: Boolean(e.target.checked) }));
+          host.querySelector("#sdHmTreeMetric")?.addEventListener("change", (e) => hmCtrl?.update({ treemapMetric: e.target.value }));
+          host.querySelectorAll("#sdHmClickAction [data-hm-action]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const act = btn.getAttribute("data-hm-action");
+              host.querySelectorAll("#sdHmClickAction [data-hm-action]").forEach((b) => b.classList.toggle("active", b === btn));
+              hmCtrl?.update({ clickAction: act });
+            });
+          });
+        })
+        .catch((err) => {
+          hmEl.innerHTML = `<div class="empty-state-box"><strong>Couldn't load ECharts heatmap</strong><div>${esc(err && err.message || "Script load failed")}</div></div>`;
+        });
     }
     host.querySelectorAll("[data-filter-ind]").forEach((b) => {
       b.addEventListener("click", (e) => {
@@ -772,22 +880,51 @@
   // =========================================================================
   // 2. ROTATION VIEW (RRG)
   // =========================================================================
-  async function renderRotationView(host) {
+  async function renderRotationView(host, opts) {
     host.setAttribute("data-sd-mounted", "1");
     host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading Relative Rotation Graph...</div></div>`;
+    const useLegacy = (opts && opts.engine === "legacy") || localState.rrgEngine === "legacy";
+    const onSelectSector = (secName) => {
+      localState.swingSectorFilter = secName || "";
+      app().goTo("swing");
+    };
     try {
       const rrgData = await app().fetchSectorJson("rrg");
       if (localState.rrgInstance && typeof localState.rrgInstance.destroy === "function") {
         localState.rrgInstance.destroy();
+        localState.rrgInstance = null;
       }
+      window.TightCoilECharts?.disposeView?.("rotation");
       host.innerHTML = `<section class="sec-block" id="sdRrgContainer"></section>`;
       const wrap = host.querySelector("#sdRrgContainer");
-      localState.rrgInstance = window.TightCoilRRG.mountRRG(wrap, rrgData, {
-        onSelectSector: (secName) => {
-          localState.swingSectorFilter = secName || "";
-          app().goTo("swing");
-        },
-      });
+
+      if (!useLegacy) {
+        await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a");
+        if (localState.activeView !== "rotation" || !document.body.contains(wrap)) return;
+        localState.rrgEngine = "echarts";
+        localState.rrgInstance = await window.TightCoilECharts.mountRotationRRG(wrap, rrgData, {
+          onSelectSector,
+          onSwitchLegacy: () => {
+            localState.rrgEngine = "legacy";
+            renderRotationView(host, { engine: "legacy" });
+          },
+        });
+      } else {
+        localState.rrgEngine = "legacy";
+        localState.rrgInstance = window.TightCoilRRG.mountRRG(wrap, rrgData, { onSelectSector });
+        const ctrls = wrap.querySelector(".sd-rrg-ctrls");
+        if (ctrls) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "press btn-sm";
+          btn.textContent = "Use ECharts";
+          btn.addEventListener("click", () => {
+            localState.rrgEngine = "echarts";
+            renderRotationView(host, { engine: "echarts" });
+          });
+          ctrls.appendChild(btn);
+        }
+      }
     } catch (err) {
       renderErrorCard(host, "Couldn't load RRG rotation data", err.message, () => {
         app().fetchSectorJson("rrg", true).catch(() => {});
@@ -820,7 +957,7 @@
   }
 
   async function renderFiiDiiView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/fii_dii.js?v=20261219d");
+    await app()?.loadScriptOnce?.("sector/fii_dii.js?v=20261229a");
     if (typeof window.TightCoilSector?._renderFiiDiiView === "function") {
       return window.TightCoilSector._renderFiiDiiView(host, opts);
     }
@@ -1493,6 +1630,9 @@
     openSwingForSymbol,
     sortRankedRows,
     onThemeChange: () => {
+      if (window.TightCoilECharts && typeof window.TightCoilECharts.onThemeChange === "function") {
+        try { window.TightCoilECharts.onThemeChange(); } catch (e) {}
+      }
       if (localState.rrgInstance && localState.activeView === "rotation") {
         try { localState.rrgInstance.redraw(); } catch (e) {}
       }

@@ -9572,3 +9572,330 @@ body.is-chart-expanded {
     right: 10px;
   }
 }
+
+/* ---- KLineChart Inspector Controls & Mobile Touch ---- */
+.kline-host {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.tv-chart-hud.kline-hud-bar {
+  position: static;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--surface-2, rgba(24, 24, 22, 0.92));
+  color: var(--ink);
+  font-size: 11.5px;
+  pointer-events: auto;
+}
+
+[data-theme="light"] .tv-chart-hud.kline-hud-bar {
+  background: #f6f3ec;
+  color: #171716;
+}
+
+.chart-canvas:has(.kline-host) {
+  height: 490px;
+}
+
+.kline-draw-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--edge);
+  flex-wrap: wrap;
+}
+
+.kline-draw-tools.hidden {
+  display: none !important;
+}
+
+.kline-draw-tools .btn-sm.active {
+  background: var(--cyan, #38bdf8);
+  color: #111111;
+  border-color: var(--ink);
+}
+
+[data-theme="light"] .kline-draw-tools .btn-sm.active {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #111111;
+}
+
+.kline-lazy-prompt {
+  margin: 24px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.kline-loading-state {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kline-loading-label {
+  position: absolute;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.kline-badge-muted {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.2);
+  color: var(--ink-2);
+}
+
+@media (max-width: 960px) {
+  .inspector-pane.inspector-drawer-open .chart-canvas {
+    height: 430px;
+  }
+  .kline-draw-tools {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
+/* ---- Apache ECharts Containers (Sectors, Rotation, FII/DII) ---- */
+.ec-chart-box {
+  width: 100%;
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+
+.ec-heatmap-box {
+  height: 520px;
+}
+
+.ec-rrg-box {
+  height: 460px;
+}
+
+.ec-fii-box {
+  height: 300px;
+}
+
+.ec-state-box {
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ec-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid var(--edge);
+  border-top-color: var(--yellow, #ffd84d);
+  animation: ecSpin 0.8s linear infinite;
+}
+
+@keyframes ecSpin {
+  to { transform: rotate(360deg); }
+}
+
+.ec-empty-box {
+  margin: 16px;
+  text-align: center;
+}
+
+.ec-state-actions {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .ec-heatmap-box {
+    height: 430px;
+  }
+  .ec-rrg-box {
+    height: 360px;
+  }
+  .ec-fii-box {
+    height: 260px;
+  }
+}
+
+/* ---- Advanced Chart Inspector & ECharts Workbench Controls ---- */
+.kline-only-ctrl.hidden {
+  display: none !important;
+}
+
+.kline-type-select {
+  background: var(--surface);
+  color: var(--ink);
+  border: 2px solid var(--edge);
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.kline-chip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--ink);
+}
+
+.kline-chip.pos {
+  background: rgba(34, 197, 94, 0.22);
+  color: #4ade80;
+}
+
+.kline-chip.neg {
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+}
+
+[data-theme="light"] .kline-chip.pos {
+  color: #15803d;
+}
+
+[data-theme="light"] .kline-chip.neg {
+  color: #b91c1c;
+}
+
+.kline-chip-ev {
+  background: rgba(255, 216, 77, 0.24);
+  color: #ffd84d;
+}
+
+[data-theme="light"] .kline-chip-ev {
+  background: #fef08a;
+  color: #171716;
+}
+
+.ec-controls-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.ec-ctrl-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.ec-ctrl-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ec-rrg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.ec-quad-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ec-quad-pill {
+  border: 2px solid var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ec-quad-pill.active {
+  color: #111111;
+  border-color: var(--ink);
+}
+
+.ec-quad-pill.active[data-qfilter="Leading"] { background: #b8f34a; color: #111111; }
+.ec-quad-pill.active[data-qfilter="Improving"] { background: #38bdf8; color: #111111; }
+.ec-quad-pill.active[data-qfilter="Weakening"] { background: #ffd84d; color: #111111; }
+.ec-quad-pill.active[data-qfilter="Lagging"] { background: #ff6b5e; color: #111111; }
+
+.ec-playback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ec-playback input[type="range"] {
+  width: 110px;
+  accent-color: var(--yellow, #ffd84d);
+  cursor: pointer;
+}
+
+.ec-step-date {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  min-width: 78px;
+}
+
+.ec-oi-box {
+  height: 220px;
+}

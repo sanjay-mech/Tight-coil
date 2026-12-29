@@ -346,8 +346,14 @@
 
         <div class="sd-j-2col" style="margin-bottom:16px;">
           <div class="card-frame sd-panel-pad">
-            <div class="sd-sub-head"><strong>FII Index Futures Long% Trend</strong><span class="hint">Last ${oiHist.length} sessions</span></div>
-            <div style="margin-top:8px;">${renderFiiTrendSvg(oiHist)}</div>
+            <div class="sd-sub-head" style="gap:6px;flex-wrap:wrap;">
+              <div><strong>Participant OI Long% &amp; PCR</strong><span class="hint"> Last ${oiHist.length} sessions</span></div>
+              <div class="seg-group" id="fiiOiEngTabs" role="group" aria-label="OI trend renderer">
+                <button type="button" class="press seg-btn active" data-oi-eng="echarts">ECharts</button>
+                <button type="button" class="press seg-btn" data-oi-eng="legacy">Legacy</button>
+              </div>
+            </div>
+            <div id="fiiDiiOiHost" class="ec-chart-box ec-oi-box" style="margin-top:8px;" aria-label="Participant OI Long% and PCR trend"></div>
           </div>
           <div class="card-frame sd-panel-pad">
             <div class="sd-sub-head"><strong>${oiHist.length}-Session FII Positioning Heatmap</strong><span class="hint">Green &ge;55% · Amber 45–55% · Red &lt;45%</span></div>
@@ -366,9 +372,29 @@
           </div>
         </div>
 
-        <div class="card-frame sd-panel-pad" style="margin-bottom:16px;">
-          <div class="sd-sub-head"><strong>30-Session FII vs DII Net Cash Flow (&#8377; Cr)</strong><span class="hint">Left bar: FII (Green/Red) · Right bar: DII (Blue/Orange) · Dashed: 30d Cumulative Net</span></div>
-          <div style="margin-top:8px;">${renderCashFlowBarSvg(cashHist)}</div>
+        <div class="card-frame sd-panel-pad" style="margin-bottom:16px;" id="fiiDiiFlowCard">
+          <div class="sd-sub-head" style="gap:8px;flex-wrap:wrap;">
+            <div>
+              <strong>FII vs DII Daily Net Cash Flow (&#8377; Cr)</strong>
+              <span class="hint" id="fiiDiiFlowSub">${cashHist.length} sessions &middot; Pinch or scroll to zoom</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <div class="seg-group" id="fiiDiiFreqTabs" role="group" aria-label="Cash flow frequency">
+                <button type="button" class="press seg-btn active" data-fd-freq="daily">Daily</button>
+                <button type="button" class="press seg-btn" data-fd-freq="monthly">Monthly</button>
+              </div>
+              <div class="seg-group" id="fiiDiiWinTabs" role="group" aria-label="Cash flow window">
+                <button type="button" class="press seg-btn active" data-fd-win="30">30D</button>
+                <button type="button" class="press seg-btn" data-fd-win="90">90D</button>
+                <button type="button" class="press seg-btn" data-fd-win="0">All</button>
+              </div>
+              <div class="seg-group" id="fiiDiiEngTabs" role="group" aria-label="Cash flow renderer">
+                <button type="button" class="press seg-btn active" data-fd-eng="echarts">ECharts</button>
+                <button type="button" class="press seg-btn" data-fd-eng="legacy">Legacy</button>
+              </div>
+            </div>
+          </div>
+          <div id="fiiDiiFlowHost" class="ec-chart-box ec-fii-box" style="margin-top:8px;" aria-label="FII vs DII daily net cash flow chart"></div>
         </div>
 
         <div class="sd-j-2col">
@@ -413,6 +439,116 @@
         <div id="fiiDiiOutlookSlot" style="margin-top:16px;"></div>
       </section>
     `;
+
+    // Mount FII/DII Daily & Monthly Net Flow Bars + Participant OI/PCR chart (Apache ECharts default, Legacy SVG preserved)
+    (function wireFiiDiiFlowChart() {
+      const flowHost = host.querySelector("#fiiDiiFlowHost");
+      const freqTabs = host.querySelector("#fiiDiiFreqTabs");
+      const winTabs = host.querySelector("#fiiDiiWinTabs");
+      const engTabs = host.querySelector("#fiiDiiEngTabs");
+      let activeFreq = "daily";
+      let activeWin = 30;
+      let activeEng = "echarts";
+
+      const renderFlowChart = async () => {
+        if (!flowHost) return;
+        if (freqTabs) {
+          freqTabs.classList.toggle("hidden", activeEng !== "echarts");
+          freqTabs.querySelectorAll("[data-fd-freq]").forEach((b) => {
+            b.classList.toggle("active", b.getAttribute("data-fd-freq") === activeFreq);
+          });
+        }
+        if (winTabs) {
+          winTabs.classList.toggle("hidden", activeEng !== "echarts" || activeFreq === "monthly");
+          winTabs.querySelectorAll("[data-fd-win]").forEach((b) => {
+            b.classList.toggle("active", Number(b.getAttribute("data-fd-win")) === activeWin);
+          });
+        }
+        if (engTabs) {
+          engTabs.querySelectorAll("[data-fd-eng]").forEach((b) => {
+            b.classList.toggle("active", b.getAttribute("data-fd-eng") === activeEng);
+          });
+        }
+        if (activeEng === "legacy") {
+          window.TightCoilECharts?.disposeView?.("fii_dii");
+          flowHost.classList.remove("ec-chart-box", "ec-fii-box");
+          flowHost.innerHTML = renderCashFlowBarSvg(cashHist);
+          return;
+        }
+        flowHost.classList.add("ec-chart-box", "ec-fii-box");
+        try {
+          await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a");
+          if (!document.body.contains(flowHost) || activeEng !== "echarts") return;
+          await window.TightCoilECharts.mountFiiDiiFlow(flowHost, cashHist, {
+            freq: activeFreq,
+            monthly,
+            windowDays: activeWin,
+            onSwitchLegacy: () => {
+              activeEng = "legacy";
+              renderFlowChart();
+            },
+          });
+        } catch (err) {
+          flowHost.innerHTML = `<div class="empty-state-box"><strong>Couldn't load ECharts</strong><div>${esc(err && err.message || "Script load failed")}</div><button type="button" class="press btn-sm" id="fdFallbackSvgBtn" style="margin-top:8px;">Use Legacy SVG</button></div>`;
+          flowHost.querySelector("#fdFallbackSvgBtn")?.addEventListener("click", () => {
+            activeEng = "legacy";
+            renderFlowChart();
+          });
+        }
+      };
+
+      freqTabs?.querySelectorAll("[data-fd-freq]").forEach((b) => {
+        b.addEventListener("click", () => {
+          activeFreq = b.getAttribute("data-fd-freq") === "monthly" ? "monthly" : "daily";
+          renderFlowChart();
+        });
+      });
+      winTabs?.querySelectorAll("[data-fd-win]").forEach((b) => {
+        b.addEventListener("click", () => {
+          activeWin = Number(b.getAttribute("data-fd-win") || 0);
+          renderFlowChart();
+        });
+      });
+      engTabs?.querySelectorAll("[data-fd-eng]").forEach((b) => {
+        b.addEventListener("click", () => {
+          activeEng = b.getAttribute("data-fd-eng") === "legacy" ? "legacy" : "echarts";
+          renderFlowChart();
+        });
+      });
+      renderFlowChart();
+
+      // Participant OI Long% & PCR multi-line chart
+      const oiHost = host.querySelector("#fiiDiiOiHost");
+      const oiTabs = host.querySelector("#fiiOiEngTabs");
+      let oiEng = "echarts";
+      const renderOiChart = async () => {
+        if (!oiHost) return;
+        oiTabs?.querySelectorAll("[data-oi-eng]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-oi-eng") === oiEng));
+        if (oiEng === "legacy") {
+          window.TightCoilECharts?.disposeView?.("fii_dii_oi");
+          oiHost.classList.remove("ec-chart-box", "ec-oi-box");
+          oiHost.innerHTML = renderFiiTrendSvg(oiHist);
+          return;
+        }
+        oiHost.classList.add("ec-chart-box", "ec-oi-box");
+        try {
+          await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a");
+          if (!document.body.contains(oiHost) || oiEng !== "echarts") return;
+          await window.TightCoilECharts.mountFiiDiiOi(oiHost, oiHist, {
+            onSwitchLegacy: () => { oiEng = "legacy"; renderOiChart(); },
+          });
+        } catch (err) {
+          oiHost.innerHTML = renderFiiTrendSvg(oiHist);
+        }
+      };
+      oiTabs?.querySelectorAll("[data-oi-eng]").forEach((b) => {
+        b.addEventListener("click", () => {
+          oiEng = b.getAttribute("data-oi-eng") === "legacy" ? "legacy" : "echarts";
+          renderOiChart();
+        });
+      });
+      renderOiChart();
+    })();
 
     // Lazily load Slice 9 Participant Flows & Nifty Daily Outlook (never blocks main view)
     (async () => {

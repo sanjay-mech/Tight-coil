@@ -40,10 +40,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261228b" as="style" />
+  <link rel="preload" href="style.css?v=20261229b" as="style" />
   <link rel="preload" href="alerts.js?v=20261226a" as="script" />
-  <link rel="preload" href="app.js?v=20261228a" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261228b" />
+  <link rel="preload" href="app.js?v=20261229a" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261229b" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
@@ -719,6 +719,10 @@
                   <button type="button" class="seg-btn" data-ctf="1h">1H</button>
                   <button type="button" class="seg-btn" data-ctf="15m">15M</button>
                 </div>
+                <div class="segmented segmented-sm" id="chartEngineTabs" role="group" aria-label="Chart engine">
+                  <button type="button" class="seg-btn active" data-cengine="kline" title="KLineChart v10.1.2 (interactive drawings &amp; indicators)">KLineChart</button>
+                  <button type="button" class="seg-btn" data-cengine="lwc" title="Legacy Lightweight Charts v4.2.1">Legacy</button>
+                </div>
                 <button type="button" class="press btn-sm alert-header-btn" id="inspectorAlertBtn" aria-pressed="false" title="Alert me when this triggers or enters the Breakouts table">&#128276; <span id="inspectorAlertLabel">Alert</span></button>
                 <button type="button" class="press btn-sm" id="shotBtn" title="Download PNG chart screenshot">Export PNG</button>
                 <button type="button" class="press btn-sm share-card-btn" id="shareCardBtn" title="Download branded @tradematricx setup card PNG">Share Card</button>
@@ -740,16 +744,37 @@
                   <label for="showPivots"><input type="checkbox" id="showPivots" checked /> Pivots (Auto)</label>
                   <label for="showRsi"><input type="checkbox" id="showRsi" checked /> RSI (14)</label>
                   <label for="showPocketVol" title="Simple Volume with Pocket Pivots: Blue=Pocket Pivot (up vol > max down vol in 10 bars), Green/Red=Above 50-bar Vol SMA, Orange=Dry Vol (<=25% of SMA50), Slate=Normal. Colors both price candles and volume bars."><input type="checkbox" id="showPocketVol" checked /> Simple Volume with Pocket Pivots</label>
+                  <label for="showBoll" class="kline-only-ctrl"><input type="checkbox" id="showBoll" /> BOLL</label>
+                  <label for="showVwap" class="kline-only-ctrl"><input type="checkbox" id="showVwap" /> VWAP</label>
+                  <label for="showMacd" class="kline-only-ctrl"><input type="checkbox" id="showMacd" /> MACD</label>
+                  <label for="showAtr" class="kline-only-ctrl"><input type="checkbox" id="showAtr" /> ATR(14)</label>
+                  <label for="showEvents" class="kline-only-ctrl"><input type="checkbox" id="showEvents" checked /> Events</label>
                   <span class="kbd-nav-hint" title="Flip charts with keyboard arrows"><kbd>&uarr;</kbd><kbd>&darr;</kbd> flip</span>
                 </div>
                 <div class="chart-legend" id="chartLegend" aria-label="Chart overlay legend"></div>
-                <div class="chart-range-bar" role="group" aria-label="Chart zoom and scale" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+                <div class="chart-range-bar" role="group" aria-label="Chart zoom, type, drawing tools and scale" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
                   <button type="button" class="press btn-sm" data-crange="21">1M</button>
                   <button type="button" class="press btn-sm" data-crange="63">3M</button>
                   <button type="button" class="press btn-sm" data-crange="126">6M</button>
                   <button type="button" class="press btn-sm" data-crange="0">All</button>
                   <button type="button" class="press btn-sm" id="chartLogToggle" aria-pressed="false" title="Toggle Logarithmic Price Scale">Log</button>
                   <button type="button" class="press btn-sm" id="chartExpandToggle" aria-pressed="false" title="Expand chart full width">Expand</button>
+                  <select id="klineChartType" class="kline-type-select kline-only-ctrl" aria-label="Chart type" title="Chart style">
+                    <option value="candle_solid">Candles</option>
+                    <option value="candle_stroke">Hollow</option>
+                    <option value="ohlc">OHLC</option>
+                    <option value="line">Line</option>
+                    <option value="area">Area</option>
+                  </select>
+                  <span class="kline-draw-tools" id="klineDrawTools" role="group" aria-label="Drawing tools">
+                    <button type="button" class="press btn-sm" data-kdraw="trendline" aria-pressed="false" title="Draw trendline (click/tap 2 points)">&#9585; Trend</button>
+                    <button type="button" class="press btn-sm" data-kdraw="hline" aria-pressed="false" title="Draw horizontal line (click/tap 1 point)">&#9473; H-Line</button>
+                    <button type="button" class="press btn-sm" data-kdraw="ray" aria-pressed="false" title="Draw extended ray (2 points)">&#8599; Ray</button>
+                    <button type="button" class="press btn-sm" data-kdraw="fib" aria-pressed="false" title="Draw Fibonacci retracement (2 points)">Fib</button>
+                    <button type="button" class="press btn-sm" data-kdraw="measure" aria-pressed="false" title="Measure price range &amp; % (2 points)">% Ruler</button>
+                    <button type="button" class="press btn-sm" data-kdraw="note" aria-pressed="false" title="Pin a text note (1 point)">Note</button>
+                    <button type="button" class="press btn-sm" id="klineClearDrawBtn" title="Clear drawings on this chart">Clear</button>
+                  </span>
                 </div>
               </div>
 
@@ -936,6 +961,6 @@
   <script src="dashboard.js?v=20261226g"></script>
   <script src="pwa-install.js?v=20261227a" defer></script>
   <script src="trader-tools-plus.js?v=20261228b" defer></script>
-  <script src="app.js?v=20261228a"></script>
+  <script src="app.js?v=20261229a"></script>
 </body>
 </html>
