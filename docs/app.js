@@ -2763,17 +2763,18 @@
     if (!isScanFam) sec.classList.add("hidden");
     document.getElementById("chartDrawerBackdrop")?.classList.add("hidden");
     document.body.style.overflow = "";
-    destroyChart();
-    const chartBox = document.getElementById("tvChart");
-    if (chartBox && state.selectedSymbol) {
-      chartBox.innerHTML = `<div class="empty-state-box kline-lazy-prompt"><strong>Chart closed</strong><div>Click any row above or open this chart again to load KLineChart.</div><div style="margin-top:8px;"><button type="button" class="press btn-sm" id="klineReloadClosedBtn">Load ${esc(state.selectedSymbol)}</button></div></div>`;
-      chartBox.querySelector("#klineReloadClosedBtn")?.addEventListener("click", () => {
-        state.inspectorViewed = true;
-        openChartDrawer();
-        const cached = state.chartDataCache.get(state.selectedSymbol);
-        if (cached) renderChart(cached);
-        else selectSymbol(state.selectedSymbol, state.chartTf, true);
+    if (isScanFam) {
+      requestAnimationFrame(() => {
+        if (window.TightCoilKLine && typeof window.TightCoilKLine.isActive === "function" && window.TightCoilKLine.isActive()) {
+          resizeActiveChart();
+        } else if (state.selectedSymbol) {
+          state.inspectorViewed = true;
+          const cached = state.chartDataCache.get(state.selectedSymbol);
+          if (cached) renderChart(cached);
+        }
       });
+    } else {
+      destroyChart();
     }
     if (!fromPopstate && history.state && history.state.chartDrawer) {
       state._closingChartDrawer = true;
@@ -4930,18 +4931,25 @@
       }).catch(() => {});
     });
 
-    document.getElementById("shotBtn").addEventListener("click", async () => {
-      if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) return;
+    document.getElementById("shotBtn").addEventListener("click", () => {
+      if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) {
+        announce("Open a chart first to export PNG");
+        return;
+      }
       const dataUrl = window.TightCoilKLine.getPictureDataUrl();
       if (!dataUrl) {
         announce("Could not export chart PNG");
         return;
       }
+      const filename = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
       const link = document.createElement("a");
-      link.download = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
+      link.download = filename;
       link.href = dataUrl;
+      link.style.display = "none";
+      document.body.appendChild(link);
       link.click();
-      announce(`Exported ${link.download}`);
+      setTimeout(() => link.remove(), 1500);
+      announce(`Exported ${filename}`);
     });
 
     document.getElementById("shareCardBtn")?.addEventListener("click", exportShareCardPng);
@@ -5376,7 +5384,7 @@
   async function exportShareCardPng() {
     const klineActive = window.TightCoilKLine && window.TightCoilKLine.isActive();
     if (!klineActive || !state.selectedSymbol) return;
-    await loadScriptOnce("app/share-card.js?v=20261212a");
+    await loadScriptOnce("app/share-card.js?v=20261229a");
     if (window.TightCoilShareCard && typeof window.TightCoilShareCard.exportShareCardPng === "function") {
       const expandedShot = await captureExpandedChartScreenshot();
       const chartArg = expandedShot ? { takeScreenshot: () => expandedShot } : null;
@@ -6143,6 +6151,9 @@
             const payload = state.chartDataCache.get(state.selectedSymbol);
             const tfObj = payload && payload.timeframes && payload.timeframes[state.chartTf];
             if (tfObj) updateInspectorSectorBlock(state.selectedSymbol, tfObj.eval, false);
+            if (payload && !(window.TightCoilKLine && window.TightCoilKLine.isActive && window.TightCoilKLine.isActive())) {
+              renderChart(payload);
+            }
           }
         }
       }, { threshold: 0.05 });

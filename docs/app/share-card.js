@@ -8,8 +8,8 @@
     const ev = payload?.timeframes?.[chartTf]?.eval || null;
     const isLight = theme === "light";
 
-    const cw = Math.max(chartCanvas.width || 960, 820);
-    const ch = chartCanvas.height || 450;
+    const cw = Math.max(chartCanvas.width || 960, 1080);
+    const ch = chartCanvas.height ? Math.round((chartCanvas.height * cw) / Math.max(chartCanvas.width || cw, 1)) : 520;
     const pad = 28;
     const headH = 82;
     const metricsH = 74;
@@ -77,14 +77,33 @@
         ]
       : [["SYMBOL", selectedSymbol]];
     const cellW = cw / cells.length;
+    const fitText = (text, maxW, weight, startPx, minPx, family) => {
+      let px = startPx;
+      while (px > minPx) {
+        ctx.font = `${weight} ${px}px ${family}`;
+        if (ctx.measureText(text).width <= maxW) break;
+        px -= 0.5;
+      }
+      ctx.font = `${weight} ${px}px ${family}`;
+      return text;
+    };
     cells.forEach(([k, v], i) => {
       const cx = pad + i * cellW + 14;
+      const maxW = cellW - 22;
+      if (i > 0) {
+        ctx.strokeStyle = isLight ? "rgba(17,17,17,0.12)" : "rgba(255,255,255,0.10)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad + i * cellW, metY + 14);
+        ctx.lineTo(pad + i * cellW, metY + metricsH - 14);
+        ctx.stroke();
+      }
       ctx.fillStyle = muted;
-      ctx.font = "700 11px 'JetBrains Mono', monospace";
+      fitText(k, maxW, "700", 11, 9, "'JetBrains Mono', monospace");
       ctx.fillText(k, cx, metY + 26);
       ctx.fillStyle = ink;
-      ctx.font = "800 15px 'JetBrains Mono', monospace";
-      ctx.fillText(v, cx, metY + 52);
+      fitText(String(v), maxW, "800", 14.5, 10, "'JetBrains Mono', monospace");
+      ctx.fillText(String(v), cx, metY + 52);
     });
 
     const footY = metY + metricsH + 12;
@@ -93,15 +112,34 @@
     ctx.strokeStyle = "#111111";
     ctx.strokeRect(pad, footY, cw, footH - 8);
     ctx.fillStyle = "#111111";
-    ctx.font = "800 13px 'JetBrains Mono', monospace";
     const disclaimer = (window.TightCoilAlerts && window.TightCoilAlerts.EXPORT_DISCLAIMER) || "Educational only. Not financial advice. Not SEBI-registered.";
-    ctx.fillText(`TIGHT-COIL NSE SCREENER  \u00b7  t.me/tradematricx  \u00b7  ${disclaimer}`, pad + 16, footY + 23);
+    const footText = `TIGHT-COIL NSE SCREENER  \u00b7  t.me/tradematricx  \u00b7  ${disclaimer}`;
+    fitText(footText, cw - 32, "800", 12.5, 9.5, "'JetBrains Mono', monospace");
+    ctx.fillText(footText, pad + 16, footY + 23);
 
-    const link = document.createElement("a");
-    link.download = `${selectedSymbol}_${chartTf}_tradematricx_card.png`;
-    link.href = c.toDataURL("image/png");
-    link.click();
-    if (typeof announce === "function") announce(`Downloaded ${selectedSymbol} share card PNG`);
+    const filename = `${selectedSymbol}_${chartTf}_tradematricx_card.png`;
+    const triggerDownload = (href, revoke) => {
+      const link = document.createElement("a");
+      link.download = filename;
+      link.href = href;
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(() => {
+        link.remove();
+        if (revoke) URL.revokeObjectURL(href);
+      }, 1500);
+    };
+    if (typeof c.toBlob === "function") {
+      c.toBlob((blob) => {
+        if (blob) triggerDownload(URL.createObjectURL(blob), true);
+        else triggerDownload(c.toDataURL("image/png"), false);
+        if (typeof announce === "function") announce(`Downloaded ${selectedSymbol} share card PNG`);
+      }, "image/png");
+    } else {
+      triggerDownload(c.toDataURL("image/png"), false);
+      if (typeof announce === "function") announce(`Downloaded ${selectedSymbol} share card PNG`);
+    }
   }
 
   window.TightCoilShareCard = { exportShareCardPng };
