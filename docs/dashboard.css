@@ -654,7 +654,7 @@
 /* 7-slot Mobile Bottom Bar with raised centre "Scans" button */
 @media (max-width: 959px) {
   .mobile-bottom-bar {
-    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
     padding-left: 2px;
     padding-right: 2px;
     overflow: visible !important;
@@ -673,7 +673,7 @@
   }
 
   .mobile-bottom-bar .mnav-item span {
-    font-size: 9.5px !important;
+    font-size: 8.8px !important;
     font-weight: 800;
     line-height: 1;
     white-space: nowrap;
