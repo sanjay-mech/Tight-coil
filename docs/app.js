@@ -3072,6 +3072,7 @@
     return payload;
   }
 
+  let _syncFsTopbar = null;
   async function selectSymbol(symbol, preferredTf, userInitiated, forceReload) {
     state.selectedSymbol = symbol;
     if (preferredTf) state.chartTf = preferredTf;
@@ -3112,6 +3113,7 @@
 
     updateChartTfButtons(payload);
     renderChart(payload);
+    if (typeof _syncFsTopbar === "function" && state.chartExpanded) _syncFsTopbar();
     if (userInitiated) announce(`Loaded ${symbol} chart on ${state.chartTf.toUpperCase()}`);
   }
 
@@ -4425,6 +4427,7 @@
     }
 
     let _fsPlaceholder = null;
+    _syncFsTopbar = syncFsTopbarMeta;
     function setChartExpanded(next) {
       state.chartExpanded = Boolean(next);
       const btn = document.getElementById("chartExpandToggle");
