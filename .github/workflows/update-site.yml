@@ -152,10 +152,10 @@ jobs:
               SNAPSHOT_ONLY="true"
               python export_site.py --output-dir docs/data --tier tier_1a --snapshot-only --publish-r2
             else
-              python export_site.py --output-dir docs/data --include-all-nse --two-pass-15m
+              python export_site.py --output-dir docs/data --include-all-nse --timeframes 1w 1d 1h
             fi
           else
-            python export_site.py --output-dir docs/data --include-all-nse
+            python export_site.py --output-dir docs/data --include-all-nse --timeframes 1w 1d 1h
           fi
           echo "SNAPSHOT_ONLY=$SNAPSHOT_ONLY" >> "$GITHUB_ENV"
           if [ "$SNAPSHOT_ONLY" = "true" ]; then
