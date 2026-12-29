@@ -9771,6 +9771,7 @@ body.is-chart-expanded {
     display: block !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch;
+    padding: 8px 10px 20px;
   }
   .inspector-pane.inspector-drawer-open .inspector-card {
     overflow: visible !important;
@@ -9794,6 +9795,88 @@ body.is-chart-expanded {
     margin-inline-start: 0;
     padding-inline-start: 0;
     border-inline-start: 0;
+  }
+}
+
+/* TradingView-style compact single-row horizontal strips on phone screens */
+@media (max-width: 760px) {
+  .inspector-sec-head {
+    gap: 6px !important;
+    margin-bottom: 6px !important;
+  }
+  .inspector-sec-head .sec-eyebrow,
+  .inspector-sec-head .sec-sub {
+    display: none !important;
+  }
+  .inspector-sec-head #chartTitle {
+    font-size: 16px !important;
+    line-height: 1.25 !important;
+    margin: 0 !important;
+    padding-inline-end: 78px;
+  }
+  .inspector-pane.inspector-drawer-open .mobile-close-btn {
+    position: absolute !important;
+    top: 8px;
+    right: 10px;
+    z-index: 6;
+    min-height: 30px;
+    padding: 4px 10px;
+  }
+  .inspector-pane.inspector-drawer-open .inspector-sec-head {
+    position: relative !important;
+  }
+  .inspector-actions {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px !important;
+    padding-bottom: 2px;
+    width: 100%;
+  }
+  .inspector-actions::-webkit-scrollbar,
+  .overlay-toggles::-webkit-scrollbar,
+  .chart-legend::-webkit-scrollbar,
+  .chart-range-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .inspector-actions > * {
+    flex: 0 0 auto !important;
+    white-space: nowrap;
+  }
+  .overlay-bar {
+    padding: 6px 8px !important;
+    gap: 5px !important;
+  }
+  .overlay-toggles,
+  .chart-legend,
+  .chart-range-bar {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px !important;
+    width: 100%;
+  }
+  .overlay-toggles > *,
+  .chart-legend > *,
+  .chart-range-bar > * {
+    flex: 0 0 auto !important;
+    white-space: nowrap;
+  }
+  .chart-range-bar .kline-draw-tools {
+    display: inline-flex !important;
+    flex-wrap: nowrap !important;
+    gap: 5px !important;
+  }
+  .kbd-nav-hint {
+    display: none !important;
+  }
+  .inspector-pane.inspector-drawer-open .chart-canvas,
+  .chart-canvas:has(.kline-host) {
+    height: 440px !important;
   }
 }
 
