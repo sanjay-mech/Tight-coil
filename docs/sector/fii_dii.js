@@ -79,85 +79,6 @@
     return n > 0 ? `${n}d Buy streak` : `${Math.abs(n)}d Sell streak`;
   }
 
-  function renderCashFlowBarSvg(cashHist) {
-    const rows = (cashHist || []).slice(0, 30).reverse();
-    if (rows.length < 2) {
-      return '<div class="empty-state-box">Need at least 2 cash sessions to plot FII vs DII flow bars.</div>';
-    }
-    const W = 980, H = 185, padL = 54, padR = 16, padT = 16, padB = 26;
-    const fiiVals = rows.map((r) => Number(r?.fii?.net ?? 0));
-    const diiVals = rows.map((r) => Number(r?.dii?.net ?? 0));
-    const cumVals = [];
-    let acc = 0;
-    rows.forEach((r) => {
-      acc += Number(r?.combined_net ?? (Number(r?.fii?.net ?? 0) + Number(r?.dii?.net ?? 0)));
-      cumVals.push(acc);
-    });
-    const maxAbs = Math.max(500, ...fiiVals.map(Math.abs), ...diiVals.map(Math.abs));
-    const midY = padT + (H - padT - padB) / 2;
-    const halfH = (H - padT - padB) / 2 - 4;
-    const slotW = (W - padL - padR) / rows.length;
-    const barW = Math.max(3, Math.min(12, slotW * 0.34));
-    const yBar = (v) => midY - (v / maxAbs) * halfH;
-
-    const cumMin = Math.min(...cumVals, 0), cumMax = Math.max(...cumVals, 1);
-    const cumSpan = Math.max(100, cumMax - cumMin);
-    const yCum = (v) => padT + ((cumMax - v) / cumSpan) * (H - padT - padB);
-    const cumPts = cumVals.map((v, i) => `${(padL + (i + 0.5) * slotW).toFixed(1)},${yCum(v).toFixed(1)}`).join(" ");
-
-    const bars = rows.map((r, i) => {
-      const cx = padL + (i + 0.5) * slotW;
-      const fn = fiiVals[i], dn = diiVals[i];
-      const fY = fn >= 0 ? yBar(fn) : midY;
-      const fH = Math.max(1.5, Math.abs(yBar(fn) - midY));
-      const dY = dn >= 0 ? yBar(dn) : midY;
-      const dH = Math.max(1.5, Math.abs(yBar(dn) - midY));
-      const tip = `${esc(r.date)}: FII ${fn >= 0 ? "+" : ""}${fn.toFixed(0)} Cr | DII ${dn >= 0 ? "+" : ""}${dn.toFixed(0)} Cr`;
-      return `
-        <rect x="${(cx - barW - 1).toFixed(1)}" y="${fY.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" rx="1.5" fill="${fn >= 0 ? "#16a34a" : "#dc2626"}" opacity="0.88"><title>${tip}</title></rect>
-        <rect x="${(cx + 1).toFixed(1)}" y="${dY.toFixed(1)}" width="${barW.toFixed(1)}" height="${dH.toFixed(1)}" rx="1.5" fill="${dn >= 0 ? "#2563eb" : "#f97316"}" opacity="0.85"><title>${tip}</title></rect>
-      `;
-    }).join("");
-
-    return `
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="30-session FII vs DII daily net cash flow">
-        <line x1="${padL}" y1="${midY.toFixed(1)}" x2="${W - padR}" y2="${midY.toFixed(1)}" stroke="currentColor" stroke-opacity="0.28" stroke-dasharray="4 3"/>
-        <text x="4" y="${(padT + 10).toFixed(1)}" fill="currentColor" font-size="10" opacity="0.6">+${Math.round(maxAbs).toLocaleString("en-IN")}</text>
-        <text x="4" y="${(midY + 3).toFixed(1)}" fill="currentColor" font-size="10" opacity="0.6">0</text>
-        <text x="4" y="${(H - padB).toFixed(1)}" fill="currentColor" font-size="10" opacity="0.6">-${Math.round(maxAbs).toLocaleString("en-IN")}</text>
-        ${bars}
-        <polyline fill="none" stroke="#eab308" stroke-width="2" stroke-dasharray="3 2" points="${cumPts}"/>
-        <text x="${padL}" y="${H - 6}" fill="currentColor" font-size="10" opacity="0.65">${esc(rows[0].date)}</text>
-        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="currentColor" font-size="10" opacity="0.65">${esc(rows[rows.length - 1].date)} · 30d Cum: ${acc >= 0 ? "+" : ""}&#8377;${Math.round(acc).toLocaleString("en-IN")} Cr</text>
-      </svg>`;
-  }
-
-  function renderFiiTrendSvg(oiHistory) {
-    const rows = (oiHistory || []).filter((r) => r?.participants?.FII?.fut_idx_long_pct != null);
-    if (rows.length < 2) {
-      return '<div class="empty-state-box">Need at least 2 sessions of Participant OI to plot trend.</div>';
-    }
-    const W = 680, H = 150, padL = 38, padR = 14, padT = 14, padB = 24;
-    const vals = rows.map((r) => Number(r.participants.FII.fut_idx_long_pct));
-    const minV = Math.max(0, Math.floor(Math.min(...vals, 30) / 5) * 5);
-    const maxV = Math.min(100, Math.ceil(Math.max(...vals, 70) / 5) * 5);
-    const span = Math.max(10, maxV - minV);
-    const xOf = (i) => padL + (i / Math.max(1, rows.length - 1)) * (W - padL - padR);
-    const yOf = (v) => padT + ((maxV - v) / span) * (H - padT - padB);
-    const pts = vals.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
-    const y50 = yOf(50);
-    const lastV = vals[vals.length - 1];
-    return `
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="FII Index Futures Long percentage trend">
-        ${y50 >= padT && y50 <= H - padB ? `<line x1="${padL}" y1="${y50.toFixed(1)}" x2="${W - padR}" y2="${y50.toFixed(1)}" stroke="currentColor" stroke-opacity="0.28" stroke-dasharray="4 3"/>
-        <text x="4" y="${(y50 + 3).toFixed(1)}" fill="currentColor" font-size="10" opacity="0.65">50%</text>` : ""}
-        <polyline fill="none" stroke="var(--accent, #f59e0b)" stroke-width="2.2" points="${pts}"/>
-        ${rows.map((r, i) => `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(vals[i]).toFixed(1)}" r="${i === rows.length - 1 ? 4 : 2.3}" fill="${vals[i] >= 50 ? "#22c55e" : "#ef4444"}"><title>${esc(r.date)}: FII Long ${vals[i].toFixed(1)}% (Net ${fmtInt(r.participants.FII.fut_idx_net)})</title></circle>`).join("")}
-        <text x="${padL}" y="${H - 6}" fill="currentColor" font-size="10" opacity="0.65">${esc(rows[0].date)}</text>
-        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="currentColor" font-size="10" opacity="0.65">${esc(rows[rows.length - 1].date)} (${lastV.toFixed(1)}%)</text>
-      </svg>`;
-  }
-
   async function renderFiiDiiView(host) {
     if (!host.getAttribute("data-sd-mounted")) {
       host.setAttribute("data-sd-mounted", "1");
@@ -348,10 +269,6 @@
           <div class="card-frame sd-panel-pad">
             <div class="sd-sub-head" style="gap:6px;flex-wrap:wrap;">
               <div><strong>Participant OI Long% &amp; PCR</strong><span class="hint"> Last ${oiHist.length} sessions</span></div>
-              <div class="seg-group" id="fiiOiEngTabs" role="group" aria-label="OI trend renderer">
-                <button type="button" class="press seg-btn active" data-oi-eng="echarts">ECharts</button>
-                <button type="button" class="press seg-btn" data-oi-eng="legacy">Legacy</button>
-              </div>
             </div>
             <div id="fiiDiiOiHost" class="ec-chart-box ec-oi-box" style="margin-top:8px;" aria-label="Participant OI Long% and PCR trend"></div>
           </div>
@@ -387,10 +304,6 @@
                 <button type="button" class="press seg-btn active" data-fd-win="30">30D</button>
                 <button type="button" class="press seg-btn" data-fd-win="90">90D</button>
                 <button type="button" class="press seg-btn" data-fd-win="0">All</button>
-              </div>
-              <div class="seg-group" id="fiiDiiEngTabs" role="group" aria-label="Cash flow renderer">
-                <button type="button" class="press seg-btn active" data-fd-eng="echarts">ECharts</button>
-                <button type="button" class="press seg-btn" data-fd-eng="legacy">Legacy</button>
               </div>
             </div>
           </div>
@@ -440,60 +353,38 @@
       </section>
     `;
 
-    // Mount FII/DII Daily & Monthly Net Flow Bars + Participant OI/PCR chart (Apache ECharts default, Legacy SVG preserved)
+    // Mount FII/DII Daily & Monthly Net Flow Bars + Participant OI/PCR chart (Apache ECharts)
     (function wireFiiDiiFlowChart() {
       const flowHost = host.querySelector("#fiiDiiFlowHost");
       const freqTabs = host.querySelector("#fiiDiiFreqTabs");
       const winTabs = host.querySelector("#fiiDiiWinTabs");
-      const engTabs = host.querySelector("#fiiDiiEngTabs");
       let activeFreq = "daily";
       let activeWin = 30;
-      let activeEng = "echarts";
 
       const renderFlowChart = async () => {
         if (!flowHost) return;
         if (freqTabs) {
-          freqTabs.classList.toggle("hidden", activeEng !== "echarts");
           freqTabs.querySelectorAll("[data-fd-freq]").forEach((b) => {
             b.classList.toggle("active", b.getAttribute("data-fd-freq") === activeFreq);
           });
         }
         if (winTabs) {
-          winTabs.classList.toggle("hidden", activeEng !== "echarts" || activeFreq === "monthly");
+          winTabs.classList.toggle("hidden", activeFreq === "monthly");
           winTabs.querySelectorAll("[data-fd-win]").forEach((b) => {
             b.classList.toggle("active", Number(b.getAttribute("data-fd-win")) === activeWin);
           });
         }
-        if (engTabs) {
-          engTabs.querySelectorAll("[data-fd-eng]").forEach((b) => {
-            b.classList.toggle("active", b.getAttribute("data-fd-eng") === activeEng);
-          });
-        }
-        if (activeEng === "legacy") {
-          window.TightCoilECharts?.disposeView?.("fii_dii");
-          flowHost.classList.remove("ec-chart-box", "ec-fii-box");
-          flowHost.innerHTML = renderCashFlowBarSvg(cashHist);
-          return;
-        }
-        flowHost.classList.add("ec-chart-box", "ec-fii-box");
         try {
-          await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a");
-          if (!document.body.contains(flowHost) || activeEng !== "echarts") return;
+          await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229c");
+          if (!document.body.contains(flowHost)) return;
           await window.TightCoilECharts.mountFiiDiiFlow(flowHost, cashHist, {
             freq: activeFreq,
             monthly,
             windowDays: activeWin,
-            onSwitchLegacy: () => {
-              activeEng = "legacy";
-              renderFlowChart();
-            },
           });
         } catch (err) {
-          flowHost.innerHTML = `<div class="empty-state-box"><strong>Couldn't load ECharts</strong><div>${esc(err && err.message || "Script load failed")}</div><button type="button" class="press btn-sm" id="fdFallbackSvgBtn" style="margin-top:8px;">Use Legacy SVG</button></div>`;
-          flowHost.querySelector("#fdFallbackSvgBtn")?.addEventListener("click", () => {
-            activeEng = "legacy";
-            renderFlowChart();
-          });
+          flowHost.innerHTML = `<div class="empty-state-box"><strong>Couldn't load ECharts</strong><div>${esc((err && err.message) || "Script load failed")}</div><button type="button" class="press btn-sm" id="fdRetryBtn" style="margin-top:8px;">Retry</button></div>`;
+          flowHost.querySelector("#fdRetryBtn")?.addEventListener("click", () => renderFlowChart());
         }
       };
 
@@ -509,44 +400,21 @@
           renderFlowChart();
         });
       });
-      engTabs?.querySelectorAll("[data-fd-eng]").forEach((b) => {
-        b.addEventListener("click", () => {
-          activeEng = b.getAttribute("data-fd-eng") === "legacy" ? "legacy" : "echarts";
-          renderFlowChart();
-        });
-      });
       renderFlowChart();
 
       // Participant OI Long% & PCR multi-line chart
       const oiHost = host.querySelector("#fiiDiiOiHost");
-      const oiTabs = host.querySelector("#fiiOiEngTabs");
-      let oiEng = "echarts";
       const renderOiChart = async () => {
         if (!oiHost) return;
-        oiTabs?.querySelectorAll("[data-oi-eng]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-oi-eng") === oiEng));
-        if (oiEng === "legacy") {
-          window.TightCoilECharts?.disposeView?.("fii_dii_oi");
-          oiHost.classList.remove("ec-chart-box", "ec-oi-box");
-          oiHost.innerHTML = renderFiiTrendSvg(oiHist);
-          return;
-        }
-        oiHost.classList.add("ec-chart-box", "ec-oi-box");
         try {
-          await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a");
-          if (!document.body.contains(oiHost) || oiEng !== "echarts") return;
-          await window.TightCoilECharts.mountFiiDiiOi(oiHost, oiHist, {
-            onSwitchLegacy: () => { oiEng = "legacy"; renderOiChart(); },
-          });
+          await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229c");
+          if (!document.body.contains(oiHost)) return;
+          await window.TightCoilECharts.mountFiiDiiOi(oiHost, oiHist, {});
         } catch (err) {
-          oiHost.innerHTML = renderFiiTrendSvg(oiHist);
+          oiHost.innerHTML = `<div class="empty-state-box"><strong>Couldn't load OI chart</strong><div>${esc((err && err.message) || "Script load failed")}</div><button type="button" class="press btn-sm" id="fdOiRetryBtn" style="margin-top:8px;">Retry</button></div>`;
+          oiHost.querySelector("#fdOiRetryBtn")?.addEventListener("click", () => renderOiChart());
         }
       };
-      oiTabs?.querySelectorAll("[data-oi-eng]").forEach((b) => {
-        b.addEventListener("click", () => {
-          oiEng = b.getAttribute("data-oi-eng") === "legacy" ? "legacy" : "echarts";
-          renderOiChart();
-        });
-      });
       renderOiChart();
     })();
 

@@ -66,18 +66,8 @@
     chartLogScale: false,
     chartExpanded: false,
     chartRangeBars: 0,
-    chartEngine: (function () {
-      try {
-        const saved = localStorage.getItem("tightcoil-chart-engine");
-        return saved === "lwc" ? "lwc" : "kline";
-      } catch (e) {
-        return "kline";
-      }
-    })(),
     chartDataCache: new Map(),
     chartFetchPromises: new Map(),
-    tvChart: null,
-    resizeObserver: null,
     theme: "dark",
     sort: {},
     renderedRows: { breakouts: [], watchlist: [], near_misses: [], signals: [], forward: [] },
@@ -87,7 +77,6 @@
     sectorMeta: { read: null, sectors: null, sectorMap: null, indices: null, rsMap: {}, bandsMap: {}, newsFlags: {}, eventFlags: {}, loaded: false, staleDays: 0 },
     sectorJsonCache: new Map(),
     sectorScriptPromise: null,
-    sectorRrgPromise: null,
     klinePromise: null,
     klineLoaded: false,
     inspectorViewed: false,
@@ -516,14 +505,10 @@
   }
 
   function syncChartEngineUI() {
-    const isKline = state.chartEngine === "kline";
-    document.querySelectorAll("#chartEngineTabs [data-cengine]").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-cengine") === state.chartEngine);
-    });
     const tools = document.getElementById("klineDrawTools");
-    if (tools) tools.classList.toggle("hidden", !isKline);
+    if (tools) tools.classList.remove("hidden");
     document.querySelectorAll(".kline-only-ctrl").forEach((el) => {
-      el.classList.toggle("hidden", !isKline);
+      el.classList.remove("hidden");
     });
   }
 
@@ -544,17 +529,6 @@
       });
     }
     return state.sectorScriptPromise;
-  }
-
-  function ensureRrgScript() {
-    if (window.TightCoilRRG) return Promise.resolve();
-    if (!state.sectorRrgPromise) {
-      state.sectorRrgPromise = loadScriptOnce(`sector-rrg.js?v=${SECTOR_ASSET_VER}`).catch((err) => {
-        state.sectorRrgPromise = null;
-        throw err;
-      });
-    }
-    return state.sectorRrgPromise;
   }
 
   function ensureExportsScript() {
@@ -595,10 +569,7 @@
     });
   }
 
-  function ensureSectorModules(includeRrg) {
-    if (includeRrg) {
-      return Promise.all([ensureRrgScript(), ensureSectorScript()]);
-    }
+  function ensureSectorModules() {
     return ensureSectorScript();
   }
 
@@ -2761,27 +2732,11 @@
       try { window.TightCoilKLine.destroy(); } catch (e) {}
     }
     syncDrawToolUI(null);
-    if (state.resizeObserver) {
-      state.resizeObserver.disconnect();
-      state.resizeObserver = null;
-    }
-    if (state.tvChart) {
-      state.tvChart.remove();
-      state.tvChart = null;
-    }
   }
 
   function resizeActiveChart() {
     if (window.TightCoilKLine && window.TightCoilKLine.isActive && window.TightCoilKLine.isActive()) {
       window.TightCoilKLine.resize();
-      return;
-    }
-    const container = document.getElementById("tvChart");
-    if (state.tvChart && container && container.clientWidth > 0) {
-      state.tvChart.applyOptions({
-        width: container.clientWidth,
-        height: container.clientHeight || 440,
-      });
     }
   }
 
@@ -2810,7 +2765,7 @@
     document.body.style.overflow = "";
     destroyChart();
     const chartBox = document.getElementById("tvChart");
-    if (chartBox && state.chartEngine === "kline" && state.selectedSymbol) {
+    if (chartBox && state.selectedSymbol) {
       chartBox.innerHTML = `<div class="empty-state-box kline-lazy-prompt"><strong>Chart closed</strong><div>Click any row above or open this chart again to load KLineChart.</div><div style="margin-top:8px;"><button type="button" class="press btn-sm" id="klineReloadClosedBtn">Load ${esc(state.selectedSymbol)}</button></div></div>`;
       chartBox.querySelector("#klineReloadClosedBtn")?.addEventListener("click", () => {
         state.inspectorViewed = true;
@@ -3250,7 +3205,7 @@
       Boolean(document.getElementById("showEvents")?.checked) ? getSymbolEventPins(reqSym) : Promise.resolve([]),
     ])
       .then(([, eventPins]) => {
-        if (state.chartEngine !== "kline" || state.selectedSymbol !== reqSym || state.chartTf !== reqTf) return;
+        if (state.selectedSymbol !== reqSym || state.chartTf !== reqTf) return;
         const host = document.getElementById("tvChart");
         if (!host) return;
         const showEmas = Boolean(document.getElementById("showEmas")?.checked);
@@ -3339,10 +3294,8 @@
         });
 
         if (!res || !res.ok) {
-          host.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Unable to render KLineChart</strong><div>${res && res.reason === "empty" ? `No candle bars found for ${esc(reqSym)} (${esc(reqTf.toUpperCase())}).` : "Chart renderer failed to initialize."}</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="press btn-sm" id="klineSwitchLegacyBtn">Switch to Legacy Chart</button></div></div>`;
-          host.querySelector("#klineSwitchLegacyBtn")?.addEventListener("click", () => {
-            setChartEngine("lwc");
-          });
+          host.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Unable to render KLineChart</strong><div>${res && res.reason === "empty" ? `No candle bars found for ${esc(reqSym)} (${esc(reqTf.toUpperCase())}).` : "Chart renderer failed to initialize."}</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="press btn-sm" id="klineRetryInitBtn">Retry</button></div></div>`;
+          host.querySelector("#klineRetryInitBtn")?.addEventListener("click", () => renderChart(payload));
           return;
         }
         if (stage) stage.insertBefore(hudEl, host);
@@ -3351,12 +3304,11 @@
         if (shotBtn) shotBtn.disabled = false;
       })
       .catch((err) => {
-        if (state.chartEngine !== "kline" || state.selectedSymbol !== reqSym) return;
+        if (state.selectedSymbol !== reqSym) return;
         const host = document.getElementById("tvChart");
         if (host) {
-          host.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Couldn't load KLineChart</strong><div>${esc(err && err.message || "Network or script error")}</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="press btn-sm" id="klineRetryBtn">Retry</button><button type="button" class="press btn-sm" id="klineFallbackLwcBtn">Use Legacy Chart</button></div></div>`;
+          host.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Couldn't load KLineChart</strong><div>${esc(err && err.message || "Network or script error")}</div><div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="press btn-sm" id="klineRetryBtn">Retry</button></div></div>`;
           host.querySelector("#klineRetryBtn")?.addEventListener("click", () => renderChart(payload));
-          host.querySelector("#klineFallbackLwcBtn")?.addEventListener("click", () => setChartEngine("lwc"));
         }
       });
 
@@ -3396,7 +3348,6 @@
       return;
     }
 
-    const pal = getChartPalette();
     const ev = tfData.eval;
     const lastC = tfData.candles[tfData.candles.length - 1];
     const prevC = tfData.candles.length >= 2 ? tfData.candles[tfData.candles.length - 2] : null;
@@ -3411,485 +3362,7 @@
       ? `Daily Close Chart (${tfData.candles.length}d) · EMAs & RSI(14) · As of ${payload.generated_at_ist}`
       : `Updated ${payload.generated_at_ist}`;
 
-    if (state.chartEngine === "kline") {
-      renderChartWithKLine(payload, tfData, container);
-      return;
-    }
-
-    if (typeof LightweightCharts === "undefined" || typeof LightweightCharts.createChart !== "function") {
-      if (container) {
-        container.innerHTML = `<div class="empty-state-box" style="margin:24px;"><strong>Charts unavailable</strong><div>Could not load the charting library.</div><button type="button" class="press btn-sm" id="chartLibRetryBtn" style="margin-top:8px;">Retry</button></div>`;
-        const retryBtn = container.querySelector("#chartLibRetryBtn");
-        retryBtn?.addEventListener("click", () => {
-          retryBtn.disabled = true;
-          retryBtn.textContent = "Retrying...";
-          const sc = document.createElement("script");
-          sc.src = "vendor/lightweight-charts.standalone.production.js?v=4.2.1&r=" + Date.now();
-          sc.onload = () => renderChart(payload);
-          sc.onerror = () => {
-            retryBtn.disabled = false;
-            retryBtn.textContent = "Retry";
-          };
-          document.head.appendChild(sc);
-        });
-      }
-      renderMetricsAndChecklist(ev, payload);
-      return;
-    }
-
-    container.innerHTML = "";
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth || 640,
-      height: container.clientHeight || 440,
-      layout: {
-        background: { color: pal.bg },
-        textColor: pal.text,
-      },
-      grid: {
-        vertLines: { color: pal.grid },
-        horzLines: { color: pal.grid },
-      },
-      timeScale: {
-        borderColor: pal.border,
-        timeVisible: state.chartTf !== "1d" && state.chartTf !== "1w",
-        secondsVisible: false,
-      },
-      rightPriceScale: {
-        borderColor: pal.border,
-        mode: (state.chartLogScale && LightweightCharts.PriceScaleMode) ? LightweightCharts.PriceScaleMode.Logarithmic : 0,
-      },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-    });
-    state.tvChart = chart;
-
-    if (typeof ResizeObserver === "function") {
-      state.resizeObserver = new ResizeObserver((entries) => {
-        if (!state.tvChart || !entries.length) return;
-        const w = Math.floor(entries[0].contentRect.width);
-        const h = Math.floor(entries[0].contentRect.height);
-        if (w > 0 && h > 0) state.tvChart.applyOptions({ width: w, height: h });
-        else if (w > 0) state.tvChart.applyOptions({ width: w });
-      });
-      state.resizeObserver.observe(container);
-    }
-
-    const shotBtn = document.getElementById("shotBtn");
-    if (shotBtn) {
-      shotBtn.disabled = typeof chart.takeScreenshot !== "function";
-    }
-
-    let candleSeries;
-    if (tfData.close_only) {
-      candleSeries = chart.addAreaSeries({
-        lineColor: pal.up,
-        topColor: "rgba(16, 185, 129, 0.25)",
-        bottomColor: "rgba(16, 185, 129, 0.02)",
-        lineWidth: 2,
-      });
-      candleSeries.setData(tfData.candles.map((c) => ({ time: c.time, value: c.close })));
-    } else {
-      candleSeries = chart.addCandlestickSeries({
-        upColor: pal.up,
-        downColor: pal.down,
-        borderVisible: false,
-        wickUpColor: pal.up,
-        wickDownColor: pal.down,
-      });
-      candleSeries.setData(
-        tfData.candles.map((c) => ({
-          time: c.time,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-        }))
-      );
-    }
-
-    const showRsi = Boolean(document.getElementById("showRsi")?.checked && tfData.rsi14 && tfData.rsi14.length);
-    const showPocketVol = Boolean(document.getElementById("showPocketVol")?.checked);
-    const pvStripEl = document.getElementById("pocketVolStrip");
-
-    if (showRsi) {
-      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.40 } });
-    } else {
-      candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.28 } });
-    }
-
-    const volScaleMargins = showRsi ? { top: 0.62, bottom: 0.20 } : { top: 0.74, bottom: 0.0 };
-    const volSeries = chart.addHistogramSeries({
-      priceFormat: { type: "volume" },
-      priceScaleId: "vol",
-      base: 0,
-      lastValueVisible: false,
-      priceLineVisible: false,
-    });
-    chart.priceScale("vol").applyOptions({
-      scaleMargins: volScaleMargins,
-      autoScale: true,
-      borderVisible: false,
-    });
-
-    const pvStatsByTime = new Map();
-    const renderPvStrip = (timeKey) => {
-      if (!pvStripEl) return;
-      if (!showPocketVol || !tfData.candles.length) {
-        pvStripEl.style.display = "none";
-        pvStripEl.innerHTML = "";
-        return;
-      }
-      const stat = pvStatsByTime.get(String(timeKey)) || pvStatsByTime.get(String(tfData.candles[tfData.candles.length - 1].time));
-      if (!stat) {
-        pvStripEl.style.display = "none";
-        return;
-      }
-      const fmtVolL = (v) => {
-        if (!Number.isFinite(v) || v <= 0) return "0";
-        if (v >= 1e7) return `${(v / 1e7).toFixed(2)} Cr`;
-        if (v >= 1e5) return `${(v / 1e5).toFixed(2)} L`;
-        if (v >= 1e3) return `${(v / 1e3).toFixed(1)} K`;
-        return String(Math.round(v));
-      };
-      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-      const rvolNum = stat.rvolPct;
-      const rvolOk = rvolNum != null && rvolNum >= 100;
-      const greyBg = isDark ? "rgba(148,163,184,0.18)" : "rgba(100,116,139,0.16)";
-      const greyFg = isDark ? "#e2e8f0" : "#334155";
-      const greenBg = isDark ? "rgba(38,166,154,0.22)" : "rgba(38,166,154,0.18)";
-      const greenFg = isDark ? "#5eead4" : "#0f766e";
-      const redBg = isDark ? "rgba(239,83,80,0.22)" : "rgba(239,83,80,0.16)";
-      const redFg = isDark ? "#fca5a5" : "#991b1b";
-      const tagBadge = stat.tag
-        ? `<span style="padding:2px 7px;border-radius:5px;background:${stat.tag === "PP" ? "rgba(33,150,243,0.18)" : stat.tag === "DRY" ? "rgba(255,152,0,0.20)" : greyBg};color:${stat.tag === "PP" ? "#1e88e5" : stat.tag === "DRY" ? "#c2410c" : greyFg};">${stat.tag === "PP" ? "Pocket Pivot" : stat.tag === "DRY" ? "Dry Vol" : stat.tag}</span>`
-        : "";
-      pvStripEl.style.display = "flex";
-      pvStripEl.innerHTML = [
-        `<span style="padding:2px 8px;border-radius:5px;background:${greyBg};color:${greyFg};">Vol ${fmtVolL(stat.vol)}</span>`,
-        stat.avgValCr != null ? `<span style="padding:2px 8px;border-radius:5px;background:${greenBg};color:${greenFg};">Avg &#8377;Vol: ${stat.avgValCr.toFixed(2)} Cr</span>` : "",
-        rvolNum != null ? `<span style="padding:2px 8px;border-radius:5px;background:${rvolOk ? greenBg : redBg};color:${rvolOk ? greenFg : redFg};">RVol: ${Math.round(rvolNum)}%</span>` : "",
-        tagBadge,
-      ].filter(Boolean).join("");
-    };
-
-    if (showPocketVol) {
-      const candles = tfData.candles;
-      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-      const mutedColor = isDark ? "#475569" : "#525866";
-      const smaData = [];
-      let rollingSum = 0;
-      let rollingValSum = 0;
-      const coloredCandles = [];
-      const volBars = [];
-      let maxVolQIdx = -1;
-      let maxVolQVal = -1;
-      let minVolQIdx = -1;
-      let minVolQVal = Infinity;
-      const qStart = Math.max(0, candles.length - 63);
-      let maxVolYIdx = -1;
-      let maxVolYVal = -1;
-      const yStart = Math.max(0, candles.length - 252);
-
-      candles.forEach((c, i) => {
-        const v = Number(c.volume || 0);
-        const closePx = Number(c.close || 0);
-        rollingSum += v;
-        rollingValSum += v * closePx;
-        if (i >= 50) {
-          const old = candles[i - 50];
-          rollingSum -= Number(old.volume || 0);
-          rollingValSum -= Number(old.volume || 0) * Number(old.close || 0);
-        }
-        const winLen = Math.min(i + 1, 50);
-        const sma50 = winLen > 0 ? rollingSum / winLen : 0;
-        const avgValCr = winLen > 0 ? (rollingValSum / winLen) / 1e7 : null;
-        if (sma50 > 0) smaData.push({ time: c.time, value: sma50 });
-
-        if (i >= qStart && v > maxVolQVal) { maxVolQVal = v; maxVolQIdx = i; }
-        if (i >= qStart && v > 0 && v < minVolQVal) { minVolQVal = v; minVolQIdx = i; }
-        if (i >= yStart && v > maxVolYVal) { maxVolYVal = v; maxVolYIdx = i; }
-
-        const prevClose = i > 0 ? Number(candles[i - 1].close) : Number(c.open);
-        const isUp = closePx >= prevClose;
-
-        // Pocket Pivot: up-day volume > highest down-day volume in prior 10 sessions
-        let maxDown10 = 0;
-        for (let j = Math.max(0, i - 10); j < i; j++) {
-          const pjPrev = j > 0 ? Number(candles[j - 1].close) : Number(candles[j].open);
-          if (Number(candles[j].close) < pjPrev) {
-            const djv = Number(candles[j].volume || 0);
-            if (djv > maxDown10) maxDown10 = djv;
-          }
-        }
-        const isPocketPivot = isUp && maxDown10 > 0 && v > maxDown10;
-        let color = mutedColor;
-        let tag = "";
-        if (isPocketPivot) {
-          color = "#2196f3";
-          tag = "PP";
-        } else if (sma50 > 0 && v > sma50) {
-          color = isUp ? "#26a69a" : "#ef5350";
-          tag = isUp ? "High Up" : "High Dn";
-        } else if (sma50 > 0 && v <= sma50 * 0.25) {
-          color = "#ff9800";
-          tag = "DRY";
-        }
-        pvStatsByTime.set(String(c.time), {
-          vol: v,
-          avgValCr,
-          rvolPct: sma50 > 0 ? (v / sma50) * 100 : null,
-          tag,
-        });
-        volBars.push({ time: c.time, value: v, color });
-        coloredCandles.push({
-          time: c.time,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-          color,
-          wickColor: color,
-          borderColor: color,
-        });
-      });
-
-      volSeries.setData(volBars);
-      if (typeof candleSeries.setData === "function" && candleSeries.seriesType && candleSeries.seriesType() === "Candlestick") {
-        candleSeries.setData(coloredCandles);
-      } else if (typeof candleSeries.setData === "function") {
-        candleSeries.setData(coloredCandles);
-      }
-
-      // HVQ / HVY / Dry-Q markers on volume pane (matching TradingView script)
-      if (typeof volSeries.setMarkers === "function") {
-        const vMarkers = [];
-        if (maxVolYIdx >= 0 && maxVolYIdx === maxVolQIdx && candles.length >= 120) {
-          vMarkers.push({ time: candles[maxVolYIdx].time, position: "aboveBar", color: "#1e88e5", shape: "circle", text: "HVY" });
-        } else if (maxVolQIdx >= 0) {
-          vMarkers.push({ time: candles[maxVolQIdx].time, position: "aboveBar", color: "#1e88e5", shape: "circle", text: "HVQ" });
-        }
-        if (minVolQIdx >= 0 && minVolQIdx !== maxVolQIdx) {
-          vMarkers.push({ time: candles[minVolQIdx].time, position: "aboveBar", color: "#ff9800", shape: "circle", text: "Q" });
-        }
-        vMarkers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
-        volSeries.setMarkers(vMarkers);
-      }
-
-      if (smaData.length) {
-        const volSmaSeries = chart.addLineSeries({
-          priceScaleId: "vol",
-          color: isDark ? "rgba(251,191,36,0.75)" : "rgba(180,83,9,0.55)",
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dashed,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "Vol SMA50",
-        });
-        volSmaSeries.setData(smaData);
-      }
-      renderPvStrip(candles[candles.length - 1]?.time);
-    } else {
-      volSeries.setData(
-        tfData.candles.map((c) => ({
-          time: c.time,
-          value: c.volume,
-          color: c.close >= c.open ? pal.upVol : pal.downVol,
-        }))
-      );
-      renderPvStrip(null);
-    }
-
-    if (showRsi) {
-      const rsiSeries = chart.addLineSeries({
-        color: pal.ema200,
-        lineWidth: 1.5,
-        priceScaleId: "rsi",
-        priceLineVisible: false,
-        lastValueVisible: true,
-        title: "RSI(14)",
-      });
-      chart.priceScale("rsi").applyOptions({
-        scaleMargins: { top: 0.82, bottom: 0.02 },
-        borderColor: pal.border,
-      });
-      rsiSeries.setData(tfData.rsi14);
-      [70, 50, 30].forEach((lvl) => {
-        rsiSeries.createPriceLine({
-          price: lvl,
-          color: pal.border,
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: false,
-        });
-      });
-    }
-
-    if (document.getElementById("showEmas").checked) {
-      const emaSpecs = [
-        ["ema9", pal.ema9, "EMA 9"],
-        ["ema21", pal.ema21, "EMA 21"],
-        ["ema50", pal.ema50, "EMA 50"],
-        ["ema200", pal.ema200, "EMA 200"],
-      ];
-      for (const [key, color, title] of emaSpecs) {
-        if (tfData[key] && tfData[key].length) {
-          const line = chart.addLineSeries({
-            color,
-            lineWidth: 1.5,
-            priceLineVisible: false,
-            lastValueVisible: false,
-            title,
-          });
-          line.setData(tfData[key]);
-        }
-      }
-    }
-
-    if (document.getElementById("showLevels").checked && ev) {
-      if (Number.isFinite(Number(ev.breakout_level))) {
-        candleSeries.createPriceLine({
-          price: ev.breakout_level,
-          color: pal.trigger,
-          lineWidth: 2,
-          lineStyle: LightweightCharts.LineStyle.Dashed,
-          axisLabelVisible: true,
-          title: "Breakout",
-        });
-      }
-      if (Number.isFinite(Number(ev.stop))) {
-        candleSeries.createPriceLine({
-          price: ev.stop,
-          color: pal.stop,
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: "Stop",
-        });
-      }
-    }
-
-    if (document.getElementById("showTargets")?.checked && ev) {
-      if (Number.isFinite(Number(ev.target_2r))) {
-        candleSeries.createPriceLine({
-          price: ev.target_2r,
-          color: pal.up,
-          lineWidth: 1.5,
-          lineStyle: LightweightCharts.LineStyle.Dashed,
-          axisLabelVisible: true,
-          title: "2R",
-        });
-      }
-      if (Number.isFinite(Number(ev.target_3r))) {
-        candleSeries.createPriceLine({
-          price: ev.target_3r,
-          color: pal.ema50,
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: "3R",
-        });
-      }
-    }
-
-    if (document.getElementById("showCoil").checked) {
-      if (tfData.wedge && tfData.wedge.upper && tfData.wedge.lower) {
-        const uLine = chart.addLineSeries({ color: pal.coil, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-        const lLine = chart.addLineSeries({ color: pal.coil, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-        uLine.setData(tfData.wedge.upper);
-        lLine.setData(tfData.wedge.lower);
-      } else if (tfData.coil_box) {
-        const b = tfData.coil_box;
-        if (b.start_time !== b.end_time) {
-          const topLine = chart.addLineSeries({ color: pal.coil, lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
-          const botLine = chart.addLineSeries({ color: pal.coil, lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
-          topLine.setData([{ time: b.start_time, value: b.high }, { time: b.end_time, value: b.high }]);
-          botLine.setData([{ time: b.start_time, value: b.low }, { time: b.end_time, value: b.low }]);
-        }
-      }
-    }
-
-    if (document.getElementById("showPivots").checked && tfData.pivots) {
-      const piv = tfData.pivots;
-      const modeChar = (piv.mode && String(piv.mode)[0]) || "P";
-      const pSpecs = [
-        ["R2", pal.pivotR2],
-        ["R1", pal.pivotR1],
-        ["P", pal.pivotP],
-        ["S1", pal.pivotS1],
-        ["S2", pal.pivotS2],
-      ];
-      for (const [k, color] of pSpecs) {
-        if (piv[k] != null && Number.isFinite(Number(piv[k]))) {
-          candleSeries.createPriceLine({
-            price: piv[k],
-            color,
-            lineWidth: 1,
-            lineStyle: LightweightCharts.LineStyle.SparseDotted,
-            axisLabelVisible: false,
-            title: `${modeChar} ${k}`,
-          });
-        }
-      }
-    }
-
-    const totalBarsCount = tfData.candles.length;
-    if (state.chartRangeBars > 0 && totalBarsCount > state.chartRangeBars) {
-      chart.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, totalBarsCount - state.chartRangeBars),
-        to: totalBarsCount + 2,
-      });
-    } else {
-      chart.timeScale().fitContent();
-    }
-
-    // Live OHLCV Crosshair Legend HUD
-    const hudEl = document.createElement("div");
-    hudEl.className = "tv-chart-hud";
-    hudEl.id = "tvChartHud";
-    container.appendChild(hudEl);
-    const barByTime = new Map();
-    tfData.candles.forEach((b, idx) => barByTime.set(String(b.time), { b, prev: idx > 0 ? tfData.candles[idx - 1] : null }));
-    const renderHud = (b, prev) => {
-      if (!b) return;
-      const chg = prev && prev.close ? ((b.close - prev.close) / prev.close) * 100 : null;
-      const chgCls = chg != null ? (chg >= 0 ? "pos" : "neg") : "";
-      const vol = Number(b.volume || 0);
-      const volTxt = vol >= 1e5 ? `${(vol / 1e5).toFixed(2)}L` : vol > 0 ? Math.round(vol).toLocaleString("en-IN") : "-";
-      hudEl.innerHTML = [
-        `<span>O <b>${fmtNum(b.open ?? b.close)}</b></span>`,
-        `<span>H <b>${fmtNum(b.high ?? b.close)}</b></span>`,
-        `<span>L <b>${fmtNum(b.low ?? b.close)}</b></span>`,
-        `<span>C <b class="${chgCls}">${fmtNum(b.close)}</b></span>`,
-        chg != null ? `<span class="${chgCls}"><b>${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</b></span>` : "",
-        `<span>Vol <b>${volTxt}</b></span>`,
-      ].filter(Boolean).join("");
-    };
-    renderHud(lastC, prevC);
-    if (typeof chart.subscribeCrosshairMove === "function") {
-      chart.subscribeCrosshairMove((param) => {
-        if (!param || !param.time) {
-          renderHud(lastC, prevC);
-          renderPvStrip(lastC?.time);
-          return;
-        }
-        const hit = barByTime.get(String(param.time));
-        if (hit) renderHud(hit.b, hit.prev);
-        renderPvStrip(param.time);
-      });
-    }
-    if (payload.close_only) {
-      const rsRow = payload._rsRow;
-      const secInfo = payload._secInfo;
-      const lastBar = tfData.candles[tfData.candles.length - 1];
-      renderMetricsAndChecklist({
-        close: lastBar.close,
-        sector: (secInfo && secInfo.sector) || (rsRow && rsRow.sector) || "-",
-        pct_from_52w_high: payload._from52,
-        rs_nifty_pct: null,
-        _sd_rs: rsRow ? rsRow.rs : null,
-      }, lastBar, true);
-    } else {
-      renderMetricsAndChecklist(ev, tfData.candles[tfData.candles.length - 1]);
-    }
+    renderChartWithKLine(payload, tfData, container);
   }
 
   function enlargeChartHeaderWithSector(fallbackSector, secInfo) {
@@ -3922,7 +3395,7 @@
       host.classList.add("hidden");
       return;
     }
-    ensureSectorModules(false)
+    ensureSectorModules()
       .then(() => {
         if (String(state.selectedSymbol || "").toUpperCase() === String(symbol || "").toUpperCase()) {
           window.TightCoilSector?.renderInspectorSectorBlock?.(host, symbol, ev, isFallback);
@@ -4355,7 +3828,7 @@
       renderIpoListPerformance();
       renderOfflineBacktest();
       if (!window.TightCoilSector) {
-        ensureSectorModules(false).then(() => renderOutcomesView()).catch(() => {});
+        ensureSectorModules().then(() => renderOutcomesView()).catch(() => {});
       }
     }
 
@@ -4424,7 +3897,7 @@
       if (targetEl && !targetEl.getAttribute("data-sd-mounted")) {
         targetEl.innerHTML = '<div class="sec-block"><div class="empty-state-box">Loading module...</div></div>';
       }
-      ensureSectorModules(view === "rotation")
+      ensureSectorModules()
         .then(() => {
           if (window.TightCoilSector && typeof window.TightCoilSector.renderView === "function") {
             window.TightCoilSector.renderView(view, {
@@ -4551,24 +4024,7 @@
     document.getElementById("chartDrawerBackdrop")?.addEventListener("click", () => closeChartDrawer(false));
     document.getElementById("prevChartBtn")?.addEventListener("click", () => stepSymbolSelection(-1));
     document.getElementById("nextChartBtn")?.addEventListener("click", () => stepSymbolSelection(1));
-    function setChartEngine(next) {
-      const eng = next === "lwc" ? "lwc" : "kline";
-      state.chartEngine = eng;
-      try { localStorage.setItem("tightcoil-chart-engine", eng); } catch (e) {}
-      syncChartEngineUI();
-      if (state.selectedSymbol) {
-        if (eng === "kline") state.inspectorViewed = true;
-        const cached = state.chartDataCache.get(state.selectedSymbol);
-        if (cached) renderChart(cached);
-        else selectSymbol(state.selectedSymbol, state.chartTf, true);
-      }
-      announce(eng === "kline" ? "Switched to KLineChart" : "Switched to Legacy chart");
-    }
-
     syncChartEngineUI();
-    document.querySelectorAll("#chartEngineTabs [data-cengine]").forEach((btn) => {
-      btn.addEventListener("click", () => setChartEngine(btn.getAttribute("data-cengine")));
-    });
     document.querySelectorAll("#klineDrawTools [data-kdraw]").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) return;
@@ -4590,19 +4046,8 @@
       btn.addEventListener("click", () => {
         state.chartRangeBars = Number(btn.getAttribute("data-crange") || 0);
         document.querySelectorAll("[data-crange]").forEach((b) => b.classList.toggle("active", b === btn));
-        if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+        if (window.TightCoilKLine && window.TightCoilKLine.isActive()) {
           window.TightCoilKLine.applyRange(state.chartRangeBars);
-          return;
-        }
-        if (state.tvChart && state.selectedSymbol) {
-          const cached = state.chartDataCache.get(state.selectedSymbol);
-          const tfData = unpackChartTf(cached?.timeframes?.[state.chartTf]);
-          const n = tfData?.candles?.length || 0;
-          if (state.chartRangeBars > 0 && n > state.chartRangeBars) {
-            state.tvChart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - state.chartRangeBars), to: n + 2 });
-          } else {
-            state.tvChart.timeScale().fitContent();
-          }
         }
       });
     });
@@ -4611,38 +4056,14 @@
       const btn = e.currentTarget;
       btn.classList.toggle("active", state.chartLogScale);
       btn.setAttribute("aria-pressed", state.chartLogScale ? "true" : "false");
-      if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+      if (window.TightCoilKLine && window.TightCoilKLine.isActive()) {
         window.TightCoilKLine.applyLogScale(state.chartLogScale);
-        return;
-      }
-      if (state.tvChart && typeof LightweightCharts !== "undefined" && LightweightCharts.PriceScaleMode) {
-        state.tvChart.applyOptions({
-          rightPriceScale: { mode: state.chartLogScale ? LightweightCharts.PriceScaleMode.Logarithmic : 0 },
-        });
       }
     });
     function syncExpandedChartSize() {
-      if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+      if (window.TightCoilKLine && window.TightCoilKLine.isActive()) {
         requestAnimationFrame(() => window.TightCoilKLine.resize());
-        return;
       }
-      const canvas = document.getElementById("tvChart");
-      if (!canvas || !state.tvChart) return;
-      requestAnimationFrame(() => {
-        const rect = canvas.getBoundingClientRect();
-        const w = Math.max(240, Math.floor(rect.width || canvas.clientWidth || document.documentElement.clientWidth));
-        const h = Math.max(220, Math.floor(rect.height || canvas.clientHeight || (state.chartExpanded ? window.innerHeight - 92 : 420)));
-        try {
-          state.tvChart.applyOptions({
-            width: w,
-            height: h,
-            rightPriceScale: { visible: true, borderVisible: true },
-          });
-          if (state.chartExpanded) {
-            state.tvChart.timeScale().fitContent();
-          }
-        } catch (_) {}
-      });
     }
 
     function ensureFsTopbar(card) {
@@ -5211,26 +4632,17 @@
     });
 
     document.getElementById("shotBtn").addEventListener("click", async () => {
-      if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
-        const dataUrl = window.TightCoilKLine.getPictureDataUrl();
-        if (!dataUrl) {
-          announce("Could not export chart PNG");
-          return;
-        }
-        const link = document.createElement("a");
-        link.download = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
-        link.href = dataUrl;
-        link.click();
-        announce(`Exported ${link.download}`);
+      if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) return;
+      const dataUrl = window.TightCoilKLine.getPictureDataUrl();
+      if (!dataUrl) {
+        announce("Could not export chart PNG");
         return;
       }
-      if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function") return;
-      const canvas = await captureExpandedChartScreenshot();
-      if (!canvas) return;
       const link = document.createElement("a");
       link.download = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
-      link.href = canvas.toDataURL("image/png");
+      link.href = dataUrl;
       link.click();
+      announce(`Exported ${link.download}`);
     });
 
     document.getElementById("shareCardBtn")?.addEventListener("click", exportShareCardPng);
@@ -5656,51 +5068,19 @@
   }
 
   async function captureExpandedChartScreenshot() {
-    if (state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive()) {
+    if (window.TightCoilKLine && window.TightCoilKLine.isActive()) {
       return window.TightCoilKLine.takeScreenshotCanvas();
     }
-    if (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function") return null;
-    const wasExpanded = Boolean(state.chartExpanded);
-    const canvasEl = document.getElementById("tvChart");
-    const prevW = canvasEl ? canvasEl.clientWidth : 0;
-    const prevH = canvasEl ? canvasEl.clientHeight : 0;
-    const waitFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-
-    if (!wasExpanded && typeof state._setChartExpanded === "function") {
-      state._setChartExpanded(true);
-      await waitFrame();
-      await new Promise((r) => setTimeout(r, 180));
-      await waitFrame();
-    } else {
-      await waitFrame();
-    }
-
-    let shot = null;
-    try {
-      shot = state.tvChart.takeScreenshot();
-    } finally {
-      if (!wasExpanded && typeof state._setChartExpanded === "function") {
-        state._setChartExpanded(false);
-        await waitFrame();
-        if (prevW > 0 && prevH > 0) {
-          try {
-            state.tvChart.applyOptions({ width: Math.floor(prevW), height: Math.floor(prevH) });
-          } catch (_) {}
-        }
-      }
-    }
-    return shot;
+    return null;
   }
 
   async function exportShareCardPng() {
-    const klineActive = state.chartEngine === "kline" && window.TightCoilKLine && window.TightCoilKLine.isActive();
-    if ((!klineActive && (!state.tvChart || typeof state.tvChart.takeScreenshot !== "function")) || !state.selectedSymbol) return;
+    const klineActive = window.TightCoilKLine && window.TightCoilKLine.isActive();
+    if (!klineActive || !state.selectedSymbol) return;
     await loadScriptOnce("app/share-card.js?v=20261212a");
     if (window.TightCoilShareCard && typeof window.TightCoilShareCard.exportShareCardPng === "function") {
       const expandedShot = await captureExpandedChartScreenshot();
-      const chartArg = expandedShot
-        ? Object.assign(Object.create(state.tvChart || {}), { takeScreenshot: () => expandedShot })
-        : state.tvChart;
+      const chartArg = expandedShot ? { takeScreenshot: () => expandedShot } : null;
       window.TightCoilShareCard.exportShareCardPng({
         tvChart: chartArg,
         selectedSymbol: state.selectedSymbol,

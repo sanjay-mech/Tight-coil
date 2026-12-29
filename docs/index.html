@@ -40,10 +40,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261229b" as="style" />
+  <link rel="preload" href="style.css?v=20261229c" as="style" />
   <link rel="preload" href="alerts.js?v=20261226a" as="script" />
-  <link rel="preload" href="app.js?v=20261229a" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261229b" />
+  <link rel="preload" href="app.js?v=20261229c" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261229c" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
@@ -681,7 +681,7 @@
 
           <div id="altSignalsView" class="sections-stack hidden"></div>
 
-          <!-- SECTOR VIEWS (Lazy-loaded by docs/sector.js & docs/sector-rrg.js) -->
+          <!-- SECTOR VIEWS (Lazy-loaded by docs/sector.js & docs/sector/echarts-charts.js) -->
           <div id="sectorsView" class="sections-stack hidden"></div>
           <div id="leadersView" class="sections-stack hidden"></div>
           <div id="clustersView" class="sections-stack hidden"></div>
@@ -718,10 +718,6 @@
                   <button type="button" class="seg-btn" data-ctf="1d">1D</button>
                   <button type="button" class="seg-btn" data-ctf="1h">1H</button>
                   <button type="button" class="seg-btn" data-ctf="15m">15M</button>
-                </div>
-                <div class="segmented segmented-sm" id="chartEngineTabs" role="group" aria-label="Chart engine">
-                  <button type="button" class="seg-btn active" data-cengine="kline" title="KLineChart v10.1.2 (interactive drawings &amp; indicators)">KLineChart</button>
-                  <button type="button" class="seg-btn" data-cengine="lwc" title="Legacy Lightweight Charts v4.2.1">Legacy</button>
                 </div>
                 <button type="button" class="press btn-sm alert-header-btn" id="inspectorAlertBtn" aria-pressed="false" title="Alert me when this triggers or enters the Breakouts table">&#128276; <span id="inspectorAlertLabel">Alert</span></button>
                 <button type="button" class="press btn-sm" id="shotBtn" title="Download PNG chart screenshot">Export PNG</button>
@@ -961,6 +957,6 @@
   <script src="dashboard.js?v=20261226g"></script>
   <script src="pwa-install.js?v=20261227a" defer></script>
   <script src="trader-tools-plus.js?v=20261228b" defer></script>
-  <script src="app.js?v=20261229a"></script>
+  <script src="app.js?v=20261229c"></script>
 </body>
 </html>

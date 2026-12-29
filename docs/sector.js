@@ -635,7 +635,7 @@
     const hmEl = host.querySelector("#sdEchartsHeatmap");
     if (hmEl) {
       Promise.all([
-        app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a"),
+        app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229c"),
         app()?.fetchSectorJson?.("leaders").catch(() => null),
       ])
         .then(([, leadersDoc]) => {
@@ -880,10 +880,9 @@
   // =========================================================================
   // 2. ROTATION VIEW (RRG)
   // =========================================================================
-  async function renderRotationView(host, opts) {
+  async function renderRotationView(host) {
     host.setAttribute("data-sd-mounted", "1");
     host.innerHTML = `<div class="sec-block"><div class="empty-state-box">Loading Relative Rotation Graph...</div></div>`;
-    const useLegacy = (opts && opts.engine === "legacy") || localState.rrgEngine === "legacy";
     const onSelectSector = (secName) => {
       localState.swingSectorFilter = secName || "";
       app().goTo("swing");
@@ -897,34 +896,9 @@
       window.TightCoilECharts?.disposeView?.("rotation");
       host.innerHTML = `<section class="sec-block" id="sdRrgContainer"></section>`;
       const wrap = host.querySelector("#sdRrgContainer");
-
-      if (!useLegacy) {
-        await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229a");
-        if (localState.activeView !== "rotation" || !document.body.contains(wrap)) return;
-        localState.rrgEngine = "echarts";
-        localState.rrgInstance = await window.TightCoilECharts.mountRotationRRG(wrap, rrgData, {
-          onSelectSector,
-          onSwitchLegacy: () => {
-            localState.rrgEngine = "legacy";
-            renderRotationView(host, { engine: "legacy" });
-          },
-        });
-      } else {
-        localState.rrgEngine = "legacy";
-        localState.rrgInstance = window.TightCoilRRG.mountRRG(wrap, rrgData, { onSelectSector });
-        const ctrls = wrap.querySelector(".sd-rrg-ctrls");
-        if (ctrls) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "press btn-sm";
-          btn.textContent = "Use ECharts";
-          btn.addEventListener("click", () => {
-            localState.rrgEngine = "echarts";
-            renderRotationView(host, { engine: "echarts" });
-          });
-          ctrls.appendChild(btn);
-        }
-      }
+      await app()?.loadScriptOnce?.("sector/echarts-charts.js?v=20261229c");
+      if (localState.activeView !== "rotation" || !document.body.contains(wrap)) return;
+      localState.rrgInstance = await window.TightCoilECharts.mountRotationRRG(wrap, rrgData, { onSelectSector });
     } catch (err) {
       renderErrorCard(host, "Couldn't load RRG rotation data", err.message, () => {
         app().fetchSectorJson("rrg", true).catch(() => {});
@@ -957,7 +931,7 @@
   }
 
   async function renderFiiDiiView(host, opts) {
-    await app()?.loadScriptOnce?.("sector/fii_dii.js?v=20261229a");
+    await app()?.loadScriptOnce?.("sector/fii_dii.js?v=20261229c");
     if (typeof window.TightCoilSector?._renderFiiDiiView === "function") {
       return window.TightCoilSector._renderFiiDiiView(host, opts);
     }

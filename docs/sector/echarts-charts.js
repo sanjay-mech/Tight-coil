@@ -176,11 +176,10 @@
     el.innerHTML = `<div class="empty-state-box ec-empty-box"><strong>${esc(title)}</strong><div>${esc(msg)}</div></div>`;
   }
 
-  function showError(el, title, msg, onRetry, onLegacy) {
+  function showError(el, title, msg, onRetry) {
     if (!el) return;
-    el.innerHTML = `<div class="empty-state-box ec-empty-box"><strong>${esc(title)}</strong><div>${esc(msg)}</div><div class="ec-state-actions">${onRetry ? `<button type="button" class="press btn-sm" data-ec-retry="1">Retry</button>` : ""}${onLegacy ? `<button type="button" class="press btn-sm" data-ec-legacy="1">Use Legacy Chart</button>` : ""}</div></div>`;
+    el.innerHTML = `<div class="empty-state-box ec-empty-box"><strong>${esc(title)}</strong><div>${esc(msg)}</div><div class="ec-state-actions">${onRetry ? `<button type="button" class="press btn-sm" data-ec-retry="1">Retry</button>` : ""}</div></div>`;
     if (onRetry) el.querySelector("[data-ec-retry]")?.addEventListener("click", onRetry);
-    if (onLegacy) el.querySelector("[data-ec-legacy]")?.addEventListener("click", onLegacy);
   }
 
   function labelColorForVal(v, isLight) {
@@ -642,7 +641,6 @@
   async function mountRotationRRG(hostEl, data, opts) {
     if (!hostEl) return null;
     const onSelectSector = opts && opts.onSelectSector;
-    const onSwitchLegacy = opts && opts.onSwitchLegacy;
     const hasIndustries = Boolean(data && (data.industries_weekly || data.industries_daily));
 
     const st = {
@@ -680,10 +678,6 @@
           <div class="seg-group" id="ecRrgModeTabs" role="group" aria-label="RRG timeframe">
             <button type="button" class="press seg-btn${st.mode === "weekly" ? " active" : ""}" data-rrg-mode="weekly">Weekly</button>
             <button type="button" class="press seg-btn${st.mode === "daily" ? " active" : ""}" data-rrg-mode="daily">Daily</button>
-          </div>
-          <div class="seg-group" role="group" aria-label="RRG renderer">
-            <button type="button" class="press seg-btn active" data-rrg-eng="echarts">ECharts</button>
-            <button type="button" class="press seg-btn" data-rrg-eng="legacy">Legacy</button>
           </div>
           <button type="button" class="press btn-sm" id="ecRrgToggleAllBtn">Hide all</button>
         </div>
@@ -744,7 +738,7 @@
     try {
       await ensureECharts();
     } catch (err) {
-      showError(chartEl, "Couldn't load ECharts", err.message || "Script load failed", () => mountRotationRRG(hostEl, data, opts), onSwitchLegacy);
+      showError(chartEl, "Couldn't load ECharts", err.message || "Script load failed", () => mountRotationRRG(hostEl, data, opts));
       return { destroy: () => { stopPlayback(); disposeView("rotation"); }, redraw: () => {} };
     }
     if (!document.body.contains(chartEl)) return { destroy: () => { stopPlayback(); disposeView("rotation"); }, redraw: () => {} };
@@ -974,11 +968,6 @@
       else names.forEach((n) => st.hiddenSet.add(n));
       renderOption();
     });
-    hostEl.querySelector('[data-rrg-eng="legacy"]')?.addEventListener("click", () => {
-      stopPlayback();
-      disposeView("rotation");
-      if (typeof onSwitchLegacy === "function") onSwitchLegacy();
-    });
 
     renderOption();
     return { redraw: renderOption, destroy: () => { stopPlayback(); disposeView("rotation"); } };
@@ -1001,12 +990,11 @@
     }
 
     const windowDays = (opts && opts.windowDays != null && Number.isFinite(Number(opts.windowDays))) ? Number(opts.windowDays) : 30;
-    const onLegacy = opts && opts.onSwitchLegacy;
     showLoading(el, `Loading Apache ECharts v${ECHARTS_VERSION}…`);
     try {
       await ensureECharts();
     } catch (err) {
-      showError(el, "Couldn't load ECharts", err.message || "Script load failed", () => mountFiiDiiFlow(el, cashHist, opts), onLegacy);
+      showError(el, "Couldn't load ECharts", err.message || "Script load failed", () => mountFiiDiiFlow(el, cashHist, opts));
       return;
     }
     if (!document.body.contains(el)) return;
@@ -1077,12 +1065,11 @@
       showEmpty(el, "Not enough OI sessions", "Need at least 2 sessions of Participant OI history.");
       return;
     }
-    const onLegacy = opts && opts.onSwitchLegacy;
     showLoading(el, `Loading Apache ECharts v${ECHARTS_VERSION}…`);
     try {
       await ensureECharts();
     } catch (err) {
-      showError(el, "Couldn't load ECharts", err.message || "Script load failed", () => mountFiiDiiOi(el, oiHistory, opts), onLegacy);
+      showError(el, "Couldn't load ECharts", err.message || "Script load failed", () => mountFiiDiiOi(el, oiHistory, opts));
       return;
     }
     if (!document.body.contains(el)) return;
