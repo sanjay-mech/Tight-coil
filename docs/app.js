@@ -3225,7 +3225,8 @@
   function renderChartWithKLine(payload, tfData, container) {
     const sec = document.getElementById("chartInspectorSection");
     const drawerOpen = Boolean(sec && sec.classList.contains("inspector-drawer-open"));
-    const shouldLoad = drawerOpen || state.chartExpanded;
+    const inlineVisible = Boolean(sec && !sec.classList.contains("hidden"));
+    const shouldLoad = drawerOpen || state.chartExpanded || state.inspectorViewed || inlineVisible;
     const ev = tfData.eval;
     const lastC = tfData.candles[tfData.candles.length - 1];
 
