@@ -26,6 +26,9 @@
   let activePvByTs = new Map();
   let activeLastBar = null;
   let activePrevBar = null;
+  let activeHoverBar = null;
+  let activePvEl = null;
+  let activePvMeta = null;
   let activeOnHud = null;
   let activeOnPv = null;
   let activeOnDrawToolChange = null;
@@ -215,6 +218,61 @@
             realFrom,
             realTo,
             realRange: Math.max(realTo - realFrom, 1e-6),
+            displayFrom: from,
+            displayTo: to,
+            displayRange: to - from,
+          };
+        },
+      });
+
+      // Outlier-aware Y-axis for Simple Volume so one huge HVQ/HVY spike
+      // doesn't flatten normal volume bars into invisible 2px slivers.
+      kc.registerYAxis({
+        name: "tc_vol_axis",
+        minSpan: function () { return 1; },
+        valueToRealValue: function (value) { return Number(value) || 0; },
+        realValueToValue: function (realValue) { return Number(realValue) || 0; },
+        realValueToDisplayValue: function (realValue) { return Number(realValue) || 0; },
+        displayValueToRealValue: function (displayValue) { return Number(displayValue) || 0; },
+        displayValueToText: function (value) { return fmtVolCompact(value); },
+        createRange: function (params) {
+          const d = (params && params.defaultRange) || { from: 0, to: 100 };
+          const rawTo = Math.max(Number(d.to) || 1, 1);
+          const ch = params && params.chart;
+          let cappedTo = rawTo;
+          try {
+            if (ch && typeof ch.getDataList === "function" && typeof ch.getVisibleRange === "function") {
+              const list = ch.getDataList() || [];
+              const vr = ch.getVisibleRange() || { from: 0, to: list.length - 1 };
+              const f = Math.max(0, Math.floor(vr.from || 0));
+              const t = Math.min(list.length - 1, Math.ceil(vr.to != null ? vr.to : list.length - 1));
+              const vols = [];
+              for (let i = f; i <= t; i += 1) {
+                const v = Number((list[i] && list[i].volume) || 0);
+                if (v > 0) vols.push(v);
+              }
+              if (vols.length >= 12) {
+                vols.sort(function (a, b) { return a - b; });
+                const p92 = vols[Math.min(vols.length - 1, Math.floor(vols.length * 0.92))];
+                const p50 = vols[Math.floor(vols.length * 0.5)];
+                const smartCap = Math.max(p92 * 1.4, p50 * 2.8, 1);
+                if (smartCap < rawTo * 0.85) {
+                  cappedTo = smartCap;
+                }
+              }
+            }
+          } catch (_) {
+            cappedTo = rawTo;
+          }
+          const from = 0;
+          const to = Math.max(cappedTo, 1);
+          return {
+            from,
+            to,
+            range: to - from,
+            realFrom: from,
+            realTo: to,
+            realRange: to - from,
             displayFrom: from,
             displayTo: to,
             displayRange: to - from,
@@ -459,7 +517,9 @@
           const yRaw = yAxis.convertToPixel(r.vol);
           if (!Number.isFinite(xRaw) || !Number.isFinite(yRaw)) continue;
           if (xRaw < 4 || xRaw > bounding.width - 4) continue;
+          const clipped = yRaw < 0;
           const dotY = Math.max(14, Math.min(bounding.height - 6, yRaw - 5));
+          const label = clipped ? `${r._pvMarker.text} ${fmtVolCompact(r.vol)}` : r._pvMarker.text;
           // Avoid colliding with top-left "VOL" legend text on narrow mobile screens
           const nearLegend = xRaw < 95 && dotY < 26;
           ctx.fillStyle = r._pvMarker.color;
@@ -468,10 +528,10 @@
           ctx.fill();
           if (nearLegend) {
             ctx.textAlign = "left";
-            ctx.fillText(r._pvMarker.text, xRaw + 6, Math.min(bounding.height - 2, dotY + 4));
+            ctx.fillText(label, xRaw + 6, Math.min(bounding.height - 2, dotY + 4));
           } else {
             ctx.textAlign = "center";
-            ctx.fillText(r._pvMarker.text, xRaw, Math.max(9, dotY - 4));
+            ctx.fillText(label, xRaw, Math.max(9, dotY - 4));
           }
         }
         ctx.restore();
@@ -1150,6 +1210,9 @@
     activePvByTs = new Map();
     activeLastBar = null;
     activePrevBar = null;
+    activeHoverBar = null;
+    activePvEl = null;
+    activePvMeta = null;
     activeDataLen = 0;
     if (typeof activeOnDrawToolChange === "function") activeOnDrawToolChange(null);
   }
@@ -1350,7 +1413,7 @@
 
     const extraPanes = (opts.showMacd && bars.length >= 26 ? 1 : 0) + (opts.showAtr && !activeCloseOnly && bars.length >= 15 ? 1 : 0);
     if (extraPanes > 0) {
-      container.style.height = `${Math.min(720, 490 + extraPanes * 95)}px`;
+      container.style.height = `${Math.min(760, 530 + extraPanes * 95)}px`;
     } else {
       container.style.height = "";
     }
@@ -1441,13 +1504,16 @@
           pocketVol: Boolean(opts.showPocketVol),
           showSma: pvOpts.showSma !== false,
           exclCurrent: pvOpts.exclCurrent !== false,
+          metric: pvOpts.metric === "buzz" ? "buzz" : "rvol",
+          isLight: Boolean(pal.isLight),
           upColor: pal.upVol,
           downColor: pal.downVol,
           mutedColor: pal.mutedVol,
         },
         styles: { lines: [{ color: pal.volSma, size: 1.2, style: "dashed", dashedValue: [4, 3] }] },
       }, false);
-      try { chart.setPaneOptions({ id: VOL_PANE_ID, height: 74, minHeight: 46 }); } catch (_) {}
+      try { chart.setPaneOptions({ id: VOL_PANE_ID, height: 124, minHeight: 72 }); } catch (_) {}
+      try { chart.overrideYAxis({ paneId: VOL_PANE_ID, name: "tc_vol_axis" }); } catch (_) {}
     }
 
     if (hasRsi) {
@@ -1478,19 +1544,110 @@
     restoreDrawings();
     applyRange(opts.rangeBars || 0);
 
+    // Live DOM in-pane pill strip aligned to the top-left of the Simple Volume pane
+    // Updates instantaneously on every candle hover (zero canvas repaints)
+    function fmtVolBadge(v) {
+      if (!Number.isFinite(v) || v <= 0) return "0";
+      if (v >= 1e7) return `${(v / 1e7).toFixed(2)} Cr`;
+      if (v >= 1e5) return `${(v / 1e5).toFixed(2)} L`;
+      if (v >= 1e3) return `${(v / 1e3).toFixed(1)} K`;
+      return String(Math.round(v));
+    }
+    function positionPvInPills() {
+      if (!activePvEl || !activeChart) return;
+      try {
+        const sz = activeChart.getSize(VOL_PANE_ID, "main");
+        if (!sz || !Number.isFinite(sz.top) || sz.width < 220) {
+          activePvEl.style.display = "none";
+          return;
+        }
+        activePvEl.style.display = "flex";
+        activePvEl.style.top = `${Math.round(sz.top + 20)}px`;
+        activePvEl.style.left = "8px";
+        activePvEl.style.maxWidth = `${Math.max(120, Math.round(sz.width - 16))}px`;
+      } catch (_) {
+        activePvEl.style.display = "none";
+      }
+    }
+    function renderPvInPills(bar) {
+      if (!activePvEl || !activePvMeta || !activePvMeta.enabled) return;
+      const target = bar || activeLastBar;
+      const stat = target ? activePvByTs.get(target.timestamp) : null;
+      if (!target || !stat) {
+        activePvEl.innerHTML = "";
+        return;
+      }
+      const isLight = activePvMeta.isLight;
+      const greyBg = isLight ? "rgba(100,116,139,0.14)" : "rgba(34,37,43,0.92)";
+      const greyFg = isLight ? "#334155" : "#e2e8f0";
+      const greenBg = isLight ? "rgba(218,243,234,0.95)" : "rgba(20,56,50,0.92)";
+      const greenFg = isLight ? "#0f766e" : "#5eead4";
+      const redBg = isLight ? "rgba(254,226,226,0.95)" : "rgba(69,26,28,0.92)";
+      const redFg = isLight ? "#991b1b" : "#fca5a5";
+      const chip = (txt, bg, fg) => `<span style="padding:1px 6px;border-radius:4px;background:${bg};color:${fg};white-space:nowrap;">${txt}</span>`;
+      const parts = [chip(`Vol ${fmtVolBadge(Number(target.volume || 0))}`, greyBg, greyFg)];
+      if (stat.avgValCr != null && Number.isFinite(stat.avgValCr)) {
+        const liq = stat.avgValCr >= 10;
+        parts.push(chip(`Avg ₹Vol: ${stat.avgValCr.toFixed(2)} Cr`, liq ? greenBg : greyBg, liq ? greenFg : greyFg));
+      }
+      if (activePvMeta.metric === "buzz") {
+        if (stat.buzzPct != null && Number.isFinite(stat.buzzPct)) {
+          const ok = stat.buzzPct >= 0;
+          parts.push(chip(`Buzz: ${stat.buzzPct > 0 ? "+" : ""}${Math.round(stat.buzzPct)}%`, ok ? greenBg : redBg, ok ? greenFg : redFg));
+        }
+      } else if (stat.rvolPct != null && Number.isFinite(stat.rvolPct)) {
+        const ok = stat.rvolPct >= 100;
+        parts.push(chip(`RVol: ${Math.round(stat.rvolPct)}%`, ok ? greenBg : redBg, ok ? greenFg : redFg));
+      }
+      activePvEl.innerHTML = parts.join("");
+      positionPvInPills();
+    }
+
+    if (hasVol && opts.showPocketVol) {
+      activePvMeta = {
+        enabled: true,
+        isLight: Boolean(pal.isLight),
+        metric: pvOpts.metric === "buzz" ? "buzz" : "rvol",
+      };
+      const pvDiv = document.createElement("div");
+      pvDiv.className = "tc-vol-inpills";
+      pvDiv.style.cssText = "position:absolute;z-index:8;pointer-events:none;display:none;align-items:center;gap:5px;flex-wrap:nowrap;overflow:hidden;font:700 9.5px 'JetBrains Mono',monospace;line-height:1.35;";
+      container.appendChild(pvDiv);
+      activePvEl = pvDiv;
+      renderPvInPills(activeLastBar);
+    }
+
     if (typeof activeOnHud === "function") activeOnHud(activeLastBar, activePrevBar);
     if (typeof activeOnPv === "function") activeOnPv(opts.showPocketVol && !activeCloseOnly ? activePvByTs.get(activeLastBar.timestamp) : null);
 
     activeCrosshairCb = function (payloadEvt) {
-      const k = payloadEvt && payloadEvt.kLineData;
+      let k = (payloadEvt && payloadEvt.kLineData) || null;
+      if (!k && payloadEvt && Number.isFinite(payloadEvt.x) && typeof chart.convertFromPixel === "function") {
+        try {
+          const pt = chart.convertFromPixel([{ x: payloadEvt.x }], { paneId: payloadEvt.paneId || "candle_pane", absolute: false });
+          const info = Array.isArray(pt) ? pt[0] : pt;
+          if (info && Number.isFinite(info.dataIndex)) {
+            const idx = Math.max(0, Math.min(bars.length - 1, Math.round(info.dataIndex)));
+            k = bars[idx] || null;
+          } else if (info && Number.isFinite(info.timestamp)) {
+            const hitTs = activeBarsByTs.get(info.timestamp);
+            k = hitTs ? hitTs.b : null;
+          }
+        } catch (_) {}
+      }
       if (!k || !Number.isFinite(k.timestamp)) {
+        activeHoverBar = null;
         if (typeof activeOnHud === "function") activeOnHud(activeLastBar, activePrevBar);
         if (typeof activeOnPv === "function") activeOnPv(opts.showPocketVol && !activeCloseOnly ? activePvByTs.get(activeLastBar.timestamp) : null);
+        renderPvInPills(activeLastBar);
         return;
       }
       const hit = activeBarsByTs.get(k.timestamp);
+      const targetBar = hit ? hit.b : k;
+      activeHoverBar = targetBar;
       if (hit && typeof activeOnHud === "function") activeOnHud(hit.b, hit.prev);
-      if (typeof activeOnPv === "function") activeOnPv(opts.showPocketVol && !activeCloseOnly ? activePvByTs.get(k.timestamp) : null);
+      if (typeof activeOnPv === "function") activeOnPv(opts.showPocketVol && !activeCloseOnly ? activePvByTs.get(targetBar.timestamp) : null);
+      renderPvInPills(targetBar);
     };
     chart.subscribeAction("onCrosshairChange", activeCrosshairCb);
 
@@ -1498,7 +1655,7 @@
       let rafId = 0;
       activeRo = new ResizeObserver(() => {
         if (rafId) cancelAnimationFrame(rafId);
-        rafId = requestAnimationFrame(() => { rafId = 0; resize(); });
+        rafId = requestAnimationFrame(() => { rafId = 0; resize(); positionPvInPills(); });
       });
       activeRo.observe(container);
     }

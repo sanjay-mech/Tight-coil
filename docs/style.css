@@ -9603,7 +9603,7 @@ body.is-chart-expanded {
 }
 
 .chart-canvas:has(.kline-host) {
-  height: 490px;
+  height: 530px;
 }
 
 .kline-draw-tools {

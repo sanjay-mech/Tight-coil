@@ -375,58 +375,100 @@
           ${renderMcapPie(d.peers)}
         </div>
 
-        <div class="fd-tw">
-          <table class="fd-tb">
+        <div class="fd-tw fd-tw-peers">
+          <table class="fd-tb fd-tb-peers">
             <thead>
+              <tr class="fd-grp-row">
+                <th colspan="4" class="fd-grp fd-grp-peer">Peer</th>
+                <th colspan="5" class="fd-grp fd-grp-qtr">Quarterly Momentum</th>
+                <th colspan="2" class="fd-grp fd-grp-fy">Full Year</th>
+                <th colspan="3" class="fd-grp fd-grp-qual">Quality &amp; Scale</th>
+              </tr>
               <tr>
-                <th>Rank</th>
-                <th>Company</th>
-                <th>Score</th>
-                <th>Quarter</th>
-                <th>Sales YoY (qtr)</th>
-                <th>Sales growth chg</th>
-                <th>PAT YoY (qtr)</th>
-                <th>Op. leverage</th>
-                <th>Margin expanding?</th>
-                <th>Sales YoY FY</th>
-                <th>PAT YoY FY</th>
-                <th>ROE trend</th>
-                <th>Guidance?</th>
-                <th class="r">Mcap (&#8377; cr)</th>
+                <th class="c col-rank">Rank</th>
+                <th class="col-co">Company</th>
+                <th class="r col-score" title="Weighted peer-relative score (0–100)">Score</th>
+                <th class="c col-qtr">Quarter</th>
+                <th class="r fd-bdr-l" title="Quarterly Sales YoY growth (%)">Sales YoY</th>
+                <th class="r" title="Acceleration in quarterly sales growth (percentage points)">Growth chg</th>
+                <th class="r" title="Quarterly PAT YoY growth (%)">PAT YoY</th>
+                <th class="r" title="Operating leverage (PAT YoY minus Sales YoY in percentage points)">Op. lev</th>
+                <th class="c" title="Operating margin expansion vs year-ago quarter">Margin</th>
+                <th class="r fd-bdr-l" title="Full-year Sales YoY growth (%)">Sales FY</th>
+                <th class="r" title="Full-year PAT YoY growth (%)">PAT FY</th>
+                <th class="c fd-bdr-l" title="Return on equity trend &amp; latest level">ROE</th>
+                <th class="c" title="Management guidance raised in latest transcript">Guide</th>
+                <th class="r">Mcap (&#8377; Cr)</th>
               </tr>
             </thead>
             <tbody>
               ${(d.peers || []).map((p) => {
+                const rankNum = Number(p.rank);
+                const rankCls = rankNum === 1 ? "r1" : rankNum === 2 ? "r2" : rankNum === 3 ? "r3" : "";
+                const scoreVal = p.score != null && !Number.isNaN(Number(p.score)) ? Number(p.score) : null;
+                const scorePct = scoreVal != null ? Math.max(4, Math.min(100, scoreVal)) : 0;
+                const scoreTone = scoreVal == null ? "m" : scoreVal >= 50 ? "g" : scoreVal >= 30 ? "y" : "r";
+
+                const valChip = (txt, tone, sub) => {
+                  if (txt == null) return `<span class="fd-v m">–</span>`;
+                  const cls = tone === "g" ? "g" : tone === "r" ? "r" : tone === "y" ? "y" : "m";
+                  return `<span class="fd-v ${cls}">${esc(txt)}</span>${sub ? `<small class="fd-v-sub">${esc(sub)}</small>` : ""}`;
+                };
+                const pctCell = (v, note) => {
+                  const t = fmtPctText(v);
+                  if (t == null) return valChip(null, "m");
+                  const n = Number(v);
+                  return valChip(t, n > 0 ? "g" : n < 0 ? "r" : "m", note);
+                };
+
                 const chgTxt = p.growth_accel_pp != null ? `${p.growth_accel_pp > 0 ? "+" : ""}${p.growth_accel_pp.toFixed(1)} pts` : null;
-                const chgTone = p.growth_accel_pp == null ? "" : p.growth_accel_pp > 0 ? "g" : p.growth_accel_pp < 0 ? "r" : "";
+                const chgTone = p.growth_accel_pp == null ? "m" : p.growth_accel_pp > 0 ? "g" : p.growth_accel_pp < 0 ? "r" : "m";
+
                 const levLbl = p.operating_leverage_label === "Turnaround" ? "TURNAROUND" : null;
                 const levTxt = levLbl || (p.operating_leverage_pp != null ? `${p.operating_leverage_pp > 0 ? "+" : ""}${p.operating_leverage_pp.toFixed(1)} pts` : null);
-                const levTone = levLbl ? "g" : p.operating_leverage_pp == null ? "" : p.operating_leverage_pp > 0 ? "g" : p.operating_leverage_pp < 0 ? "r" : "";
+                const levTone = levLbl ? "g" : p.operating_leverage_pp == null ? "m" : p.operating_leverage_pp > 0 ? "g" : p.operating_leverage_pp < 0 ? "r" : "m";
+
                 const meLbl = p.margin_expanding_label ? String(p.margin_expanding_label).toUpperCase() : null;
-                const meTxt = meLbl ? `${meLbl}${p.margin_diff_pp != null ? ` (${p.margin_diff_pp > 0 ? "+" : ""}${p.margin_diff_pp.toFixed(1)} pts)` : ""}` : null;
-                const meTone = meLbl === "YES" ? "g" : meLbl === "NO" ? "r" : "";
+                const meTone = meLbl === "YES" ? "g" : meLbl === "NO" ? "r" : "m";
+                const meDiff = p.margin_diff_pp != null ? `${p.margin_diff_pp > 0 ? "+" : ""}${p.margin_diff_pp.toFixed(1)} pts` : null;
+                const meHtml = meLbl
+                  ? `<span class="fd-dual ${meTone}"><b>${meLbl === "YES" ? "▲" : meLbl === "NO" ? "▼" : ""} ${esc(meLbl)}</b>${meDiff ? `<em>${esc(meDiff)}</em>` : ""}</span>`
+                  : `<span class="fd-v m">–</span>`;
+
                 const patIsTurnaround = p.pat_yoy_note && /loss.*profit/i.test(p.pat_yoy_note);
+                const patHtml = patIsTurnaround ? `<span class="fd-badge g">TURNAROUND</span>` : pctCell(p.pat_yoy_pct, p.pat_yoy_note);
+
                 const roeT = p.roe_trend_label ? String(p.roe_trend_label).toUpperCase() : null;
-                const roeTxt = roeT ? `${roeT}${p.roe_pct != null ? ` (${p.roe_pct.toFixed(1)}%)` : ""}` : (p.roe_pct != null ? `${p.roe_pct.toFixed(1)}%` : null);
-                const roeTone = roeT === "UP" ? "g" : roeT === "DOWN" ? "r" : "";
-                const gT = p.guidance_label && p.guidance_label !== "Not clear" ? String(p.guidance_label).toUpperCase() : "–";
-                const gTone = gT === "YES" ? "g" : gT === "NO" ? "r" : "";
+                const roeTone = roeT === "UP" ? "g" : roeT === "DOWN" ? "r" : "m";
+                const roeHtml = roeT || p.roe_pct != null
+                  ? `<span class="fd-dual ${roeTone}">${roeT ? `<b>${roeT === "UP" ? "▲" : roeT === "DOWN" ? "▼" : ""} ${esc(roeT)}</b>` : ""}${p.roe_pct != null ? `<em>${esc(p.roe_pct.toFixed(1))}%</em>` : ""}</span>`
+                  : `<span class="fd-v m">–</span>`;
+
+                const gT = p.guidance_label && p.guidance_label !== "Not clear" ? String(p.guidance_label).toUpperCase() : null;
+                const gTone = gT === "YES" ? "g" : gT === "NO" ? "r" : "m";
+                const gHtml = gT ? `<span class="fd-badge ${gTone}">${esc(gT)}</span>` : `<span class="fd-v m">–</span>`;
+
                 return `
-                  <tr class="${p.is_target ? "me" : ""}" data-fn-pick="${esc(p.symbol)}" title="Open ${esc(p.symbol)}">
-                    <td><b>#${esc(p.rank)}</b></td>
-                    <td class="co"><b>${esc(p.symbol)}</b><span>${esc(p.name || p.symbol)}</span></td>
-                    <td><b>${p.score != null ? p.score : "–"}</b></td>
-                    <td>${esc(p.latest_quarter || "–")}</td>
-                    <td>${fmtPctPill(p.sales_yoy_pct, p.sales_yoy_note)}</td>
-                    <td>${chgTxt ? pill(chgTxt, chgTone) : pill("–", "")}</td>
-                    <td>${patIsTurnaround ? pill("TURNAROUND", "g") : fmtPctPill(p.pat_yoy_pct, p.pat_yoy_note)}</td>
-                    <td>${levTxt ? pill(levTxt, levTone) : pill("–", "")}</td>
-                    <td>${meTxt ? pill(meTxt, meTone) : pill("–", "")}</td>
-                    <td>${fmtPctPill(p.fy_sales_yoy_pct)}</td>
-                    <td>${fmtPctPill(p.fy_pat_yoy_pct, p.fy_pat_yoy_note)}</td>
-                    <td>${roeTxt ? pill(roeTxt, roeTone) : pill("–", "")}</td>
-                    <td>${pill(gT, gTone)}</td>
-                    <td class="r fd-mono">${esc(fmtCrPlain(p.market_cap_cr))}</td>
+                  <tr class="${p.is_target ? "me" : ""}" data-fn-pick="${esc(p.symbol)}" title="Open ${esc(p.symbol)} — ${esc(p.name || p.symbol)}">
+                    <td class="c col-rank"><span class="fd-rk-b ${rankCls}">#${esc(p.rank)}</span></td>
+                    <td class="co col-co"><b>${esc(p.symbol)}${p.is_target ? ` <i class="fd-me-dot" title="Selected stock">VIEWING</i>` : ""}</b><span title="${esc(p.name || p.symbol)}">${esc(p.name || p.symbol)}</span></td>
+                    <td class="r col-score">
+                      <div class="fd-sc-cell ${scoreTone}">
+                        <b>${scoreVal != null ? esc(scoreVal) : "–"}</b>
+                        ${scoreVal != null ? `<span class="fd-sc-track"><i style="width:${scorePct}%"></i></span>` : ""}
+                      </div>
+                    </td>
+                    <td class="c col-qtr"><span class="fd-qtr">${esc(p.latest_quarter || "–")}</span></td>
+                    <td class="r fd-bdr-l">${pctCell(p.sales_yoy_pct, p.sales_yoy_note)}</td>
+                    <td class="r">${valChip(chgTxt, chgTone)}</td>
+                    <td class="r">${patHtml}</td>
+                    <td class="r">${valChip(levTxt, levTone)}</td>
+                    <td class="c">${meHtml}</td>
+                    <td class="r fd-bdr-l">${pctCell(p.fy_sales_yoy_pct)}</td>
+                    <td class="r">${pctCell(p.fy_pat_yoy_pct, p.fy_pat_yoy_note)}</td>
+                    <td class="c fd-bdr-l">${roeHtml}</td>
+                    <td class="c">${gHtml}</td>
+                    <td class="r fd-mono fd-mcap">${esc(fmtCrPlain(p.market_cap_cr))}</td>
                   </tr>`;
               }).join("")}
             </tbody>
