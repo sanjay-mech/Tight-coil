@@ -172,7 +172,7 @@
     if (window.klinecharts && window.TightCoilKLine) return Promise.resolve();
     if (klineLoadPromise) return klineLoadPromise;
     klineLoadPromise = loadScriptOnce("vendor/klinecharts-10.1.2.min.js")
-      .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229i"))
+      .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229j"))
       .catch((err) => {
         klineLoadPromise = null;
         throw err;
@@ -643,7 +643,7 @@
     const upCol = isLight ? "#16A34A" : "#26A69A";
     const dnCol = isLight ? "#DC2626" : "#EF5350";
 
-    const chartH = state.chartExpanded ? 580 : (window.innerWidth <= 760 ? 340 : 480);
+    const chartH = state.chartExpanded ? 580 : (window.innerWidth <= 760 ? 360 : 480);
     chartEl.style.height = chartH + "px";
 
     const tsOf = (b) => (is1h ? (b.time || b.date) : b.date);

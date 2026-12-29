@@ -1419,6 +1419,7 @@
     }
 
     container.innerHTML = "";
+    container.style.position = "relative";
     const chartEl = document.createElement("div");
     chartEl.className = "kline-host";
     chartEl.style.width = "100%";
@@ -1512,7 +1513,8 @@
         },
         styles: { lines: [{ color: pal.volSma, size: 1.2, style: "dashed", dashedValue: [4, 3] }] },
       }, false);
-      try { chart.setPaneOptions({ id: VOL_PANE_ID, height: 124, minHeight: 72 }); } catch (_) {}
+      const isNarrow = (container.clientWidth > 0 && container.clientWidth <= 480) || window.innerWidth <= 760;
+      try { chart.setPaneOptions({ id: VOL_PANE_ID, height: isNarrow ? 96 : 124, minHeight: isNarrow ? 60 : 72 }); } catch (_) {}
       try { chart.overrideYAxis({ paneId: VOL_PANE_ID, name: "tc_vol_axis" }); } catch (_) {}
     }
 
@@ -1523,7 +1525,8 @@
         extendData: { refColor: pal.rsiRef, textColor: pal.muted },
         styles: { lines: [{ color: pal.rsi, size: 1.5, style: "solid" }] },
       }, false);
-      try { chart.setPaneOptions({ id: RSI_PANE_ID, height: 80, minHeight: 52 }); } catch (_) {}
+      const isNarrowRsi = (container.clientWidth > 0 && container.clientWidth <= 480) || window.innerWidth <= 760;
+      try { chart.setPaneOptions({ id: RSI_PANE_ID, height: isNarrowRsi ? 64 : 80, minHeight: isNarrowRsi ? 46 : 52 }); } catch (_) {}
     }
 
     if (opts.showMacd && bars.length >= 26) {
@@ -1557,7 +1560,8 @@
       if (!activePvEl || !activeChart) return;
       try {
         const sz = activeChart.getSize(VOL_PANE_ID, "main");
-        if (!sz || !Number.isFinite(sz.top) || sz.width < 220) {
+        // Hide in-pane pills on narrow mobile plots where #pocketVolStrip / #ipobPvStrip already sits cleanly below
+        if (!sz || !Number.isFinite(sz.top) || sz.width < 360) {
           activePvEl.style.display = "none";
           return;
         }

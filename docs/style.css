@@ -9767,8 +9767,28 @@ body.is-chart-expanded {
 }
 
 @media (max-width: 960px) {
+  .inspector-pane.inspector-drawer-open {
+    display: block !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .inspector-pane.inspector-drawer-open .inspector-card {
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
   .inspector-pane.inspector-drawer-open .chart-canvas {
-    height: 430px;
+    height: 410px;
+  }
+  .inspector-pane.inspector-drawer-open .inspector-head,
+  .inspector-pane.inspector-drawer-open .sec-head {
+    position: static !important;
+  }
+  .kline-host {
+    touch-action: pan-y pinch-zoom;
+  }
+  .chart-canvas:has(.kline-host) {
+    height: 420px;
   }
   .kline-draw-tools {
     margin-inline-start: 0;
