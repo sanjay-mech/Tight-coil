@@ -1257,28 +1257,73 @@
     if (typeof activeOnDrawToolChange === "function") activeOnDrawToolChange(null);
   }
 
+  function compositeContainerCanvases(bg) {
+    if (!activeContainer) return null;
+    const hostRect = activeContainer.getBoundingClientRect();
+    if (!hostRect || hostRect.width < 10 || hostRect.height < 10) return null;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const out = document.createElement("canvas");
+    out.width = Math.round(hostRect.width * dpr);
+    out.height = Math.round(hostRect.height * dpr);
+    const ctx = out.getContext("2d");
+    if (!ctx) return null;
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = bg || "#171716";
+    ctx.fillRect(0, 0, hostRect.width, hostRect.height);
+    const canvases = activeContainer.querySelectorAll("canvas");
+    let drew = 0;
+    canvases.forEach((cv) => {
+      if (!cv || cv.width === 0 || cv.height === 0) return;
+      const r = cv.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      try {
+        ctx.drawImage(cv, r.left - hostRect.left, r.top - hostRect.top, r.width, r.height);
+        drew += 1;
+      } catch (_) {}
+    });
+    if (!drew) return null;
+    return out;
+  }
+
   function getPictureDataUrl() {
-    if (!activeChart || typeof activeChart.getConvertPictureUrl !== "function") return null;
     const bg = (activePal && activePal.bg) || "#171716";
-    try { return activeChart.getConvertPictureUrl(true, "png", bg); } catch (_) { return null; }
+    if (activeChart && typeof activeChart.getConvertPictureUrl === "function") {
+      try {
+        const url = activeChart.getConvertPictureUrl(true, "png", bg);
+        if (url && url.startsWith("data:image/")) return url;
+      } catch (err) {
+        try { console.warn("KLineChart getConvertPictureUrl failed, using canvas compositor:", err); } catch (_) {}
+      }
+    }
+    try {
+      const comp = compositeContainerCanvases(bg);
+      return comp ? comp.toDataURL("image/png") : null;
+    } catch (err) {
+      try { console.warn("Canvas composite export failed:", err); } catch (_) {}
+      return null;
+    }
   }
 
   function takeScreenshotCanvas() {
     return new Promise((resolve) => {
+      const bg = (activePal && activePal.bg) || "#171716";
       const url = getPictureDataUrl();
-      if (!url) { resolve(null); return; }
+      if (!url) {
+        resolve(compositeContainerCanvases(bg));
+        return;
+      }
       const img = new Image();
       img.onload = () => {
         const cv = document.createElement("canvas");
         cv.width = img.naturalWidth || img.width || 1200;
         cv.height = img.naturalHeight || img.height || 640;
         const c = cv.getContext("2d");
-        c.fillStyle = (activePal && activePal.bg) || "#171716";
+        c.fillStyle = bg;
         c.fillRect(0, 0, cv.width, cv.height);
         c.drawImage(img, 0, 0);
         resolve(cv);
       };
-      img.onerror = () => resolve(null);
+      img.onerror = () => resolve(compositeContainerCanvases(bg));
       img.src = url;
     });
   }

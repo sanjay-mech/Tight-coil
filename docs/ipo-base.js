@@ -177,7 +177,7 @@
     if (window.klinecharts && window.TightCoilKLine) return Promise.resolve();
     if (klineLoadPromise) return klineLoadPromise;
     klineLoadPromise = loadScriptOnce("vendor/klinecharts-10.1.2.min.js")
-      .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229k"))
+      .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229l"))
       .catch((err) => {
         klineLoadPromise = null;
         throw err;
