@@ -4356,11 +4356,19 @@
             <button type="button" class="press btn-sm" data-fs-tf="1w">W</button>
           </div>
           <div class="fs-tb-right">
+            <button type="button" class="press btn-sm" id="fsShotBtn" title="Download chart PNG screenshot">Save Chart</button>
+            <button type="button" class="press btn-sm share-card-btn" id="fsShareCardBtn" title="Download branded @tradematricx setup card PNG">Export Card</button>
             <a class="fs-tv-link" id="fsTvLink" href="#" target="_blank" rel="noopener noreferrer">Live in TradingView &#8599;</a>
             <button type="button" class="fs-collapse-btn" id="fsCollapseBtn" title="Exit expanded view (Esc)">Collapse &times;</button>
           </div>
         `;
         card.insertBefore(bar, card.firstChild);
+        bar.querySelector("#fsShotBtn")?.addEventListener("click", () => {
+          document.getElementById("shotBtn")?.click();
+        });
+        bar.querySelector("#fsShareCardBtn")?.addEventListener("click", () => {
+          exportShareCardPng();
+        });
         bar.querySelector("#fsCollapseBtn")?.addEventListener("click", () => setChartExpanded(false));
         bar.querySelectorAll("[data-fs-tf]").forEach((tb) => {
           tb.addEventListener("click", () => {
