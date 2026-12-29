@@ -102,12 +102,24 @@
       return;
     }
 
+    const officialResultSyms = new Set();
+    d.groups.forEach((g) => {
+      (g.events || []).forEach((ev) => {
+        if (ev.type === "results" && ev.source === "nse_event_calendar") {
+          officialResultSyms.add(String(ev.symbol || "").toUpperCase());
+        }
+      });
+    });
+
     const symQ = String(state.symbolFilter || "").trim().toUpperCase();
     const starred = getStarred();
     const filteredGroups = d.groups
       .map((g) => {
         const evs = (g.events || []).filter((ev) => {
           const evSym = String(ev.symbol || "").toUpperCase();
+          if (ev.type === "results" && ev.source === "earnings_cache" && officialResultSyms.has(evSym)) {
+            return false;
+          }
           if (symQ) return evSym === symQ;
           if (ev.type === "results" && !state.showResults) return false;
           if (ev.type === "lockin" && !state.showLockin) return false;

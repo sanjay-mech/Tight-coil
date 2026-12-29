@@ -154,6 +154,23 @@ def build_events_payload(
         for raw_d in vals:
             _add(sym, _parse_iso_date(raw_d), "lockin", "verified_lockin", "Anchor lock-in expiry")
 
+    # Prefer official NSE board meeting / event calendar results dates over estimated Yahoo cache dates
+    official_result_syms = {
+        e["symbol"]
+        for e in raw_events
+        if e.get("type") == "results" and e.get("source") == "nse_event_calendar"
+    }
+    if official_result_syms:
+        raw_events = [
+            e
+            for e in raw_events
+            if not (
+                e.get("type") == "results"
+                and e.get("source") == "earnings_cache"
+                and e["symbol"] in official_result_syms
+            )
+        ]
+
     # Sort chronologically; within each date put F&O events first, then lock-in, then symbol
     raw_events.sort(key=lambda e: (e["date"], 0 if e.get("is_fno") else 1, 0 if e["type"] == "lockin" else 1, e["symbol"]))
 
