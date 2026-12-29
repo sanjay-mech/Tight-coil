@@ -4363,11 +4363,26 @@
           </div>
         `;
         card.insertBefore(bar, card.firstChild);
-        bar.querySelector("#fsShotBtn")?.addEventListener("click", () => {
-          document.getElementById("shotBtn")?.click();
+        bar.querySelector("#fsShotBtn")?.addEventListener("click", (e) => {
+          const btn = e.currentTarget;
+          const ok = exportChartPng();
+          if (btn) {
+            const orig = btn.textContent;
+            btn.textContent = ok ? "Saved ✓" : "Failed";
+            setTimeout(() => { btn.textContent = orig; }, 1600);
+          }
         });
-        bar.querySelector("#fsShareCardBtn")?.addEventListener("click", () => {
-          exportShareCardPng();
+        bar.querySelector("#fsShareCardBtn")?.addEventListener("click", async (e) => {
+          const btn = e.currentTarget;
+          const orig = btn ? btn.textContent : "";
+          if (btn) btn.textContent = "Exporting…";
+          try {
+            await exportShareCardPng();
+            if (btn) btn.textContent = "Exported ✓";
+          } catch (_) {
+            if (btn) btn.textContent = "Failed";
+          }
+          if (btn) setTimeout(() => { btn.textContent = orig; }, 1600);
         });
         bar.querySelector("#fsCollapseBtn")?.addEventListener("click", () => setChartExpanded(false));
         bar.querySelectorAll("[data-fs-tf]").forEach((tb) => {
@@ -4941,24 +4956,7 @@
     });
 
     document.getElementById("shotBtn").addEventListener("click", () => {
-      if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) {
-        announce("Open a chart first to export PNG");
-        return;
-      }
-      const dataUrl = window.TightCoilKLine.getPictureDataUrl();
-      if (!dataUrl) {
-        announce("Could not export chart PNG");
-        return;
-      }
-      const filename = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
-      const link = document.createElement("a");
-      link.download = filename;
-      link.href = dataUrl;
-      link.style.display = "none";
-      document.body.appendChild(link);
-      link.click();
-      setTimeout(() => link.remove(), 1500);
-      announce(`Exported ${filename}`);
+      exportChartPng();
     });
 
     document.getElementById("shareCardBtn")?.addEventListener("click", exportShareCardPng);
@@ -5381,6 +5379,28 @@
       const txt = modal.querySelector("#bkXCaptionBox")?.value || caption;
       navigator.clipboard?.writeText(txt).then(() => announce("Copied X/Twitter caption to clipboard")).catch(() => {});
     });
+  }
+
+  function exportChartPng() {
+    if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) {
+      announce("Open a chart first to export PNG");
+      return false;
+    }
+    const dataUrl = window.TightCoilKLine.getPictureDataUrl();
+    if (!dataUrl) {
+      announce("Could not export chart PNG");
+      return false;
+    }
+    const filename = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
+    const link = document.createElement("a");
+    link.download = filename;
+    link.href = dataUrl;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => link.remove(), 1500);
+    announce(`Exported ${filename}`);
+    return true;
   }
 
   async function captureExpandedChartScreenshot() {
