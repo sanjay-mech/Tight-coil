@@ -44,6 +44,7 @@ jobs:
             exit 1
           fi
           git fetch --depth=1 origin data
+          rm -rf docs/data/charts
           git checkout origin/data -- docs/data
           if [ ! -f docs/data/summary.json ]; then
             echo "::error::docs/data/summary.json is missing after checkout from origin/data"

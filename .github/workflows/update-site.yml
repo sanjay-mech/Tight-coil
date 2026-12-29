@@ -155,7 +155,13 @@ jobs:
               python export_site.py --output-dir docs/data --include-all-nse --timeframes 1w 1d 1h
             fi
           else
-            python export_site.py --output-dir docs/data --include-all-nse --timeframes 1w 1d 1h
+            hhmm=$(TZ='Asia/Kolkata' date +'%H%M')
+            if [ "$hhmm" -ge 1530 ]; then
+              echo "Post-close run (${hhmm} IST): forcing fresh daily OHLCV cache refresh for all stocks."
+              python export_site.py --output-dir docs/data --include-all-nse --timeframes 1w 1d 1h --refresh-cache
+            else
+              python export_site.py --output-dir docs/data --include-all-nse --timeframes 1w 1d 1h
+            fi
           fi
           echo "SNAPSHOT_ONLY=$SNAPSHOT_ONLY" >> "$GITHUB_ENV"
           if [ "$SNAPSHOT_ONLY" = "true" ]; then
@@ -236,6 +242,8 @@ jobs:
                 rm -rf ../wt_data/docs/data/ipo_base/*
                 cp -a docs/data/ipo_base/. ../wt_data/docs/data/ipo_base/
               fi
+              rm -rf ../wt_data/docs/data/charts
+              mkdir -p ../wt_data/docs/data/charts
               cp -a docs/data/charts/. ../wt_data/docs/data/charts/
               cp -a docs/data/lists/. ../wt_data/docs/data/lists/
               cp -a signals_log.csv ../wt_data/
@@ -250,7 +258,8 @@ jobs:
               if [ "${{ inputs.telegram_test }}" = "true" ]; then
                 git add docs/data/telegram_status.json || true
               else
-                git add docs/data/summary.json docs/data/charts docs/data/lists signals_log.csv
+                git add -A docs/data/charts
+                git add docs/data/summary.json docs/data/lists signals_log.csv
                 [ -f docs/data/companion_signals.json ] && git add docs/data/companion_signals.json || true
                 [ -f docs/data/sector_burst.json ] && git add docs/data/sector_burst.json || true
                 [ -f docs/data/ipo_base_summary.json ] && git add docs/data/ipo_base_summary.json || true
