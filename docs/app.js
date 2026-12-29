@@ -3473,6 +3473,7 @@
       document.getElementById("inspectorSectorBlock")?.classList.add("hidden");
       if (sumEl) sumEl.textContent = "";
       listEl.innerHTML = '<div class="empty-state-box">No rule checklist attached for this bar.</div>';
+      renderTelegramTradePost(null, null, true);
       updatePositionSizeHelper(null);
       return;
     }
@@ -3591,7 +3592,220 @@
         listEl.innerHTML = `<div class="rule-item rule-pass" style="margin-bottom:8px;"><div class="rule-top"><strong>Setup Context</strong></div><div><strong>Why it fired:</strong> ${esc(exp.why)}</div><div style="margin-top:4px;"><strong>Invalidation:</strong> ${esc(exp.invalidate)}</div>${mtfHtml}</div>` + listEl.innerHTML;
       }
     }
+    renderTelegramTradePost(ev, lastBar, isFallback);
     updatePositionSizeHelper(ev);
+  }
+
+  // ---- Copyable Telegram Trade Setup Card ----
+  function fmtInrTg(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    const abs = Math.abs(n);
+    const digits = abs >= 1000 ? 0 : 2;
+    return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  }
+
+  function buildTelegramTradePost(ev, lastBar) {
+    if (!ev || !ev.symbol) return null;
+    const isBreakout = Boolean(ev.passed_required);
+    const isWatchlist = Boolean(ev.is_coiling_watchlist);
+    if (!isBreakout && !isWatchlist) return null;
+
+    const sym = String(ev.symbol).toUpperCase().replace(/[^A-Z0-9_&-]/g, "");
+    const tfMap = { "1d": "Daily Chart", "1w": "Weekly Chart", "1h": "1H Chart", "15m": "15M Chart" };
+    const tfLabel = tfMap[String(ev.timeframe || "1d").toLowerCase()] || `${String(ev.timeframe || "1D").toUpperCase()} Chart`;
+
+    const setupRaw = String(ev.setup || "").toLowerCase();
+    const setupTitle = setupRaw.includes("wedge") || setupRaw.includes("triangle")
+      ? "Triangle / Wedge Breakout Setup"
+      : setupRaw.includes("horizontal") || setupRaw.includes("base")
+        ? "Base Breakout Setup"
+        : isBreakout
+          ? "Tight-Coil Breakout Setup"
+          : "Tight-Coil Watchlist Setup";
+
+    const cmp = Number.isFinite(Number(ev.close))
+      ? Number(ev.close)
+      : (lastBar && Number.isFinite(Number(lastBar.close)) ? Number(lastBar.close) : null);
+    const trigger = Number.isFinite(Number(ev.breakout_level)) ? Number(ev.breakout_level) : null;
+    const stop = Number.isFinite(Number(ev.stop)) ? Number(ev.stop) : null;
+    const baseEntry = cmp != null ? cmp : trigger;
+
+    const risk = (trigger != null && stop != null && trigger > stop)
+      ? (trigger - stop)
+      : (baseEntry != null && stop != null && baseEntry > stop ? baseEntry - stop : null);
+    const rrBase = isBreakout && cmp != null && stop != null && cmp > stop ? cmp : trigger;
+    const rrDenom = rrBase != null && stop != null && rrBase > stop ? (rrBase - stop) : null;
+    const t2 = Number.isFinite(Number(ev.target_2r)) ? Number(ev.target_2r) : (rrBase != null && rrDenom != null ? rrBase + rrDenom * 2 : null);
+    const t3 = Number.isFinite(Number(ev.target_3r)) ? Number(ev.target_3r) : (rrBase != null && rrDenom != null ? rrBase + rrDenom * 3 : null);
+    const t1 = (isBreakout && cmp != null && stop != null && cmp > stop)
+      ? (cmp + (cmp - stop))
+      : (t2 != null && baseEntry != null && t2 > baseEntry
+        ? (baseEntry + (t2 - baseEntry) / 2)
+        : (trigger != null && risk != null ? trigger + risk : null));
+
+    const pctFromCmp = (target) => {
+      if (cmp == null || cmp <= 0 || target == null) return "";
+      const p = ((target - cmp) / cmp) * 100;
+      return `${p >= 0 ? "+" : ""}${p.toFixed(1)}%`;
+    };
+    const slPct = (cmp != null && cmp > 0 && stop != null) ? (((stop - cmp) / cmp) * 100).toFixed(1) : null;
+
+    // Entry zone
+    const eLow = (isBreakout && trigger != null && cmp != null && trigger < cmp)
+      ? trigger
+      : (lastBar && Number.isFinite(Number(lastBar._ema9)) && cmp != null && Number(lastBar._ema9) < cmp
+        ? Number(lastBar._ema9)
+        : trigger);
+    const eHigh = cmp != null ? cmp : trigger;
+    const entryLine = isBreakout
+      ? (eLow != null && eHigh != null && eLow < eHigh
+        ? `${fmtInrTg(eLow)} – ${fmtInrTg(eHigh)} (Breakout Retest / 9 EMA)`
+        : `${fmtInrTg(eHigh)}`)
+      : (trigger != null
+        ? `${fmtInrTg(cmp || trigger)} – ${fmtInrTg(trigger)} (Coil / Above Breakout)`
+        : `${fmtInrTg(cmp)}`);
+
+    const triggerLine = trigger != null
+      ? `Above ${fmtInrTg(trigger)} (${ev.confirmed ? "Confirmed Close" : "Breakout Close"})`
+      : "Breakout above coil high";
+
+    const slLine = stop != null
+      ? `${fmtInrTg(stop)} (DCB${slPct != null ? ` · ${slPct}%` : ""})`
+      : "Below coil low";
+
+    // R:R ratios measured from CMP when possible, otherwise from trigger
+    const rr2 = rrDenom && t2 != null ? ((t2 - rrBase) / rrDenom).toFixed(1) : null;
+    const rr3 = rrDenom && t3 != null ? ((t3 - rrBase) / rrDenom).toFixed(1) : null;
+
+    // Context line built strictly from real screener metrics
+    const ctx = [];
+    if (ev.pct_change != null && Number.isFinite(Number(ev.pct_change))) {
+      const chg = Number(ev.pct_change);
+      ctx.push(`${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`);
+    }
+    if (ev.rvol_ratio != null && Number.isFinite(Number(ev.rvol_ratio))) {
+      ctx.push(`${Number(ev.rvol_ratio).toFixed(1)}× RVol`);
+    }
+    if (ev.coil_bars != null && ev.coil_width_pct != null) {
+      const cr = ev.contraction_ratio != null ? `, CR ${Number(ev.contraction_ratio).toFixed(2)}` : "";
+      const dv = ev.coil_dry_vol ? ", dry vol" : "";
+      ctx.push(`${ev.coil_bars}-bar coil (${Number(ev.coil_width_pct).toFixed(1)}% width${cr}${dv})`);
+    }
+    if (!isBreakout && ev.dist_to_breakout_pct != null && Number.isFinite(Number(ev.dist_to_breakout_pct))) {
+      ctx.push(`${Math.abs(Number(ev.dist_to_breakout_pct)).toFixed(2)}% to breakout`);
+    }
+    if (lastBar && Number.isFinite(Number(lastBar._ema9)) && Number.isFinite(Number(lastBar._ema21)) && Number.isFinite(Number(lastBar._ema50))) {
+      const e9 = Number(lastBar._ema9), e21 = Number(lastBar._ema21), e50 = Number(lastBar._ema50);
+      if (cmp != null && cmp > e9 && e9 > e21 && e21 > e50) ctx.push("bullish 9/21/50 EMAs");
+      else if (cmp != null && cmp > e50) ctx.push("above 50 EMA");
+    }
+    if (ev.rsi14 != null && Number.isFinite(Number(ev.rsi14))) {
+      ctx.push(`RSI ${Number(ev.rsi14).toFixed(1)}`);
+    }
+    if (ev.rs_nifty_pct != null && Number.isFinite(Number(ev.rs_nifty_pct))) {
+      const rs = Number(ev.rs_nifty_pct);
+      ctx.push(`RS vs Nifty ${rs >= 0 ? "+" : ""}${rs.toFixed(1)}%`);
+    }
+    if (ev.pct_from_52w_high != null && Number.isFinite(Number(ev.pct_from_52w_high))) {
+      ctx.push(`${Number(ev.pct_from_52w_high).toFixed(1)}% from 52W high`);
+    }
+    if (ev.confluence) ctx.push(`${String(ev.confluence).toUpperCase()} confluence`);
+    if (ev.sector) ctx.push(`${ev.sector}`);
+
+    const lines = [
+      `🔥 #${sym} — ${setupTitle}`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `${tfLabel}  |  🟢 Bullish  |  CMP: ${fmtInrTg(cmp)}`,
+      ``,
+      `✅ Entry: ${entryLine}`,
+      `⚡️ Trigger: ${triggerLine}`,
+      `🛑 SL: ${slLine}`,
+      ``,
+      `🎯 Targets:`,
+      t1 != null ? `  1️⃣ ${fmtInrTg(t1)}  (${pctFromCmp(t1)})` : `  1️⃣ —`,
+      t2 != null ? `  2️⃣ ${fmtInrTg(t2)}  (${pctFromCmp(t2)})` : `  2️⃣ —`,
+      t3 != null ? `  3️⃣ ${fmtInrTg(t3)}+ (${pctFromCmp(t3)})` : `  3️⃣ —`,
+      ``,
+      `⚖️ R:R ≈ ${rr2 ? `1:${rr2} (T2)` : "—"}${rr3 ? ` | 1:${rr3} (T3)` : ""}`,
+      `📝 Context: ${ctx.length ? `${ctx.join(", ")}.` : `${ev.status_label || "Active setup"}.`}`,
+    ];
+
+    return {
+      text: lines.join("\n"),
+      badge: isBreakout ? "Breakout" : "Watchlist",
+      isWatchlist: !isBreakout && isWatchlist,
+    };
+  }
+
+  let tgCopyBound = false;
+  function renderTelegramTradePost(ev, lastBar, isFallback) {
+    const card = document.getElementById("tgTradePost");
+    const pre = document.getElementById("tgPostText");
+    const badge = document.getElementById("tgPostBadge");
+    const btn = document.getElementById("tgCopyPostBtn");
+    if (!card || !pre || !badge || !btn) return;
+
+    if (!tgCopyBound) {
+      tgCopyBound = true;
+      btn.addEventListener("click", () => {
+        const txt = pre.textContent || "";
+        if (!txt) return;
+        const done = () => {
+          btn.textContent = "Copied ✓";
+          btn.classList.add("is-copied");
+          setTimeout(() => {
+            btn.textContent = "Copy";
+            btn.classList.remove("is-copied");
+          }, 1600);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(txt).then(done).catch(() => {
+            try {
+              const ta = document.createElement("textarea");
+              ta.value = txt;
+              ta.style.position = "fixed";
+              ta.style.opacity = "0";
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand("copy");
+              ta.remove();
+              done();
+            } catch (_) {}
+          });
+        } else {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = txt;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+            done();
+          } catch (_) {}
+        }
+      });
+    }
+
+    if (isFallback || !ev) {
+      card.classList.add("hidden");
+      pre.textContent = "";
+      return;
+    }
+    const built = buildTelegramTradePost(ev, lastBar);
+    if (!built) {
+      card.classList.add("hidden");
+      pre.textContent = "";
+      return;
+    }
+    badge.textContent = built.badge;
+    badge.classList.toggle("is-watch", built.isWatchlist);
+    pre.textContent = built.text;
+    btn.textContent = "Copy";
+    btn.classList.remove("is-copied");
+    card.classList.remove("hidden");
   }
 
   // ---- Position Size Helper (Unified with Tools Calculator) ----

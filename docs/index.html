@@ -40,10 +40,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="preload" href="style.css?v=20261229e" as="style" />
+  <link rel="preload" href="style.css?v=20261229j" as="style" />
   <link rel="preload" href="alerts.js?v=20261226a" as="script" />
-  <link rel="preload" href="app.js?v=20261229i" as="script" />
-  <link rel="stylesheet" href="style.css?v=20261229e" />
+  <link rel="preload" href="app.js?v=20261229k" as="script" />
+  <link rel="stylesheet" href="style.css?v=20261229j" />
   <link rel="stylesheet" href="sector-ui.css" />
   <script src="sector-ui.js" defer></script>
   <link rel="stylesheet" href="market-read.css" />
@@ -811,6 +811,17 @@
                     <div class="empty-state-box">Pick a row in any table to inspect rule criteria.</div>
                   </div>
 
+                  <div class="tg-post-card hidden" id="tgTradePost" aria-label="Copyable Telegram trade setup">
+                    <div class="tg-post-head">
+                      <span class="tg-post-title">
+                        <span>Telegram Post</span>
+                        <span class="tg-post-badge" id="tgPostBadge">Setup</span>
+                      </span>
+                      <button type="button" class="press btn-sm tg-copy-btn" id="tgCopyPostBtn" title="Copy formatted Telegram trade post">Copy</button>
+                    </div>
+                    <pre class="tg-post-pre" id="tgPostText"></pre>
+                  </div>
+
                   <div class="pos-helper" id="posHelper">
                     <div class="pos-head">
                       <span>Position Size Helper</span>
@@ -975,6 +986,6 @@
   <script src="dashboard.js?v=20261226g"></script>
   <script src="pwa-install.js?v=20261227a" defer></script>
   <script src="trader-tools-plus.js?v=20261228b" defer></script>
-  <script src="app.js?v=20261229i"></script>
+  <script src="app.js?v=20261229k"></script>
 </body>
 </html>
