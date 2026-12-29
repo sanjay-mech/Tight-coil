@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - main
+  workflow_run:
+    workflows:
+      - "Update TradeMatrix Sectors Data"
+      - "Update Tight-Coil Screener Site"
+    types:
+      - completed
   workflow_dispatch:
     inputs:
       verify_freshness:
@@ -21,6 +27,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
