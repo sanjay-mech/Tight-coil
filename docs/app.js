@@ -5381,6 +5381,20 @@
     });
   }
 
+  function dataUrlToBlob(dataUrl) {
+    try {
+      const parts = String(dataUrl).split(",");
+      const mimeMatch = (parts[0] || "").match(/:(.*?);/);
+      const mime = mimeMatch ? mimeMatch[1] : "image/png";
+      const bin = atob(parts[1] || "");
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: mime });
+    } catch (_) {
+      return null;
+    }
+  }
+
   function exportChartPng() {
     if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) {
       announce("Open a chart first to export PNG");
@@ -5392,13 +5406,19 @@
       return false;
     }
     const filename = `${state.selectedSymbol || "chart"}_${state.chartTf}.png`;
+    const blob = dataUrlToBlob(dataUrl);
+    const href = blob ? URL.createObjectURL(blob) : dataUrl;
     const link = document.createElement("a");
     link.download = filename;
-    link.href = dataUrl;
+    link.href = href;
+    link.rel = "noopener";
     link.style.display = "none";
     document.body.appendChild(link);
     link.click();
-    setTimeout(() => link.remove(), 1500);
+    setTimeout(() => {
+      link.remove();
+      if (blob) URL.revokeObjectURL(href);
+    }, 2000);
     announce(`Exported ${filename}`);
     return true;
   }

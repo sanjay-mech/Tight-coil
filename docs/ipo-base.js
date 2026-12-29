@@ -28,6 +28,11 @@
     showEma21: true,
     showEma50: false,
     showPocketVol: true,
+    showBoll: false,
+    showVwap: false,
+    showMacd: false,
+    showAtr: false,
+    chartType: "candle_solid",
     chartLogScale: false,
     chartExpanded: false,
     btFilter: "ALL",
@@ -781,7 +786,7 @@
           tf: tfKey,
           tfData,
           ev: klineEv,
-          chartType: "candle_solid",
+          chartType: state.chartType || "candle_solid",
           logScale: Boolean(state.chartLogScale),
           rangeBars: 0,
           showEmas: Boolean(state.showEma9 || state.showEma21 || state.showEma50),
@@ -792,11 +797,18 @@
           showRsi: false,
           showPocketVol: Boolean(state.showPocketVol),
           pvOpts: { ppLen: 10, metric: "rvol", exclCurrent: true, paintCandles: true, showSma: true },
-          showBoll: false,
-          showVwap: false,
-          showMacd: false,
-          showAtr: false,
+          showBoll: Boolean(state.showBoll),
+          showVwap: Boolean(state.showVwap),
+          showMacd: Boolean(state.showMacd),
+          showAtr: Boolean(state.showAtr),
           events: eventPins,
+          onDrawToolChange: (activeTool) => {
+            container.querySelectorAll("[data-ipob-draw]").forEach((b) => {
+              const on = b.getAttribute("data-ipob-draw") === activeTool;
+              b.classList.toggle("active", on);
+              b.setAttribute("aria-pressed", on ? "true" : "false");
+            });
+          },
           onPv: renderPvStrip,
           onHud: updateHud,
         });
@@ -877,12 +889,44 @@
             <button type="button" class="ipob-ct-btn${state.showEma21 ? " active" : ""}" id="ipobToggleEma21">EMA 21</button>
             <button type="button" class="ipob-ct-btn${state.showEma50 ? " active" : ""}" id="ipobToggleEma50">EMA 50</button>
             <button type="button" class="ipob-ct-btn${state.showPocketVol ? " active" : ""}" id="ipobTogglePocketVol" title="Simple Volume with Pocket Pivots (color-matched candles + HVQ/HVY/Q + Vol SMA50)">Pocket Pivot Vol</button>
+            <button type="button" class="ipob-ct-btn${state.showBoll ? " active" : ""}" id="ipobToggleBoll">BOLL</button>
+            <button type="button" class="ipob-ct-btn${state.showVwap ? " active" : ""}" id="ipobToggleVwap">VWAP</button>
+            <button type="button" class="ipob-ct-btn${state.showMacd ? " active" : ""}" id="ipobToggleMacd">MACD</button>
+            <button type="button" class="ipob-ct-btn${state.showAtr ? " active" : ""}" id="ipobToggleAtr">ATR</button>
             <button type="button" class="ipob-ct-btn${state.chartLogScale ? " active" : ""}" id="ipobToggleLog">Log</button>
             <button type="button" class="ipob-ct-btn" id="ipobChartReset">Reset</button>
+            <button type="button" class="ipob-ct-btn" id="ipobSavePngBtn" title="Download chart PNG screenshot">Save Chart</button>
             <button type="button" class="ipob-ct-btn${state.chartExpanded ? " active" : ""}" id="ipobChartExpand">${state.chartExpanded ? "Shrink" : "Expand"}</button>
+            <select id="ipobChartType" class="kline-type-select" aria-label="Chart type" title="Chart style">
+              <option value="candle_solid"${state.chartType === "candle_solid" ? " selected" : ""}>Candles</option>
+              <option value="candle_stroke"${state.chartType === "candle_stroke" ? " selected" : ""}>Hollow</option>
+              <option value="ohlc"${state.chartType === "ohlc" ? " selected" : ""}>OHLC</option>
+              <option value="line"${state.chartType === "line" ? " selected" : ""}>Line</option>
+              <option value="area"${state.chartType === "area" ? " selected" : ""}>Area</option>
+            </select>
           </div>
           <span class="ipob-mono" style="color:var(--ink-3);font-size:11px;">
             Base drop: <strong>${row.base_drop_pct != null ? fmtNum(row.base_drop_pct, 1) + "%" : "—"}</strong>
+          </span>
+        </div>
+
+        <div class="chart-range-bar" role="group" aria-label="IPO Base drawing tools" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
+          <span class="kline-draw-tools" style="margin-inline-start:0;padding-inline-start:0;border-inline-start:0;">
+            <button type="button" class="press btn-sm" data-ipob-draw="trendline" aria-pressed="false" title="Trendline segment (2 points)">&#9585; Trend</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="xline" aria-pressed="false" title="Extended straight line (2 points)">&#8596; X-Line</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="ray" aria-pressed="false" title="Extended ray (2 points)">&#8599; Ray</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="hline" aria-pressed="false" title="Horizontal line (1 point)">&#9473; H-Line</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="hray" aria-pressed="false" title="Horizontal ray right (1 point)">&rarr; H-Ray</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="vline" aria-pressed="false" title="Vertical date line (1 point)">&#9475; V-Line</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="channel" aria-pressed="false" title="Price channel (3 points)">&#9552; Channel</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="parallel" aria-pressed="false" title="Parallel lines (3 points)">&#8741; Parallel</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="box" aria-pressed="false" title="Shaded base / supply-demand zone (2 points)">&#9645; Box</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="fib" aria-pressed="false" title="Fibonacci retracement (2 points)">Fib</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="measure" aria-pressed="false" title="Measure price range &amp; % (2 points)">% Ruler</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="brush" aria-pressed="false" title="Freehand brush">Brush</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="pricetag" aria-pressed="false" title="Price tag on axis (1 point)">&#8377; Tag</button>
+            <button type="button" class="press btn-sm" data-ipob-draw="note" aria-pressed="false" title="Pin a text note (1 point)">Note</button>
+            <button type="button" class="press btn-sm" id="ipobClearDrawBtn" title="Clear drawings on this chart">Clear</button>
           </span>
         </div>
 
@@ -1341,6 +1385,22 @@
       state.showPocketVol = !state.showPocketVol;
       renderAll(container);
     });
+    container.querySelector("#ipobToggleBoll")?.addEventListener("click", () => {
+      state.showBoll = !state.showBoll;
+      renderAll(container);
+    });
+    container.querySelector("#ipobToggleVwap")?.addEventListener("click", () => {
+      state.showVwap = !state.showVwap;
+      renderAll(container);
+    });
+    container.querySelector("#ipobToggleMacd")?.addEventListener("click", () => {
+      state.showMacd = !state.showMacd;
+      renderAll(container);
+    });
+    container.querySelector("#ipobToggleAtr")?.addEventListener("click", () => {
+      state.showAtr = !state.showAtr;
+      renderAll(container);
+    });
 
     container.querySelector("#ipobToggleLog")?.addEventListener("click", () => {
       state.chartLogScale = !state.chartLogScale;
@@ -1348,7 +1408,52 @@
     });
 
     container.querySelector("#ipobChartReset")?.addEventListener("click", () => {
-      if (state.chartInstance) state.chartInstance.timeScale().fitContent();
+      if (window.TightCoilKLine && typeof window.TightCoilKLine.applyRange === "function") {
+        window.TightCoilKLine.applyRange(0);
+      } else if (state.chartInstance) {
+        state.chartInstance.timeScale().fitContent();
+      }
+    });
+
+    container.querySelector("#ipobSavePngBtn")?.addEventListener("click", (e) => {
+      const btn = e.currentTarget;
+      if (!window.TightCoilKLine || typeof window.TightCoilKLine.getPictureDataUrl !== "function") return;
+      const url = window.TightCoilKLine.getPictureDataUrl();
+      if (!url) return;
+      const a = document.createElement("a");
+      a.download = `${state.selectedSymbol || "ipo"}_${state.timeframe}.png`;
+      a.href = url;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 1500);
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = "Saved ✓";
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      }
+    });
+
+    container.querySelector("#ipobChartType")?.addEventListener("change", (e) => {
+      state.chartType = e.target.value || "candle_solid";
+      if (window.TightCoilKLine && typeof window.TightCoilKLine.setChartType === "function") {
+        window.TightCoilKLine.setChartType(state.chartType);
+      }
+    });
+
+    container.querySelectorAll("[data-ipob-draw]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!window.TightCoilKLine || !window.TightCoilKLine.isActive()) return;
+        const tool = btn.getAttribute("data-ipob-draw");
+        const cur = window.TightCoilKLine.getActiveTool();
+        window.TightCoilKLine.setDrawingTool(cur === tool ? null : tool);
+      });
+    });
+
+    container.querySelector("#ipobClearDrawBtn")?.addEventListener("click", () => {
+      if (window.TightCoilKLine && typeof window.TightCoilKLine.clearDrawings === "function") {
+        window.TightCoilKLine.clearDrawings();
+      }
     });
 
     container.querySelector("#ipobChartExpand")?.addEventListener("click", () => {
