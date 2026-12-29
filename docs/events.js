@@ -11,6 +11,7 @@
     fnoOnly: false,
     showResults: true,
     showLockin: true,
+    symbolFilter: "",
   };
 
   function esc(v) {
@@ -101,14 +102,17 @@
       return;
     }
 
+    const symQ = String(state.symbolFilter || "").trim().toUpperCase();
     const starred = getStarred();
     const filteredGroups = d.groups
       .map((g) => {
         const evs = (g.events || []).filter((ev) => {
+          const evSym = String(ev.symbol || "").toUpperCase();
+          if (symQ) return evSym === symQ;
           if (ev.type === "results" && !state.showResults) return false;
           if (ev.type === "lockin" && !state.showLockin) return false;
           if (state.fnoOnly && !ev.is_fno) return false;
-          if (state.watchlistOnly && !starred.has(String(ev.symbol || "").toUpperCase())) return false;
+          if (state.watchlistOnly && !starred.has(evSym)) return false;
           return true;
         });
         return evs.length ? { ...g, events: evs } : null;
@@ -186,6 +190,7 @@
             <input type="checkbox" id="evShowLock" ${state.showLockin ? "checked" : ""} />
             Lock-in (${counts.lockin || 0})
           </label>
+          ${symQ ? `<button type="button" class="press ev-toggle active" id="evClearSym" style="cursor:pointer;" title="Show all stocks">Filtered: <strong>${esc(symQ)}</strong> &times;</button>` : ""}
           <span class="ev-summary">Showing <strong>${shownCount}</strong> event(s) across ${filteredGroups.length} day(s)</span>
         </div>
 
@@ -229,6 +234,15 @@
       state.showLockin = e.target.checked;
       renderAll(container);
     });
+    container.querySelector("#evClearSym")?.addEventListener("click", () => {
+      state.symbolFilter = "";
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("sym");
+        window.history.replaceState({}, "", url.pathname + (url.search || "") + (url.hash || ""));
+      } catch (_) {}
+      renderAll(container);
+    });
 
     container.querySelectorAll("[data-ev-star]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -254,6 +268,16 @@
   window.TightCoilEvents = {
     async render(container) {
       if (!container) return;
+      try {
+        const sym = (new URLSearchParams(window.location.search).get("sym") || "").trim().toUpperCase();
+        if (sym) {
+          state.symbolFilter = sym;
+          state.showResults = true;
+          state.showLockin = true;
+          state.fnoOnly = false;
+          state.watchlistOnly = false;
+        }
+      } catch (_) {}
       await ensureLoaded(container);
       renderAll(container);
     },

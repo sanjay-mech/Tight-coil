@@ -155,7 +155,7 @@
     const q = state.search.trim().toUpperCase();
     const filtered = tabItems.filter((c) => {
       if (state.sentimentFilter !== "All" && c.sentiment !== state.sentimentFilter) return false;
-      if (q && !c.symbol.includes(q) && !String(c.subject || "").toUpperCase().includes(q) && !String(c.description || "").toUpperCase().includes(q)) return false;
+      if (q && !String(c.symbol || "").toUpperCase().includes(q) && !String(c.subject || "").toUpperCase().includes(q) && !String(c.description || "").toUpperCase().includes(q)) return false;
       return true;
     });
     const starred = getStarred();
@@ -190,7 +190,7 @@
         </div>
 
         ${(() => {
-          if (state.sentimentFilter !== "All") return "";
+          if (state.sentimentFilter !== "All" || q) return "";
           const hiNeg = tabItems.filter((c) => c.sentiment === "Negative");
           const hiPos = tabItems.filter((c) => c.sentiment === "Positive");
           if (!hiNeg.length && !hiPos.length) return "";
@@ -317,10 +317,35 @@
     });
   }
 
+  function selectBestTabForSymbol(sym) {
+    const up = String(sym || "").trim().toUpperCase();
+    if (!up || !state.data || !state.data.tabs) return;
+    const order = ["ipos", "swing", "weekly"];
+    for (const k of order) {
+      const arr = state.data.tabs[k] || [];
+      if (arr.some((c) => String(c.symbol || "").toUpperCase() === up)) {
+        state.activeTab = k;
+        return;
+      }
+    }
+    if ((state.mediaItems || []).some((c) => String(c.symbol || "").toUpperCase() === up)) {
+      state.activeTab = "media";
+    }
+  }
+
   window.TightCoilNews = {
     async render(container) {
       if (!container) return;
+      let sym = "";
+      try {
+        sym = (new URLSearchParams(window.location.search).get("sym") || "").trim().toUpperCase();
+        if (sym) {
+          state.search = sym;
+          state.sentimentFilter = "All";
+        }
+      } catch (_) {}
       await ensureLoaded(container);
+      if (sym) selectBestTabForSymbol(sym);
       renderAll(container);
     },
   };

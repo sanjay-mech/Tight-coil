@@ -272,17 +272,17 @@
     if (nf) {
       const tip = esc(`${nf.sentiment} filing (${nf.time}): ${nf.subject}`);
       if (nf.sentiment === "Negative") {
-        parts.push(`<a href="?view=news" class="tc-news-flag is-neg" title="${tip}" onclick="event.stopPropagation()">&#9660; News</a>`);
+        parts.push(`<a href="?view=news&sym=${encodeURIComponent(up)}" class="tc-news-flag is-neg" title="${tip}" onclick="event.stopPropagation()">&#9660; News</a>`);
       } else {
-        parts.push(`<a href="?view=news" class="tc-news-flag is-pos" title="${tip}" onclick="event.stopPropagation()">&#9650; News</a>`);
+        parts.push(`<a href="?view=news&sym=${encodeURIComponent(up)}" class="tc-news-flag is-pos" title="${tip}" onclick="event.stopPropagation()">&#9650; News</a>`);
       }
     }
     const ef = (state.eventFlags || {})[up];
     if (ef && ef.results) {
-      parts.push(`<a href="?view=events" class="tc-ev-flag is-res" title="Upcoming ${esc(ef.results.label)} (${esc(ef.results.date)})" onclick="event.stopPropagation()">&#9733; ${esc(ef.results.label)}</a>`);
+      parts.push(`<a href="?view=events&sym=${encodeURIComponent(up)}" class="tc-ev-flag is-res" title="Upcoming ${esc(ef.results.label)} (${esc(ef.results.date)})" onclick="event.stopPropagation()">&#9733; ${esc(ef.results.label)}</a>`);
     }
     if (ef && ef.lockin) {
-      parts.push(`<a href="?view=events" class="tc-ev-flag is-lock" title="Anchor ${esc(ef.lockin.label)} (${esc(ef.lockin.date)})" onclick="event.stopPropagation()">${esc(ef.lockin.label)}</a>`);
+      parts.push(`<a href="?view=events&sym=${encodeURIComponent(up)}" class="tc-ev-flag is-lock" title="Anchor ${esc(ef.lockin.label)} (${esc(ef.lockin.date)})" onclick="event.stopPropagation()">${esc(ef.lockin.label)}</a>`);
     }
     return parts.join(" ");
   }
@@ -339,8 +339,8 @@
       const tip = esc(`${nf.sentiment} filing (${nf.time}): ${nf.subject}`);
       out.push(
         nf.sentiment === "Negative"
-          ? `<a href="?view=news" class="tc-news-flag is-neg" title="${tip}" onclick="event.stopPropagation()">&#9660; News</a>`
-          : `<a href="?view=news" class="tc-news-flag is-pos" title="${tip}" onclick="event.stopPropagation()">&#9650; News</a>`
+          ? `<a href="?view=news&sym=${encodeURIComponent(up)}" class="tc-news-flag is-neg" title="${tip}" onclick="event.stopPropagation()">&#9660; News</a>`
+          : `<a href="?view=news&sym=${encodeURIComponent(up)}" class="tc-news-flag is-pos" title="${tip}" onclick="event.stopPropagation()">&#9650; News</a>`
       );
     }
     return out.join("");
