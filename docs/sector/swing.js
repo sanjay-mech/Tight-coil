@@ -412,15 +412,33 @@
 
               <div class="sw-mm-zones">
                 <span class="eyebrow">ZONES</span>
-                <span class="sw-z-pill" style="background:rgba(234,148,70,0.34)">25+</span>
-                <span class="sw-z-pill" style="background:rgba(110,198,154,0.30)">15&ndash;25</span>
-                <span class="sw-z-pill" style="background:rgba(120,180,232,0.28)">12&ndash;15</span>
-                <span class="sw-z-pill" style="background:rgba(232,130,130,0.28)">9.5&ndash;12</span>
-                <span class="sw-z-pill" style="background:rgba(160,160,155,0.20)">below 9.5</span>
+                ${usePct ? `
+                  <span class="sw-z-pill" style="background:rgba(234,148,70,0.34)">6.59%+</span>
+                  <span class="sw-z-pill" style="background:rgba(110,198,154,0.30)">5.28&ndash;6.59%</span>
+                  <span class="sw-z-pill" style="background:rgba(120,180,232,0.28)">4.88&ndash;5.28%</span>
+                  <span class="sw-z-pill" style="background:rgba(232,130,130,0.28)">3.71&ndash;4.88%</span>
+                  <span class="sw-z-pill" style="background:rgba(160,160,155,0.20)">below 3.71%</span>
+                ` : `
+                  <span class="sw-z-pill" style="background:rgba(234,148,70,0.34)">25+</span>
+                  <span class="sw-z-pill" style="background:rgba(110,198,154,0.30)">15&ndash;25</span>
+                  <span class="sw-z-pill" style="background:rgba(120,180,232,0.28)">12&ndash;15</span>
+                  <span class="sw-z-pill" style="background:rgba(232,130,130,0.28)">9.5&ndash;12</span>
+                  <span class="sw-z-pill" style="background:rgba(160,160,155,0.20)">below 9.5</span>
+                `}
               </div>
 
               <div class="sw-mm-flat-note">
-                If the market stays flat tomorrow, MM will be about <strong>${fmtNum(mmData.if_flat, 2)}</strong>.
+                ${(() => {
+                  if (!usePct) {
+                    return `If the market stays flat tomorrow, MM will be about <strong>${fmtNum(mmData.if_flat, 2)}</strong>.`;
+                  }
+                  const valid9 = s30.slice(-9);
+                  if (valid9.length === 9 && valid9.every((x) => Number.isFinite(Number(x.up_45)) && Number(x.valid_stocks) > 0)) {
+                    const sumPct = valid9.reduce((acc, x) => acc + (Number(x.up_45) / Number(x.valid_stocks)) * 100, 0);
+                    return `If the market stays flat tomorrow, MM% will be about <strong>${(sumPct / 10).toFixed(2)}%</strong> (raw MM count: ${fmtNum(mmData.if_flat, 2)} vs ${fmtNum(mmData.mm_today, 2)} today).`;
+                  }
+                  return `If the market stays flat tomorrow, raw MM count will be about <strong>${fmtNum(mmData.if_flat, 2)}</strong> (vs ${fmtNum(mmData.mm_today, 2)} today).`;
+                })()}
               </div>
 
               <div class="sw-mm-stats">
@@ -434,7 +452,7 @@
                 </div>
                 <div class="sw-mm-stat-card">
                   <div class="eyebrow">BREADTH (&gt;50-DMA)</div>
-                  <div class="sw-mm-stat-val">${fmtNum(mmData.breadth, 2)}</div>
+                  <div class="sw-mm-stat-val">${mmData.breadth != null && Number.isFinite(Number(mmData.breadth)) ? `${(Number(mmData.breadth) <= 1 ? Number(mmData.breadth) * 100 : Number(mmData.breadth)).toFixed(1)}%` : "—"}</div>
                 </div>
               </div>
 
