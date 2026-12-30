@@ -1,0 +1,15 @@
+/* Bullish F&O (CE Setups) View — Neo-Brutalist style matching TradeMatrix */
+.cfno-card.is-triggered {
+  border-color: var(--up);
+  background: var(--up-bg);
+}
+
+.cfno-card.is-gapup {
+  outline: 2px solid var(--up);
+  outline-offset: -1px;
+  box-shadow: 0 3px 0 rgba(22, 163, 74, 0.25);
+}
+
+.cfno-regime-on { border-color: var(--up); background: var(--up-bg); }
+.cfno-regime-caut { border-color: var(--yellow); background: rgba(255, 210, 63, 0.14); }
+.cfno-regime-off { border-color: var(--down); background: var(--down-bg); }

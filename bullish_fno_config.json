@@ -1,0 +1,29 @@
+{
+  "coil_bars": 5,
+  "max_coil_width_pct": 6.0,
+  "min_rvol_coil": 2.0,
+  "min_rvol_high": 2.0,
+  "min_rvol_bull_flag": 2.0,
+  "rvol_lookback": 20,
+  "bull_flag_gain_pct": 6.0,
+  "bull_flag_gain_lookback": 12,
+  "bull_flag_pullback_bars": 4,
+  "high_lookback": 20,
+  "top_close_pct": 0.75,
+  "max_extension_pct": 2.5,
+  "clean_air_pct": 2.5,
+  "time_stop_bars": 3,
+  "partial_exit_r": 1.5,
+  "max_risk_pct": 6.0,
+  "iv_risk_days_ahead": 3,
+  "backtest_lookback_bars": 120,
+  "backtest_forward_bars": 10,
+  "score_weights": {
+    "strong_sector": 25,
+    "positive_rs": 20,
+    "high_rvol": 20,
+    "tf_1h_align": 15,
+    "strong_close": 10,
+    "clean_air": 10
+  }
+}
