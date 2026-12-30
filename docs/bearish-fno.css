@@ -183,6 +183,20 @@
   opacity: 0.88;
 }
 
+.bfno-card.is-sniper {
+  outline: 2px solid var(--down);
+  outline-offset: -1px;
+  box-shadow: 0 3px 0 rgba(220, 38, 38, 0.25);
+}
+
+.bfno-pill-sniper {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #7f1d1d;
+  font-size: 9.5px;
+  vertical-align: middle;
+}
+
 .bfno-card-top {
   display: flex;
   justify-content: space-between;

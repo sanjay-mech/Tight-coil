@@ -200,7 +200,9 @@ def test_bearish_fno_telegram_alerts_filter_and_dedupe(tmp_path):
             {
                 "symbol": "APLUS_PE", "setup": "Tight-Coil BD", "status": "Triggered", "score": 85,
                 "date": "2026-12-30", "entry": 500.0, "stop": 520.0, "target_2r": 460.0,
-                "rvol": 2.4, "tf_1h_align": True, "weak_sector": True, "rs_20d_pct": -6.1, "extended": False,
+                "rvol": 2.4, "tf_1h_align": True, "weak_sector": True, "rs_20d_pct": -6.1,
+                "below_ema200": True, "is_sniper": True, "brk_50d_low": True, "strong_body": True,
+                "extended": False,
             },
             {
                 "symbol": "EXTENDED_INFO", "setup": "Support BD", "status": "Triggered", "score": 80,
@@ -228,6 +230,7 @@ def test_bearish_fno_telegram_alerts_filter_and_dedupe(tmp_path):
     assert "Ext -3.4%" in msg
     assert "LOWSCORE_SKIP" not in msg
     assert "RVol 2.40x" in msg and "1D+1H ★" in msg
+    assert "A++ SNIPER" in msg and "50D Low Brk" in msg and "Strong Body" in msg
 
     res2 = bfs.send_bearish_fno_telegram_alerts(
         payload, min_score=70, state_path=st_file, send_fn=lambda m: (sent.append(m) or True)

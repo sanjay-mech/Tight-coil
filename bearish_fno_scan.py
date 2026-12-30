@@ -642,6 +642,20 @@ def export_bearish_fno(
         rs_20d = _compute_rs_20d(bars_1d, nifty_by_date)
         weak_sector = sym in weak_rs_set
         clean_air = _compute_clean_air(bars_1d, last_idx, det["entry"], clean_air_pct)
+        b_last = bars_1d[last_idx]
+        b_rng = max(float(b_last["high"]) - float(b_last["low"]), 0.001)
+        body_ratio = round((float(b_last["open"]) - float(b_last["close"])) / b_rng, 2)
+        strong_body = bool(body_ratio >= 0.6)
+        low_50d = min(float(x["low"]) for x in bars_1d[max(0, last_idx - 50) : last_idx]) if last_idx >= 10 else None
+        brk_50d_low = bool(low_50d is not None and float(b_last["close"]) < low_50d)
+        is_sniper = bool(
+            det["status"] == "Triggered"
+            and det["rvol"] is not None
+            and det["rvol"] >= 2.0
+            and rs_20d is not None
+            and rs_20d <= -5.0
+            and below_ema200
+        )
         score, tags = _compute_confluence_score(
             weak_sector=weak_sector,
             rs_vs_nifty=rs_20d,
@@ -656,6 +670,12 @@ def export_bearish_fno(
             tags.append(f"IV Risk ({iv_msg})")
         if last_ema200 is not None:
             tags.append("< EMA200" if below_ema200 else "≥ EMA200")
+        if brk_50d_low:
+            tags.append("50D Low Brk")
+        if strong_body:
+            tags.append("Strong Body")
+        if is_sniper:
+            tags.insert(0, "A++ Sniper")
 
         rows.append({
             "symbol": sym,
@@ -680,6 +700,10 @@ def export_bearish_fno(
             "clean_air": clean_air,
             "ema200": _round2(last_ema200),
             "below_ema200": below_ema200 if last_ema200 is not None else None,
+            "body_ratio": body_ratio,
+            "strong_body": strong_body,
+            "brk_50d_low": brk_50d_low,
+            "is_sniper": is_sniper,
             "iv_risk": bool(iv_msg),
             "iv_risk_label": iv_msg,
             "time_stop_bars": time_stop_bars,
@@ -687,12 +711,13 @@ def export_bearish_fno(
             "reason": det["reason"],
         })
 
-    rows.sort(key=lambda r: (0 if r["status"] == "Triggered" else 1, -r["score"], r["extended"], r["symbol"]))
+    rows.sort(key=lambda r: (0 if r.get("is_sniper") else 1, 0 if r["status"] == "Triggered" else 1, -r["score"], r["extended"], r["symbol"]))
     all_signals.sort(key=lambda s: (s.get("date") or "", s.get("symbol") or ""), reverse=True)
     counts = {
         "Triggered": sum(1 for r in rows if r["status"] == "Triggered"),
         "Ready": sum(1 for r in rows if r["status"] == "Ready"),
         "A_Plus": sum(1 for r in rows if r["score"] >= 70),
+        "Sniper": sum(1 for r in rows if r.get("is_sniper")),
     }
 
     payload = {
@@ -730,6 +755,12 @@ def _format_bfno_alert_row(r: Dict[str, Any], icon: str) -> str:
     tgt = f"{r['target_2r']:.2f}" if r.get("target_2r") is not None else "—"
     score = int(r.get("score") or 0)
     parts = [setup, f"Score {score}"]
+    if r.get("is_sniper"):
+        parts.insert(0, "🎯 A++ SNIPER")
+    if r.get("brk_50d_low"):
+        parts.append("50D Low Brk")
+    if r.get("strong_body"):
+        parts.append("Strong Body")
     if r.get("rvol") is not None:
         parts.append(f"RVol {r['rvol']:.2f}x")
     if r.get("tf_1h_align"):
