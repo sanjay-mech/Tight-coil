@@ -12,6 +12,7 @@
     aPlusOnly: false,
     hideExtended: false,
     alignOnly: false,
+    below200Only: false,
   };
 
   function esc(v) {
@@ -54,6 +55,7 @@
       if (state.aPlusOnly && (r.score || 0) < 70) return false;
       if (state.hideExtended && r.extended) return false;
       if (state.alignOnly && !r.tf_1h_align) return false;
+      if (state.below200Only && r.below_ema200 !== true) return false;
       return true;
     });
   }
@@ -77,6 +79,7 @@
         <label class="bfno-check"><input type="checkbox" id="bfnoAPlus" ${state.aPlusOnly ? "checked" : ""} /> A+ Only (&ge;70)</label>
         <label class="bfno-check"><input type="checkbox" id="bfnoHideExt" ${state.hideExtended ? "checked" : ""} /> Hide Extended</label>
         <label class="bfno-check"><input type="checkbox" id="bfnoAlign" ${state.alignOnly ? "checked" : ""} /> 1D+1H ★</label>
+        <label class="bfno-check"><input type="checkbox" id="bfnoBelow200" ${state.below200Only ? "checked" : ""} /> &lt; EMA200</label>
         <span class="bfno-mono" style="margin-left:auto;font-size:11.5px;color:var(--ink-3);">${rows.length} setups</span>
       </div>
       ${rows.length ? `
@@ -92,6 +95,7 @@
                 <span class="bfno-pill">${esc(r.setup)}</span>
                 ${r.rvol != null ? `<span class="bfno-pill ${r.rvol >= 2 ? "bfno-pill-green" : ""}">RVol ${fmtNum(r.rvol, 2)}x</span>` : ""}
                 ${r.tf_1h_align ? `<span class="bfno-pill bfno-pill-blue">1D+1H ★</span>` : ""}
+                ${r.below_ema200 === true ? `<span class="bfno-pill bfno-pill-green">&lt; EMA200</span>` : (r.below_ema200 === false ? `<span class="bfno-pill bfno-pill-warn">&ge; EMA200</span>` : "")}
                 ${r.weak_sector ? `<span class="bfno-pill bfno-pill-red">Weak Sec</span>` : ""}
                 ${r.rs_20d_pct != null ? `<span class="bfno-pill ${r.rs_20d_pct < 0 ? "bfno-pill-green" : "bfno-pill-warn"}">RS ${r.rs_20d_pct >= 0 ? "+" : ""}${fmtNum(r.rs_20d_pct, 1)}%</span>` : ""}
                 ${r.iv_risk ? `<span class="bfno-pill bfno-pill-red">${esc(r.iv_risk_label || "IV Risk")}</span>` : ""}
@@ -189,6 +193,7 @@
     container.querySelector("#bfnoAPlus")?.addEventListener("change", (e) => { state.aPlusOnly = e.target.checked; renderAll(container); });
     container.querySelector("#bfnoHideExt")?.addEventListener("change", (e) => { state.hideExtended = e.target.checked; renderAll(container); });
     container.querySelector("#bfnoAlign")?.addEventListener("change", (e) => { state.alignOnly = e.target.checked; renderAll(container); });
+    container.querySelector("#bfnoBelow200")?.addEventListener("change", (e) => { state.below200Only = e.target.checked; renderAll(container); });
 
     container.querySelectorAll("[data-bfno-sym]").forEach((btn) => {
       btn.addEventListener("click", () => {

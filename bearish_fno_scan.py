@@ -613,7 +613,10 @@ def export_bearish_fno(
         ema9 = _ema_series(closes, 9)
         ema20 = _ema_series(closes, 20)
         ema50 = _ema_series(closes, 50)
+        ema200 = _ema_series(closes, 200)
         last_idx = len(bars_1d) - 1
+        last_ema200 = ema200[last_idx]
+        below_ema200 = bool(last_ema200 is not None and closes[last_idx] < last_ema200)
 
         det = _detect_setups_at(bars_1d, last_idx, ema9, ema20, ema50, cfg)
         all_signals.extend(backtest_symbol(sym, bars_1d, cfg))
@@ -651,6 +654,8 @@ def export_bearish_fno(
         iv_msg = iv_risk_map.get(sym)
         if iv_msg:
             tags.append(f"IV Risk ({iv_msg})")
+        if last_ema200 is not None:
+            tags.append("< EMA200" if below_ema200 else "≥ EMA200")
 
         rows.append({
             "symbol": sym,
@@ -673,6 +678,8 @@ def export_bearish_fno(
             "tf_1h_align": tf_1h_align,
             "weak_sector": weak_sector,
             "clean_air": clean_air,
+            "ema200": _round2(last_ema200),
+            "below_ema200": below_ema200 if last_ema200 is not None else None,
             "iv_risk": bool(iv_msg),
             "iv_risk_label": iv_msg,
             "time_stop_bars": time_stop_bars,
@@ -731,6 +738,10 @@ def _format_bfno_alert_row(r: Dict[str, Any], icon: str) -> str:
         parts.append("Weak Sec")
     if r.get("rs_20d_pct") is not None:
         parts.append(f"RS {r['rs_20d_pct']:+.1f}%")
+    if r.get("below_ema200") is True:
+        parts.append("< EMA200")
+    elif r.get("below_ema200") is False:
+        parts.append("≥ EMA200")
     if r.get("iv_risk"):
         parts.append(r.get("iv_risk_label") or "IV Risk")
     if r.get("extended") and r.get("extension_pct") is not None:
