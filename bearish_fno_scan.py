@@ -32,6 +32,7 @@ DEFAULT_CACHE_DIR = ROOT / "cache" / "yfinance"
 DEFAULT_EVENTS_PATH = ROOT / "docs" / "data" / "events.json"
 DEFAULT_SECTOR_RS_PATH = ROOT / "docs" / "data" / "sector" / "rs.json"
 DEFAULT_OUT_PATH = ROOT / "docs" / "data" / "bearish_fno.json"
+DEFAULT_BAN_PATH = ROOT / "docs" / "data" / "fno_ban.json"
 DEFAULT_ALERT_STATE_PATH = ROOT / "docs" / "data" / "bearish_fno_alerts_state.json"
 DEFAULT_TELEGRAM_STATUS_PATH = ROOT / "docs" / "data" / "telegram_status.json"
 BEARISH_FNO_SITE_URL = "https://sanjay-mech.github.io/Tight-coil/?view=bearish_fno"
@@ -606,6 +607,12 @@ def export_bearish_fno(
 
     iv_risk_map = _load_events_risk_map(events_path, today_d, int(cfg.get("iv_risk_days_ahead", 3)))
     weak_rs_set = _load_weak_sector_symbols(sector_rs_path)
+    ban_set: set[str] = set()
+    if DEFAULT_BAN_PATH.exists():
+        try:
+            ban_set = {str(s).upper() for s in (json.loads(DEFAULT_BAN_PATH.read_text(encoding="utf-8")).get("symbols") or [])}
+        except Exception:
+            ban_set = set()
     clean_air_pct = float(cfg.get("clean_air_pct", 2.5))
     time_stop_bars = int(cfg.get("time_stop_bars", 2))
 
@@ -714,6 +721,9 @@ def export_bearish_fno(
             tags.append(f"Gap Dn -{gap_down_pct:.1f}%")
         if is_sniper:
             tags.insert(0, "A++ Sniper")
+        in_fno_ban = sym in ban_set
+        if in_fno_ban:
+            tags.insert(0, "F&O BAN")
 
         rows.append({
             "symbol": sym,
@@ -750,6 +760,7 @@ def export_bearish_fno(
             "rsi_oversold": rsi_oversold,
             "gap_down_pct": gap_down_pct,
             "gap_down_break": gap_down_break,
+            "in_fno_ban": in_fno_ban,
             "iv_risk": bool(iv_msg),
             "iv_risk_label": iv_msg,
             "time_stop_bars": time_stop_bars,
@@ -803,6 +814,8 @@ def _format_bfno_alert_row(r: Dict[str, Any], icon: str) -> str:
     parts = [setup, f"Score {score}"]
     if r.get("is_sniper"):
         parts.insert(0, "🎯 A++ SNIPER")
+    if r.get("in_fno_ban"):
+        parts.insert(0, "🚫 F&O BAN (NO PE)")
     if r.get("brk_50d_low"):
         parts.append("50D Low Brk")
     if r.get("strong_body"):

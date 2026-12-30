@@ -4039,6 +4039,7 @@
     const isScanner = view === "scanner";
     const isScannerFamily = isScanner || view === "signals" || view === "outcomes" || view === "alt_signals";
     document.getElementById("scannerHeroSection")?.classList.toggle("hidden", !isScanner);
+    document.getElementById("topTradesStrip")?.classList.toggle("hidden", !isScanner || !document.getElementById("topTradesStrip")?.children.length);
     document.getElementById("sectorStrip")?.classList.toggle("hidden", !isScanner);
     document.getElementById("sectorBurstStrip")?.classList.toggle("hidden", !isScanner || !(state.sectorBursts && state.sectorBursts.bursts && state.sectorBursts.bursts.length));
     document.getElementById("viewTabs")?.classList.toggle("hidden", !isScannerFamily);

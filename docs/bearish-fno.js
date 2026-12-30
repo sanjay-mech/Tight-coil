@@ -96,6 +96,7 @@
               <div class="bfno-tags">
                 <span class="bfno-pill ${r.status === "Triggered" ? "bfno-pill-red" : "bfno-pill-warn"}">${esc(r.status)}</span>
                 <span class="bfno-pill">${esc(r.setup)}</span>
+                ${r.in_fno_ban ? `<span class="bfno-pill bfno-pill-sniper" title="Stock in NSE F&amp;O Ban — avoid new PE">&#128683; BAN</span>` : ""}
                 ${r.brk_50d_low ? `<span class="bfno-pill bfno-pill-red">50D Low Brk</span>` : ""}
                 ${r.strong_body ? `<span class="bfno-pill bfno-pill-green">Strong Body</span>` : ""}
                 ${r.rsi_oversold ? `<span class="bfno-pill bfno-pill-green" title="High breakdown momentum (72% hist. WR)">&#128293; RSI ${r.rsi14 != null ? Math.round(r.rsi14) : "&lt;30"}</span>` : ""}

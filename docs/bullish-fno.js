@@ -93,6 +93,7 @@
               <div class="bfno-tags">
                 <span class="bfno-pill ${r.status === "Triggered" ? "bfno-pill-green" : "bfno-pill-warn"}">${esc(r.status)}</span>
                 <span class="bfno-pill">${esc(r.setup)}</span>
+                ${r.in_fno_ban ? `<span class="bfno-pill bfno-pill-red" title="Stock in NSE F&amp;O Ban — avoid new CE">&#128683; BAN</span>` : ""}
                 ${r.brk_50d_high ? `<span class="bfno-pill bfno-pill-green">50D High Brk</span>` : ""}
                 ${r.strong_body ? `<span class="bfno-pill bfno-pill-green">Strong Body</span>` : ""}
                 ${r.gap_up_break ? `<span class="bfno-pill bfno-pill-green" title="Breakaway gap up (87.8% hist. WR)">&#9889; Gap Up +${fmtNum(r.gap_up_pct, 1)}%</span>` : ""}

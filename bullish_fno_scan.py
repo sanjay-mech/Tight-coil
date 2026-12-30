@@ -32,6 +32,7 @@ DEFAULT_CACHE_DIR = ROOT / "cache" / "yfinance"
 DEFAULT_EVENTS_PATH = ROOT / "docs" / "data" / "events.json"
 DEFAULT_SECTOR_RS_PATH = ROOT / "docs" / "data" / "sector" / "rs.json"
 DEFAULT_OUT_PATH = ROOT / "docs" / "data" / "bullish_fno.json"
+DEFAULT_BAN_PATH = ROOT / "docs" / "data" / "fno_ban.json"
 DEFAULT_ALERT_STATE_PATH = ROOT / "docs" / "data" / "bullish_fno_alerts_state.json"
 DEFAULT_TELEGRAM_STATUS_PATH = ROOT / "docs" / "data" / "telegram_status.json"
 BULLISH_FNO_SITE_URL = "https://sanjay-mech.github.io/Tight-coil/?view=bullish_fno"
@@ -505,6 +506,12 @@ def export_bullish_fno(
     market_regime = compute_market_regime(nifty_bars)
     iv_risk_map = _load_events_risk_map(events_path, now_ist.date(), int(cfg.get("iv_risk_days_ahead", 3)))
     strong_rs_set = _load_strong_sector_symbols(sector_rs_path)
+    ban_set: set[str] = set()
+    if DEFAULT_BAN_PATH.exists():
+        try:
+            ban_set = {str(s).upper() for s in (json.loads(DEFAULT_BAN_PATH.read_text(encoding="utf-8")).get("symbols") or [])}
+        except Exception:
+            ban_set = set()
     clean_air_pct = float(cfg.get("clean_air_pct", 2.5))
     time_stop_bars = int(cfg.get("time_stop_bars", 3))
 
@@ -581,6 +588,9 @@ def export_bullish_fno(
         iv_msg = iv_risk_map.get(sym)
         if iv_msg:
             tags.append(f"IV Risk ({iv_msg})")
+        in_fno_ban = sym in ban_set
+        if in_fno_ban:
+            tags.insert(0, "F&O BAN")
 
         rows.append({
             "symbol": sym, "setup": det["setup"], "status": det["status"], "score": score, "tags": tags,
@@ -592,7 +602,7 @@ def export_bullish_fno(
             "ema200": _round2(last_e200), "above_ema200": above_e200 if last_e200 is not None else None,
             "body_ratio": body_ratio, "strong_body": strong_body, "upper_wick_pct": uwick_pct,
             "shooting_star": shooting_star, "brk_50d_high": brk_50d_high,
-            "rsi14": rsi14, "rsi_hot": rsi_hot, "gap_up_pct": gap_up_pct, "gap_up_break": gap_up_break,
+            "rsi14": rsi14, "rsi_hot": rsi_hot, "gap_up_pct": gap_up_pct, "gap_up_break": gap_up_break, "in_fno_ban": in_fno_ban,
             "iv_risk": bool(iv_msg), "iv_risk_label": iv_msg, "time_stop_bars": time_stop_bars,
             "strike_guide": "ATM / 1-strike ITM CE (next month if last 5 days of expiry)",
             "reason": det["reason"],
@@ -636,6 +646,8 @@ def _format_alert_row(r: Dict[str, Any], icon: str) -> str:
     stop = f"{r['stop']:.2f}" if r.get("stop") is not None else "—"
     tgt = f"{r['target_r']:.2f}" if r.get("target_r") is not None else "—"
     parts = [str(r.get("setup") or ""), f"Score {int(r.get('score') or 0)}"]
+    if r.get("in_fno_ban"):
+        parts.insert(0, "🚫 F&O BAN (NO CE)")
     if r.get("rvol") is not None:
         parts.append(f"RVol {r['rvol']:.2f}x")
     if r.get("brk_50d_high"):
