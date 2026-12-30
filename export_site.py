@@ -1778,6 +1778,40 @@ def run_export(
                             swing_only_targets.add(sk)
                 except Exception:
                     pass
+        # Include all Top 7 sector leaders & sub-sector stocks so clicking them shows full OHLC candles
+        sec_p = output_dir / "sector" / "sectors.json"
+        if sec_p.exists():
+            try:
+                sec_d = json.loads(sec_p.read_text(encoding="utf-8"))
+                for s_obj in (sec_d.get("top_sectors") or []):
+                    for st in (s_obj.get("stocks") or []):
+                        sk = str((st or {}).get("sym") or "").strip().upper()
+                        if sk and sk not in chart_targets:
+                            swing_only_targets.add(sk)
+            except Exception:
+                pass
+        sub_p = output_dir / "sector" / "subsectors.json"
+        if sub_p.exists():
+            try:
+                sub_d = json.loads(sub_p.read_text(encoding="utf-8"))
+                for s_obj in (sub_d.get("sectors") or []):
+                    for part in (s_obj.get("parts") or []):
+                        for st in (part.get("stocks") or []):
+                            sk = str((st or {}).get("sym") or "").strip().upper()
+                            if sk and sk not in chart_targets:
+                                swing_only_targets.add(sk)
+            except Exception:
+                pass
+        res_p = output_dir / "results_today.json"
+        if res_p.exists():
+            try:
+                res_d = json.loads(res_p.read_text(encoding="utf-8"))
+                for r_obj in (res_d.get("rows") or []):
+                    sk = str((r_obj or {}).get("symbol") or "").strip().upper()
+                    if sk and sk not in chart_targets:
+                        swing_only_targets.add(sk)
+            except Exception:
+                pass
         # Always keep chart JSONs for all F&O symbols so clicking any F&O stock never 404s
         fno_list_path = output_dir / "lists" / "fno_symbols.txt"
         if fno_list_path.exists():
