@@ -259,6 +259,15 @@ def refresh_sector_data(
                 if liq_pool:
                     liq_syms = liq_pool
             rs_live = compute_live_rs_payload(close_df, sector_map, rs_existing, data_asof, liquid_symbols=liq_syms)
+            prev_rated = int((rs_existing or {}).get("rated_all_count") or (rs_existing or {}).get("rated_count") or 0)
+            new_rated = int(rs_live.get("rated_all_count") or 0)
+            if new_rated < 200 and prev_rated >= 200:
+                log.warning(
+                    "RS quality gate triggered: only %d rated stocks (prev=%d). Keeping previous rs/sectors/setups to avoid wiping Swing Setups.",
+                    new_rated, prev_rated,
+                )
+                summary["kept_seeded"].extend(["rs.json", "sectors.json", "setups-daily.json", "setups-weekly.json", "subsectors.json"])
+                return summary
             _atomic_write_json(rs_path, rs_live, compact=True)
             if "rs.json" not in summary["updated"]:
                 summary["updated"].append("rs.json")
