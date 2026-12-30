@@ -1204,6 +1204,42 @@
   color: var(--up);
 }
 
+.ipob-grade {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+}
+
+.ipob-grade-ap {
+  background: #16a34a;
+  color: #ffffff;
+  border-color: #14532d;
+}
+
+.ipob-grade-a {
+  background: var(--up-bg);
+  color: var(--up);
+  border-color: var(--up);
+}
+
+.ipob-grade-b {
+  background: rgba(255, 210, 63, 0.22);
+  color: #854d0e;
+  border-color: #ca8a04;
+}
+
+.ipob-grade-c {
+  background: var(--down-bg);
+  color: var(--down);
+  border-color: var(--down);
+}
+
+[data-theme="dark"] .ipob-grade-b {
+  color: #fde047;
+  border-color: #eab308;
+}
+
 .ipob-tf-btn {
   padding: 6px 12px;
   border: 0;

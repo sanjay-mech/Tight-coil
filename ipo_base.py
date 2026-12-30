@@ -551,6 +551,49 @@ def compute_backtest_stats(signals: List[Dict[str, Any]]) -> Dict[str, Dict[str,
     }
 
 
+def compute_setup_grade(row: Dict[str, Any]) -> Tuple[str, int]:
+    """Compute transparent A+/A/B/C setup grade (0-100) for an IPO Base row."""
+    score = 0
+    drop = row.get("base_drop_pct")
+    if drop is not None:
+        if float(drop) <= 12.0:
+            score += 25
+        elif float(drop) <= 18.0:
+            score += 15
+        elif float(drop) <= 25.0:
+            score += 5
+    if row.get("status") == "Triggered":
+        if row.get("volume_confirmed"):
+            score += 25
+    else:
+        vdu = row.get("vdu_pct")
+        if vdu is not None and float(vdu) <= 50.0:
+            score += 25
+        elif row.get("vol_contraction_ratio") is not None and float(row["vol_contraction_ratio"]) < 1.0:
+            score += 10
+    if row.get("confluence_1d_1h"):
+        score += 20
+    if not row.get("low_liquidity"):
+        score += 15
+    clean = (
+        not row.get("caution")
+        and not row.get("has_caution_since_bo")
+        and not row.get("near_circuit")
+        and not row.get("chase_warning")
+        and not row.get("gap_chase_warning")
+    )
+    if clean:
+        score += 15
+    score = max(0, min(100, score))
+    if score >= 80:
+        return "A+", score
+    if score >= 65:
+        return "A", score
+    if score >= 45:
+        return "B", score
+    return "C", score
+
+
 def sort_rows_priority(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Default priority order:
@@ -578,10 +621,12 @@ def sort_rows_priority(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 return 2
         return 3
 
+    grade_rank = {"A+": 0, "A": 1, "B": 2, "C": 3}
     return sorted(
         rows,
         key=lambda r: (
             _group(r),
+            grade_rank.get(str(r.get("setup_grade") or ""), 4),
             r.get("trading_day_num") if r.get("trading_day_num") is not None else 99999,
             -(r.get("quiet_window") or 0),
             r.get("base_drop_pct") if r.get("base_drop_pct") is not None else 999.0,
@@ -1388,10 +1433,18 @@ def export_ipo_base(
         st_h = status_1h_map.get(r["symbol"])
         r["other_tf_status"] = st_h
         r["confluence_1d_1h"] = bool(r.get("status") in active_set and st_h in active_set)
+        g, gs = compute_setup_grade(r)
+        r["setup_grade"] = g
+        r["setup_score"] = gs
     for r in rows_1h:
         st_d = status_1d_map.get(r["symbol"])
         r["other_tf_status"] = st_d
         r["confluence_1d_1h"] = bool(r.get("status") in active_set and st_d in active_set)
+        g, gs = compute_setup_grade(r)
+        r["setup_grade"] = g
+        r["setup_score"] = gs
+    rows = sort_rows_priority(rows)
+    rows_1h = sort_rows_priority(rows_1h)
 
     counts: Dict[str, int] = {}
     for r in rows:

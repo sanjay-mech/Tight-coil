@@ -1245,6 +1245,7 @@
                   <div class="ipob-hp-top">
                     <span style="display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap;">
                       <strong>${esc(r.symbol)}</strong>
+                      ${r.setup_grade ? `<span class="ipob-pill ipob-grade ipob-grade-${esc(String(r.setup_grade).replace("+", "p").toLowerCase())}" title="Setup score ${r.setup_score ?? "—"}/100">${esc(r.setup_grade)}</span>` : ""}
                       ${r.confluence_1d_1h ? `<span class="ipob-pill ipob-pill-conf" title="Active on both 1D and 1H">1D+1H ★</span>` : ""}
                       ${r.base_label ? `<span class="ipob-pill ipob-pill-base">${esc(r.base_label)}</span>` : ""}
                     </span>
