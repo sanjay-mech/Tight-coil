@@ -535,7 +535,11 @@ def build_market_read_payload(
 
     today = (read_payload or {}).get("today") or {}
     parts: List[str] = []
-    if today.get("p50") is not None:
+    if today.get("p10_ema") is not None and today.get("p20_ema") is not None:
+        parts.append(
+            f"{today['p10_ema']}% of stocks sit above their 10 EMA and {today['p20_ema']}% above their 20 EMA."
+        )
+    elif today.get("p50") is not None:
         parts.append(f"{today['p50']}% of stocks sit above their 50-day average.")
     if today.get("h1") is not None and today.get("l1") is not None:
         h1, l1 = today["h1"], today["l1"]
@@ -572,6 +576,10 @@ def build_market_read_payload(
         if not d or t not in _MR_TONES:
             continue
         item: Dict[str, Any] = {"d": d, "t": t}
+        if row.get("p10_ema") is not None:
+            item["a10e"] = row["p10_ema"]
+        if row.get("p20_ema") is not None:
+            item["a20e"] = row["p20_ema"]
         if row.get("p50") is not None:
             item["a50"] = row["p50"]
         if row.get("n1") is not None:
@@ -1359,8 +1367,17 @@ def compute_live_read_sessions_highs(
     nifty_pct_from_high: Optional[float],
     asof_ymd: str,
 ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
-    """Compute live Market Read (>50-DMA, 1M/6M/52W highs/lows), Sessions strip, and Highs-Lows."""
+    """Compute live Market Read (>10/20 EMA, legacy >50-DMA, 1M/6M/52W highs/lows), Sessions strip, and Highs-Lows."""
+    def _ema_last(series: List[float], span: int) -> float:
+        alpha = 2.0 / (span + 1.0)
+        val = series[0]
+        for x in series[1:]:
+            val = alpha * x + (1.0 - alpha) * val
+        return val
+
     total = 0
+    above_10_ema = 0
+    above_20_ema = 0
     above_50 = 0
     up_today = 0
     h1 = l1 = h6 = l6 = h52 = l52 = 0
@@ -1380,6 +1397,10 @@ def compute_live_read_sessions_highs(
         cur = vals[-1]
         if cur > vals[-2]:
             up_today += 1
+        if cur > _ema_last(vals, 10):
+            above_10_ema += 1
+        if cur > _ema_last(vals, 20):
+            above_20_ema += 1
         sma_win = vals[-50:] if len(vals) >= 50 else vals
         if cur > (sum(sma_win) / len(sma_win)):
             above_50 += 1
@@ -1403,13 +1424,15 @@ def compute_live_read_sessions_highs(
             elif cur <= min(w52) + 1e-9:
                 l52 += 1
 
+    p10_ema = round((above_10_ema / total) * 100.0, 1) if total > 0 else 0.0
+    p20_ema = round((above_20_ema / total) * 100.0, 1) if total > 0 else 0.0
     p50 = round((above_50 / total) * 100.0, 1) if total > 0 else 0.0
     n1, n6, n52 = h1 - l1, h6 - l6, h52 - l52
     thrust = int(round((up_today / total) * 100.0)) if total > 0 else 0
-    if p50 >= 60.0 and n1 > 0:
+    if p10_ema >= 60.0 and p20_ema >= 60.0 and n1 > 0:
         verdict = "Bullish"
         read_tag = "bullish"
-    elif p50 <= 40.0 and n1 < 0:
+    elif p10_ema <= 40.0 and p20_ema <= 40.0 and n1 < 0:
         verdict = "Bearish"
         read_tag = "bearish"
     else:
@@ -1430,6 +1453,8 @@ def compute_live_read_sessions_highs(
     today_hist = {
         "date": asof_ymd,
         "label": lbl,
+        "p10_ema": p10_ema,
+        "p20_ema": p20_ema,
         "p50": p50,
         "n1": n1,
         "n6": n6,
@@ -1440,27 +1465,35 @@ def compute_live_read_sessions_highs(
     hist.append(today_hist)
     hist = sorted(hist, key=lambda r: r.get("date") or "")[-271:]
 
-    summary_text = f"{p50:.1f}% above 50-DMA · 1M H/L {h1}/{l1} · 52W H/L {h52}/{l52}."
+    summary_text = f"{p10_ema:.1f}% above 10 EMA · {p20_ema:.1f}% above 20 EMA · 1M H/L {h1}/{l1} · 52W H/L {h52}/{l52}."
     read_out = {
         "asof": asof_ymd,
         "total_stocks": total,
         "verdict": verdict,
         "summary_text": summary_text,
         "nifty_pct_from_high": nifty_pct_from_high if nifty_pct_from_high is not None else existing_read.get("nifty_pct_from_high"),
-        "today": {"p50": p50, "h1": h1, "l1": l1, "h6": h6, "l6": l6, "h52": h52, "l52": l52},
+        "today": {"p10_ema": p10_ema, "p20_ema": p20_ema, "p50": p50, "h1": h1, "l1": l1, "h6": h6, "l6": l6, "h52": h52, "l52": l52},
         "yday": yday,
         "read_labels": {
             "strength": "Broad participation across tracked NSE equities.",
-            "healthy": "Majority of tracked stocks above 50-DMA with positive net highs.",
-            "mixed": "Split participation across industries; selective setups only.",
-            "soft": "Under half of tracked stocks above 50-DMA with negative net highs.",
-            "weak": "Narrow participation; most tracked industries below key averages.",
+            "healthy": "Majority of tracked stocks above 10 & 20 EMA with positive net highs.",
+            "mixed": "Split 10/20 EMA participation across industries; selective setups only.",
+            "soft": "Under half of tracked stocks above 10 & 20 EMA with negative net highs.",
+            "weak": "Narrow participation; most tracked stocks below 10 & 20 EMA.",
         },
         "history": hist,
     }
 
     sess_list = [dict(x) for x in (existing_sessions.get("sessions") or []) if x.get("date") != asof_ymd]
-    sess_list.append({"date": asof_ymd, "label": lbl, "read": read_tag, "thrust": thrust, "p50": p50})
+    sess_list.append({
+        "date": asof_ymd,
+        "label": lbl,
+        "read": read_tag,
+        "thrust": thrust,
+        "p10_ema": p10_ema,
+        "p20_ema": p20_ema,
+        "p50": p50,
+    })
     sess_list = sorted(sess_list, key=lambda r: r.get("date") or "")[-271:]
     sessions_out = {"asof": asof_ymd, "count": len(sess_list), "sessions": sess_list}
 

@@ -45,6 +45,8 @@ def test_mm_missing_values_return_none_not_zero():
     res_short = se.compute_market_momentum_payload(close_df=short_df, asof_ymd="2026-12-02")
     assert res_short["mm_today"] is None
     assert res_short["mm_up_pct"] is None
+    assert res_short["breadth_ema10"] is None
+    assert res_short["breadth_ema20"] is None
     assert res_short["breadth"] is None
 
     # All-NaN closes on a valid date range -> None values (no fake 0.0 / 0.5)
@@ -53,6 +55,8 @@ def test_mm_missing_values_return_none_not_zero():
     res_nan = se.compute_market_momentum_payload(close_df=nan_df, asof_ymd=dates[-1])
     assert res_nan["mm_today"] is None
     assert res_nan["mm_up_pct"] is None
+    assert res_nan["breadth_ema10"] is None
+    assert res_nan["breadth_ema20"] is None
     assert res_nan["breadth"] is None
 
 

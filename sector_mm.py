@@ -120,6 +120,8 @@ def compute_market_momentum_payload(
         "if_flat": None,
         "pct_52wh": None,
         "pct_52wl": None,
+        "breadth_ema10": None,
+        "breadth_ema20": None,
         "breadth": None,
         "zone": "N/A",
         "zone_note": "Insufficient data",
@@ -192,11 +194,13 @@ def compute_market_momentum_payload(
     mm_up_pct_s = up_pct_daily.rolling(window=win, min_periods=min_p).mean()
     mm_dn_pct_s = dn_pct_daily.rolling(window=win, min_periods=min_p).mean()
 
-    # 52W rolling high/low (up to 252 sessions) and >50-DMA breadth
+    # 52W rolling high/low (up to 252 sessions), >10/20 EMA breadth, and legacy >50-DMA breadth
     win_52w = min(252, len(df))
     min_p_hl = min(60, win_52w)
     roll_hi = df.rolling(window=win_52w, min_periods=min_p_hl).max()
     roll_lo = df.rolling(window=win_52w, min_periods=min_p_hl).min()
+    ema_10 = df.ewm(span=10, adjust=False, min_periods=min(10, len(df))).mean()
+    ema_20 = df.ewm(span=20, adjust=False, min_periods=min(20, len(df))).mean()
     sma_50 = df.rolling(window=50, min_periods=min(20, len(df))).mean()
 
     tail_len = min(30, len(df) - win)
@@ -224,6 +228,8 @@ def compute_market_momentum_payload(
         c_row = df.iloc[pos]
         hi_row = roll_hi.iloc[pos]
         lo_row = roll_lo.iloc[pos]
+        e10_row = ema_10.iloc[pos]
+        e20_row = ema_20.iloc[pos]
         s50_row = sma_50.iloc[pos]
 
         valid_hl = c_row.notna() & hi_row.notna() & lo_row.notna()
@@ -235,6 +241,10 @@ def compute_market_momentum_payload(
             pct_52wh = None
             pct_52wl = None
 
+        valid_e10 = c_row.notna() & e10_row.notna()
+        breadth_ema10 = round(float((c_row[valid_e10] > e10_row[valid_e10]).mean() * 100.0), 1) if valid_e10.any() else None
+        valid_e20 = c_row.notna() & e20_row.notna()
+        breadth_ema20 = round(float((c_row[valid_e20] > e20_row[valid_e20]).mean() * 100.0), 1) if valid_e20.any() else None
         valid_50 = c_row.notna() & s50_row.notna()
         breadth = round(float((c_row[valid_50] > s50_row[valid_50]).mean()), 2) if valid_50.any() else None
 
@@ -247,6 +257,8 @@ def compute_market_momentum_payload(
             "up_45": c45,
             "down_45": d45,
             "if_flat": if_flat,
+            "breadth_ema10": breadth_ema10,
+            "breadth_ema20": breadth_ema20,
             "breadth": breadth,
             "pct_52wh": pct_52wh,
             "pct_52wl": pct_52wl,
@@ -271,6 +283,8 @@ def compute_market_momentum_payload(
         "if_flat": latest["if_flat"],
         "pct_52wh": latest["pct_52wh"],
         "pct_52wl": latest["pct_52wl"],
+        "breadth_ema10": latest["breadth_ema10"],
+        "breadth_ema20": latest["breadth_ema20"],
         "breadth": latest["breadth"],
         "valid_stocks": latest["valid_stocks"],
         "low_coverage": latest["low_coverage"],

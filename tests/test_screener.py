@@ -2884,8 +2884,13 @@ def test_live_sector_rs_read_setups_and_premarket_digest(tmp_path: Path) -> None
         close_df, {"history": []}, {"sessions": []}, -2.1, dates[-1]
     )
     assert read_out["total_stocks"] == 12
+    assert read_out["today"]["p10_ema"] == pytest.approx(50.0)
+    assert read_out["today"]["p20_ema"] == pytest.approx(50.0)
     assert read_out["today"]["p50"] == pytest.approx(50.0)
+    assert "10 EMA" in read_out["summary_text"] and "20 EMA" in read_out["summary_text"]
     assert sess_out["sessions"][-1]["date"] == dates[-1]
+    assert sess_out["sessions"][-1]["p10_ema"] == pytest.approx(50.0)
+    assert sess_out["sessions"][-1]["p20_ema"] == pytest.approx(50.0)
     assert len(hl_out["horizons"]) == 2
 
     secs_out, daily_out, weekly_out = sector_export.compute_live_sectors_and_setups(

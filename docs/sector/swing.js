@@ -162,19 +162,47 @@
     const top7OnlyNote = weeklyData.top7_weekly_only || [];
     const ctxTab = getLocalState().swingCtxTab || "conditions";
     const rdToday = (readData && readData.today) || {};
-    const p50Val = Number(rdToday.p50 ?? 0);
+    const p10Val = rdToday.p10_ema != null && Number.isFinite(Number(rdToday.p10_ema)) ? Number(rdToday.p10_ema) : null;
+    const p20Val = rdToday.p20_ema != null && Number.isFinite(Number(rdToday.p20_ema)) ? Number(rdToday.p20_ema) : null;
+    const hasEma1020 = p10Val != null && p20Val != null;
+    const emaAvgVal = hasEma1020 ? (p10Val + p20Val) / 2 : 0;
     const n1Val = Number(rdToday.h1 ?? 0) - Number(rdToday.l1 ?? 0);
     const sessArr = (sessionsData && Array.isArray(sessionsData.sessions)) ? sessionsData.sessions : [];
     const lastSess = sessArr.length ? sessArr[sessArr.length - 1] : {};
+    const _emaHist = sessArr.filter((s) => s && s.p10_ema != null && s.p20_ema != null && Number.isFinite(Number(s.p10_ema)) && Number.isFinite(Number(s.p20_ema)));
+    const _pickBack = (n) => (_emaHist.length > n ? _emaHist[_emaHist.length - 1 - n] : null);
+    const _prev1 = _pickBack(1);
+    const _prev3 = _pickBack(3);
+    const p10D1 = (p10Val != null && _prev1) ? p10Val - Number(_prev1.p10_ema) : null;
+    const p20D1 = (p20Val != null && _prev1) ? p20Val - Number(_prev1.p20_ema) : null;
+    const p10D3 = (p10Val != null && _prev3) ? p10Val - Number(_prev3.p10_ema) : null;
+    const p20D3 = (p20Val != null && _prev3) ? p20Val - Number(_prev3.p20_ema) : null;
+    const fmtEmaDelta = (d1, d3) => {
+      const parts = [];
+      if (d1 != null && Number.isFinite(d1)) {
+        const cls = d1 > 0.05 ? "pos" : d1 < -0.05 ? "neg" : "";
+        const arrow = d1 > 0.05 ? "↑" : d1 < -0.05 ? "↓" : "→";
+        parts.push(`<span class="${cls}" style="font-weight:600;">${arrow} ${d1 > 0 ? "+" : ""}${d1.toFixed(1)}%</span> <span class="hint">1D</span>`);
+      }
+      if (d3 != null && Number.isFinite(d3)) {
+        const cls3 = d3 > 0.05 ? "pos" : d3 < -0.05 ? "neg" : "";
+        parts.push(`<span class="hint">3D:</span> <span class="${cls3}">${d3 > 0 ? "+" : ""}${d3.toFixed(1)}%</span>`);
+      }
+      return parts.length ? ` ${parts.join(" · ")}` : "";
+    };
     const thrustVal = Number(lastSess.thrust ?? 50);
-    const condLabel = (p50Val >= 60 && n1Val > 0) ? "Supportive" : ((p50Val <= 40 && n1Val < 0) ? "Cautious" : "Mixed");
+    const condLabel = hasEma1020
+      ? ((p10Val >= 60 && p20Val >= 60 && n1Val > 0) ? "Supportive" : ((p10Val <= 40 && p20Val <= 40 && n1Val < 0) ? "Cautious" : "Mixed"))
+      : "Mixed";
     const condBadge = condLabel === "Supportive" ? "bg-mint" : (condLabel === "Cautious" ? "bg-coral" : "bg-yellow");
-    const condDesc = condLabel === "Supportive"
-      ? "Breadth and new highs are expanding across liquid stocks. Conditions are broadly supportive for breakout follow-through."
+    const condDesc = !hasEma1020
+      ? "10/20 EMA breadth data will populate on the next export refresh."
+      : condLabel === "Supportive"
+      ? "10 & 20 EMA breadth and new highs are expanding across liquid stocks. Conditions are broadly supportive for breakout follow-through."
       : condLabel === "Cautious"
-      ? "Breadth is weak and new lows outnumber highs. Extra selectivity and tight risk control are warranted."
-      : "Breadth signals are mixed across cap segments. Selective focus on top-ranked sectors and tighter stops helps manage noise.";
-    const momScore = Math.max(0, Math.min(100, Math.round(0.45 * p50Val + 0.35 * thrustVal + 0.20 * (n1Val > 0 ? 75 : (n1Val < 0 ? 25 : 50)))));
+      ? "10 & 20 EMA breadth is weak and new lows outnumber highs. Extra selectivity and tight risk control are warranted."
+      : "10 & 20 EMA breadth signals are mixed. Selective focus on top-ranked sectors and tighter stops helps manage noise.";
+    const momScore = Math.max(0, Math.min(100, Math.round(0.45 * emaAvgVal + 0.35 * thrustVal + 0.20 * (n1Val > 0 ? 75 : (n1Val < 0 ? 25 : 50)))));
     const allStocks = Object.values((rsData && rsData.stocks) || {});
     const near52Share = allStocks.length
       ? ((allStocks.filter((s) => s && s.from_52w_pct != null && Number(s.from_52w_pct) >= -10).length / allStocks.length) * 100).toFixed(1)
@@ -214,17 +242,25 @@
     const chkRow = (ok, text) => `<li class="sw-chk ${ok ? "is-ok" : "is-no"}"><span class="sw-ico" aria-hidden="true">${ok ? "✓" : "✕"}</span><span>${text}</span></li>`;
     const midOk = Boolean(midIdx && Number(midIdx.ret_1m_pct) > 0 && Number(midIdx.under_high_pct) >= -8);
     const smlOk = Boolean(smlIdx && Number(smlIdx.ret_1m_pct) > 0 && Number(smlIdx.under_high_pct) >= -10);
-    const tlZone = p50Val >= 50 ? "GREEN" : p50Val >= 40 ? "YELLOW" : "RED";
-    const tlHead = tlZone === "GREEN"
-      ? "GREEN: breakouts working"
-      : tlZone === "YELLOW"
-        ? "YELLOW: mixed conditions"
-        : "RED: breakouts are failing";
+    const tlZone = !hasEma1020
+      ? "YELLOW"
+      : (p10Val >= 50 && p20Val >= 50)
+        ? "GREEN"
+        : (p10Val < 40 && p20Val < 40)
+          ? "RED"
+          : "YELLOW";
+    const tlHead = !hasEma1020
+      ? "YELLOW: awaiting 10/20 EMA breadth refresh"
+      : tlZone === "GREEN"
+        ? "GREEN: breakouts working"
+        : tlZone === "YELLOW"
+          ? "YELLOW: mixed conditions"
+          : "RED: breakouts are failing";
     const tlCls = tlZone === "GREEN" ? "is-g" : tlZone === "YELLOW" ? "is-y" : "is-r";
     const tlAvg5 = btStats.avg_ret_5b_pct != null ? `${Number(btStats.avg_ret_5b_pct) > 0 ? "+" : ""}${btStats.avg_ret_5b_pct}%` : "N/A";
     const tlHtml = `
       <div class="card-frame sd-panel-pad" style="margin-bottom:12px;">
-        <div class="sd-sub-head" style="margin-bottom:8px;"><strong>Breakout Signal</strong><span class="hint">Traffic light · % above 50-DMA</span></div>
+        <div class="sd-sub-head" style="margin-bottom:8px;"><strong>Breakout Signal</strong><span class="hint">Traffic light · % above 10 &amp; 20 EMA</span></div>
         <div class="db-tl-top">
           <div class="db-tl-lamp" aria-label="Breakout signal light: ${tlZone}">
             <span class="lamp-dot is-r${tlZone === "RED" ? " on" : ""}"></span>
@@ -233,19 +269,114 @@
           </div>
           <div class="db-tl-copy">
             <div class="db-tl-title ${tlCls}">${esc(tlHead)}</div>
-            <div class="db-meta"><b>${fmtNum(p50Val, 1)}%</b> of tracked liquid stocks above 50-DMA</div>
+            <div class="db-meta">${hasEma1020 ? `<b>${fmtNum(p10Val, 1)}%</b> above 10 EMA${fmtEmaDelta(p10D1, null)} &middot; <b>${fmtNum(p20Val, 1)}%</b> above 20 EMA${fmtEmaDelta(p20D1, null)}` : "10/20 EMA breadth pending next export refresh"}</div>
           </div>
         </div>
         <div class="db-tl-zones">
-          <div class="db-tl-z${tlZone === "GREEN" ? " active" : ""}"><span class="z-dot is-g"></span><b>GREEN</b>${tlZone === "GREEN" ? ' <span class="db-tag">Today</span>' : ""}<span>50%+ above 50 EMA. Breakouts work best.</span></div>
-          <div class="db-tl-z${tlZone === "YELLOW" ? " active" : ""}"><span class="z-dot is-y"></span><b>YELLOW</b>${tlZone === "YELLOW" ? ' <span class="db-tag">Today</span>' : ""}<span>40%–50% above 50 EMA. Mixed; breakouts often fail.</span></div>
-          <div class="db-tl-z${tlZone === "RED" ? " active" : ""}"><span class="z-dot is-r"></span><b>RED</b>${tlZone === "RED" ? ' <span class="db-tag">Today</span>' : ""}<span>Under 40% above 50 EMA. Breakouts fail most.</span></div>
+          <div class="db-tl-z${tlZone === "GREEN" ? " active" : ""}"><span class="z-dot is-g"></span><b>GREEN</b>${tlZone === "GREEN" ? ' <span class="db-tag">Today</span>' : ""}<span>50%+ above both 10 &amp; 20 EMA. Breakouts work best.</span></div>
+          <div class="db-tl-z${tlZone === "YELLOW" ? " active" : ""}"><span class="z-dot is-y"></span><b>YELLOW</b>${tlZone === "YELLOW" ? ' <span class="db-tag">Today</span>' : ""}<span>Mixed 10/20 EMA breadth (40%–50% or split). Breakouts often fail.</span></div>
+          <div class="db-tl-z${tlZone === "RED" ? " active" : ""}"><span class="z-dot is-r"></span><b>RED</b>${tlZone === "RED" ? ' <span class="db-tag">Today</span>' : ""}<span>Under 40% above both 10 &amp; 20 EMA. Breakouts fail most.</span></div>
         </div>
         <div class="db-tl-stats">
           <span><b>5B Win Rate:</b> ${esc(btWin || "N/A")}</span>
           <span><b>Avg 5B Ret:</b> ${esc(tlAvg5)}</span>
           <span><b>Evaluated:</b> ${esc(btN || 0)} signals</span>
         </div>
+      </div>
+    `;
+
+    // Regime + 10/20 EMA slope auto-sizing reminder (educational only)
+    const emaSlopeUp = (p10D1 != null && p10D1 > 0.05) && (p20D1 == null || p20D1 >= -0.05);
+    const emaSlopeDn = (p10D1 != null && p10D1 < -0.05) && (p20D1 == null || p20D1 <= 0.05);
+    const sizingText = condLabel === "Supportive"
+      ? (emaSlopeDn ? "Half–Normal (0.5%–0.75% risk/trade) · breadth cooling" : "Full size (0.75%–1.0% risk/trade) · press quality setups")
+      : condLabel === "Cautious"
+        ? (emaSlopeUp ? "Pilot / Small (0.25%–0.5% risk/trade) · early bounce test" : "Defensive (0%–0.25% risk/trade) · protect capital / cash")
+        : (emaSlopeUp ? "Half–Normal (0.5%–0.75% risk/trade) · improving tape" : "Half / Selective (0.25%–0.5% risk/trade) · tight stops");
+    const sizingCls = condLabel === "Supportive" ? "bg-mint" : (condLabel === "Cautious" ? "bg-coral" : "bg-yellow");
+
+    // 10 vs 20 EMA dual sparkline (last 30 sessions) + crossover badge
+    const emaSeries30 = _emaHist.slice(-30);
+    const emaCrossDiff = hasEma1020 ? (p10Val - p20Val) : null;
+    const emaCrossBadge = emaCrossDiff == null
+      ? `<span class="idx-chip">Awaiting EMA series</span>`
+      : emaCrossDiff >= 2
+        ? `<span class="idx-chip bg-mint">10 EMA &gt; 20 EMA (+${emaCrossDiff.toFixed(1)}%) · Thrust</span>`
+        : emaCrossDiff <= -2
+          ? `<span class="idx-chip bg-coral">10 EMA &lt; 20 EMA (${emaCrossDiff.toFixed(1)}%) · Pullback</span>`
+          : `<span class="idx-chip bg-yellow">10/20 EMA Flat (${emaCrossDiff >= 0 ? "+" : ""}${emaCrossDiff.toFixed(1)}%)</span>`;
+    const emaSparkHtml = (() => {
+      if (emaSeries30.length < 2) {
+        return `<div class="card-frame sd-panel-pad" style="margin-bottom:12px;">
+          <div class="sd-sub-head"><strong>10 vs 20 EMA Breadth Crossover</strong>${emaCrossBadge}</div>
+          <p class="hint" style="margin:6px 0 0;">Dual-line breadth chart will appear once 2+ sessions of <code>p10_ema</code> / <code>p20_ema</code> are exported.</p>
+        </div>`;
+      }
+      const w = 520, h = 110, padX = 8, padY = 10;
+      const plotW = w - padX * 2, plotH = h - padY * 2;
+      const xOf = (i) => padX + (i / Math.max(1, emaSeries30.length - 1)) * plotW;
+      const yOf = (v) => padY + (1 - Math.max(0, Math.min(100, Number(v))) / 100) * plotH;
+      const pts10 = emaSeries30.map((s, i) => `${xOf(i).toFixed(1)},${yOf(s.p10_ema).toFixed(1)}`).join(" ");
+      const pts20 = emaSeries30.map((s, i) => `${xOf(i).toFixed(1)},${yOf(s.p20_ema).toFixed(1)}`).join(" ");
+      const guide = (pct, col) => `<line x1="${padX}" y1="${yOf(pct).toFixed(1)}" x2="${w - padX}" y2="${yOf(pct).toFixed(1)}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" opacity="0.55" />`;
+      return `<div class="card-frame sd-panel-pad" style="margin-bottom:12px;">
+        <div class="sd-sub-head" style="margin-bottom:6px;">
+          <strong>10 vs 20 EMA Breadth Crossover <span class="hint">(${emaSeries30.length} sessions)</span></strong>
+          ${emaCrossBadge}
+        </div>
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:110px;display:block;" role="img" aria-label="10 EMA vs 20 EMA breadth sparkline">
+          ${guide(60, "#10b981")}${guide(50, "#94a3b8")}${guide(40, "#ef4444")}
+          <polyline fill="none" stroke="#6366f1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts20}" />
+          <polyline fill="none" stroke="#0d9488" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${pts10}" />
+        </svg>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:11px;">
+          <span class="hint"><b style="color:#0d9488;">&#9473; 10 EMA (${fmtNum(p10Val, 1)}%)</b> &nbsp;&middot;&nbsp; <b style="color:#6366f1;">&#9473; 20 EMA (${fmtNum(p20Val, 1)}%)</b></span>
+          <span class="hint">Guides: 60% supportive &middot; 50% neutral &middot; 40% weak</span>
+        </div>
+      </div>`;
+    })();
+
+    // My Book & Watchlist Check (local journal + 2/10 vs 6/10 follow-through)
+    const jTrades = (() => {
+      try {
+        const raw = JSON.parse(localStorage.getItem("tightcoil-journal") || "[]");
+        return Array.isArray(raw) ? raw : [];
+      } catch (e) {
+        return [];
+      }
+    })();
+    const jOpen = jTrades.filter((t) => t && t.status !== "Closed");
+    const jMissingStops = jOpen.filter((t) => !t.stop || !Number.isFinite(Number(t.stop)) || Number(t.stop) <= 0);
+    const jClosedLast10 = jTrades
+      .filter((t) => t && t.status === "Closed" && Number(t.entry) > 0 && Number(t.exit) > 0)
+      .sort((a, b) => String(a.exitDate || a.entryDate || "").localeCompare(String(b.exitDate || b.entryDate || "")))
+      .slice(-10);
+    const jWins = jClosedLast10.filter((t) => {
+      const isShort = String(t.side || "Long").toLowerCase() === "short";
+      return isShort ? Number(t.exit) < Number(t.entry) : Number(t.exit) > Number(t.entry);
+    }).length;
+    const jLosses = jClosedLast10.length - jWins;
+    const jWinRate = jClosedLast10.length ? Math.round((jWins / jClosedLast10.length) * 100) : null;
+    const ldrOutOf10 = topLdrTotal ? Math.round((topLdrPassed / topLdrTotal) * 10) : null;
+    const btOutOf10 = (btN > 0 && btStats.win_rate_5b_pct != null) ? Math.round(Number(btStats.win_rate_5b_pct) / 10) : null;
+    const newSetupsCount = dailyNewSet.size + weeklyNewSet.size;
+    const totalSetupsCount = ((dailyData && dailyData.setups) ? dailyData.setups.length : 0) + ((weeklyData && weeklyData.setups) ? weeklyData.setups.length : 0);
+    const ftTone = ldrOutOf10 == null ? "Mixed" : ldrOutOf10 >= 6 ? "Favorable (6+/10)" : ldrOutOf10 <= 3 ? "Poor (≤3/10)" : "Selective (4–5/10)";
+    const ftBadge = ldrOutOf10 == null ? "bg-yellow" : ldrOutOf10 >= 6 ? "bg-mint" : ldrOutOf10 <= 3 ? "bg-coral" : "bg-yellow";
+    const myBookHtml = `
+      <div class="card-frame sd-panel-pad sw-diag-card" style="margin-top:12px;">
+        <div class="sd-sub-head"><strong>My Book &amp; Watchlist Check</strong><span class="idx-chip ${ftBadge}">${esc(ftTone)}</span></div>
+        <ul class="sw-chk-list">
+          ${chkRow(newSetupsCount > 0, `Setups radar: <strong>${newSetupsCount} NEW</strong> today (${totalSetupsCount} total active 1D+1W setups)`)}
+          ${chkRow(ldrOutOf10 != null && ldrOutOf10 >= 6, ldrOutOf10 != null ? `2/10 vs 6/10 rule (leaders): <strong>${ldrOutOf10}/10</strong> Top-7 sector leaders holding uptrend` : "Top-7 leader ratio unavailable")}
+          ${chkRow(btOutOf10 != null && btOutOf10 >= 5, btOutOf10 != null ? `2/10 vs 6/10 rule (breakouts): <strong>${btOutOf10}/10</strong> 5-bar follow-through (${btWin}, N=${btN})` : "Breakout follow-through sample loading")}
+          ${jClosedLast10.length
+            ? chkRow(jWinRate >= 50, `My Journal (last ${jClosedLast10.length} closed): <strong>${jWins}W / ${jLosses}L</strong> (${jWinRate}% win rate)`)
+            : `<li class="sw-chk"><span class="sw-ico" aria-hidden="true">&middot;</span><span class="hint">My Journal: log closed trades in the Journal tab to track your personal edge &amp; stop-out rate.</span></li>`}
+          ${chkRow(jMissingStops.length === 0, jOpen.length
+            ? `Open positions: <strong>${jOpen.length}</strong>${jMissingStops.length ? ` &middot; <span class="neg"><b>${jMissingStops.length} missing stop-loss</b></span>` : " &middot; all stops defined"}`
+            : "Open positions: 0 (flat / cash)")}
+        </ul>
       </div>
     `;
 
@@ -268,6 +399,7 @@
           </div>
           ${ctxTab === "conditions" ? `
             ${tlHtml}
+            ${emaSparkHtml}
             <div class="sw-regime-box">
               <div class="sw-regime-pills" role="group" aria-label="Market regime scale">
                 <span class="sw-reg-step${condLabel === "Cautious" ? " active is-cau" : ""}">Cautious</span>
@@ -275,19 +407,26 @@
                 <span class="sw-reg-step${condLabel === "Supportive" ? " active is-sup" : ""}">Supportive</span>
               </div>
               <p class="sw-regime-desc">${esc(condDesc)}</p>
+              <div style="margin:6px 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="idx-chip ${sizingCls}">Sizing guide</span>
+                <span style="font-size:12.5px;font-weight:600;">${esc(sizingText)}</span>
+              </div>
               <div class="sw-strip-row">
                 <span class="hint">Last 10 sessions:</span>
                 <span class="sw-10-strip" aria-label="Last 10 sessions regime">
                   ${last10.map((s) => {
                     const t = mapReadTone(s.read);
-                    return `<i class="sw-sq ${t.cls}" title="${esc(s.label || s.date)}: ${esc(t.lbl)} (${esc(s.p50 ?? "-")}% &gt;50DMA)"></i>`;
+                    const emaTip = (s.p10_ema != null && s.p20_ema != null) ? `${s.p10_ema}% >10EMA · ${s.p20_ema}% >20EMA` : "EMA pending";
+                    return `<i class="sw-sq ${t.cls}" title="${esc(s.label || s.date)}: ${esc(t.lbl)} (${esc(emaTip)})"></i>`;
                   }).join("")}
                 </span>
                 <span class="hint">${streakSame ? `${esc(condLabel)} for ${streakSame} session${streakSame === 1 ? "" : "s"} in a row` : `Current read: ${esc(condLabel)}`}</span>
               </div>
             </div>
 
-            <div class="sw-diag-grid">
+            ${myBookHtml}
+
+            <div class="sw-diag-grid" style="margin-top:12px;">
               <div class="card-frame sd-panel-pad sw-diag-card">
                 <div class="sd-sub-head"><strong>Trend &amp; Index Check</strong><span class="idx-chip ${condBadge}">${esc(condLabel)}</span></div>
                 <ul class="sw-chk-list">
@@ -300,7 +439,8 @@
               <div class="card-frame sd-panel-pad sw-diag-card">
                 <div class="sd-sub-head"><strong>Breadth &amp; Participation Check</strong><span class="idx-chip ${condBadge}">${esc(condLabel)}</span></div>
                 <ul class="sw-chk-list">
-                  ${chkRow(p50Val >= 50, `${fmtNum(p50Val, 1)}% of tracked liquid stocks above 50-DMA`)}
+                  ${chkRow(p10Val != null && p10Val >= 50, p10Val != null ? `${fmtNum(p10Val, 1)}% of tracked liquid stocks above 10 EMA${fmtEmaDelta(p10D1, p10D3)}` : "10 EMA breadth pending refresh")}
+                  ${chkRow(p20Val != null && p20Val >= 50, p20Val != null ? `${fmtNum(p20Val, 1)}% of tracked liquid stocks above 20 EMA${fmtEmaDelta(p20D1, p20D3)}` : "20 EMA breadth pending refresh")}
                   ${chkRow(n1Val >= 0, `1M net highs vs lows: ${n1Val > 0 ? "+" : ""}${n1Val} (${rdToday.h1 ?? 0} highs / ${rdToday.l1 ?? 0} lows)`)}
                   ${chkRow((Number(rdToday.h52 ?? 0) - Number(rdToday.l52 ?? 0)) >= 0, `52W highs vs lows: ${rdToday.h52 ?? 0} highs / ${rdToday.l52 ?? 0} lows`)}
                   ${chkRow(thrustVal > 0, `20-session thrust (25%+ movers net): ${thrustVal > 0 ? "+" : ""}${thrustVal}`)}
@@ -313,7 +453,8 @@
               <div class="table-scroll" style="margin-top:8px;">
                 <table class="sd-flow-tbl">
                   <tbody>
-                    <tr><td>Stocks above 50-day average</td><td class="r num"><strong>${fmtNum(p50Val, 1)}%</strong></td></tr>
+                    <tr><td>Stocks above 10 EMA</td><td class="r num"><strong>${p10Val != null ? `${fmtNum(p10Val, 1)}%` : "—"}</strong>${fmtEmaDelta(p10D1, p10D3)}</td></tr>
+                    <tr><td>Stocks above 20 EMA</td><td class="r num"><strong>${p20Val != null ? `${fmtNum(p20Val, 1)}%` : "—"}</strong>${fmtEmaDelta(p20D1, p20D3)}</td></tr>
                     <tr><td>1-month fresh highs vs lows</td><td class="r num ${n1Val >= 0 ? "pos" : "neg"}"><strong>${n1Val > 0 ? "+" : ""}${n1Val}</strong> (${rdToday.h1 ?? 0} / ${rdToday.l1 ?? 0})</td></tr>
                     <tr><td>52-week fresh highs vs lows</td><td class="r num"><strong>${rdToday.h52 ?? 0}</strong> / ${rdToday.l52 ?? 0}</td></tr>
                     <tr><td>20-session momentum thrust</td><td class="r num ${thrustVal >= 0 ? "pos" : "neg"}"><strong>${thrustVal > 0 ? "+" : ""}${thrustVal}</strong></td></tr>
@@ -335,7 +476,8 @@
                   ${last20.map((s) => {
                     const v = Number(s.thrust || 0);
                     const hPct = Math.max(6, Math.min(100, Math.round((Math.abs(v) / maxAbsThr) * 100)));
-                    return `<div class="sw-bar-col" title="${esc(s.label || s.date)}: Thrust ${v > 0 ? "+" : ""}${v} · >50DMA ${esc(s.p50 ?? "-")}%">
+                    const emaTip = (s.p10_ema != null && s.p20_ema != null) ? `>10EMA ${s.p10_ema}% · >20EMA ${s.p20_ema}%` : "EMA pending";
+                    return `<div class="sw-bar-col" title="${esc(s.label || s.date)}: Thrust ${v > 0 ? "+" : ""}${v} · ${esc(emaTip)}">
                       <span class="sw-bar ${v >= 0 ? "is-pos" : "is-neg"}" style="height:${hPct}%"></span>
                     </div>`;
                   }).join("")}
@@ -345,7 +487,7 @@
             if (!mmData || !Array.isArray(mmData.series_30d) || !mmData.series_30d.length) {
               return `<div style="margin-top:10px;">
                 <strong>TradeMatrix Momentum Reading: ${momScore}/100</strong>
-                <p class="hint" style="margin:4px 0 8px;">Derived from &gt;50-DMA (${fmtNum(p50Val, 1)}%), session thrust (${thrustVal}), and 1M net highs-lows (${n1Val}).</p>
+                <p class="hint" style="margin:4px 0 8px;">Derived from 10 EMA (${p10Val != null ? `${fmtNum(p10Val, 1)}%` : "—"}), 20 EMA (${p20Val != null ? `${fmtNum(p20Val, 1)}%` : "—"}), session thrust (${thrustVal}), and 1M net highs-lows (${n1Val}).</p>
                 <button type="button" class="press btn-sm" id="swJumpToolsBtn">Open Position Size Calculator &rarr;</button>
               </div>`;
             }
@@ -355,7 +497,12 @@
             const mmNow = usePct
               ? (Number.isFinite(Number(mmData.mm_up_pct)) ? Number(mmData.mm_up_pct) : null)
               : (mmData.mm_today != null && Number.isFinite(Number(mmData.mm_today)) ? Number(mmData.mm_today) : null);
-            const brNow = mmData.breadth != null && Number.isFinite(Number(mmData.breadth)) ? Number(mmData.breadth) : null;
+            const brE10Now = mmData.breadth_ema10 != null && Number.isFinite(Number(mmData.breadth_ema10)) ? Number(mmData.breadth_ema10) : null;
+            const brE20Now = mmData.breadth_ema20 != null && Number.isFinite(Number(mmData.breadth_ema20)) ? Number(mmData.breadth_ema20) : null;
+            const hasMmEma = brE10Now != null && brE20Now != null;
+            const brNow = hasMmEma
+              ? ((brE10Now + brE20Now) / 200.0)
+              : (mmData.breadth != null && Number.isFinite(Number(mmData.breadth)) ? Number(mmData.breadth) : null);
             const brLabel = brNow == null ? "N/A" : brNow >= 0.60 ? "Strong" : brNow >= 0.45 ? "Mixed" : "Weak";
             const regimeName = mmData.zone || "N/A";
             const zHealthy = usePct ? 5.28 : 15.0;
@@ -481,8 +628,8 @@
                   <div class="sw-mm-stat-val">${fmtNum(mmData.pct_52wl, 2)}%</div>
                 </div>
                 <div class="sw-mm-stat-card">
-                  <div class="eyebrow">BREADTH (&gt;50-DMA)</div>
-                  <div class="sw-mm-stat-val">${mmData.breadth != null && Number.isFinite(Number(mmData.breadth)) ? `${(Number(mmData.breadth) <= 1 ? Number(mmData.breadth) * 100 : Number(mmData.breadth)).toFixed(1)}%` : "—"}</div>
+                  <div class="eyebrow">BREADTH (&gt;10 / &gt;20 EMA)</div>
+                  <div class="sw-mm-stat-val">${hasMmEma ? `${brE10Now.toFixed(1)}% / ${brE20Now.toFixed(1)}%` : "—"}</div>
                 </div>
               </div>
 
@@ -491,7 +638,7 @@
                   <strong>Profit booking</strong>
                 </div>
                 <div style="margin-bottom:8px;">
-                  <span class="sw-pb-pill"><span class="sw-pb-dot ${brNow >= 0.60 ? "is-sup" : brNow >= 0.45 ? "is-mix" : "is-cau"}"></span>Breadth ${fmtNum(brNow, 2)} &middot; ${brNow >= 0.60 ? "Strong: trail winners" : brNow >= 0.45 ? "Mixed: scale gradually" : "Weak: book fast"}</span>
+                  <span class="sw-pb-pill"><span class="sw-pb-dot ${brNow >= 0.60 ? "is-sup" : brNow >= 0.45 ? "is-mix" : "is-cau"}"></span>${hasMmEma ? "10/20 EMA " : ""}Breadth ${fmtNum(brNow, 2)} &middot; ${brNow >= 0.60 ? "Strong: trail winners" : brNow >= 0.45 ? "Mixed: scale gradually" : "Weak: book fast"}</span>
                 </div>
                 <div class="sw-pb-rows">
                   ${brNow < 0.45
@@ -516,7 +663,7 @@
                 </div>
                 <div class="table-scroll">
                   <table class="sd-flow-tbl">
-                    <thead><tr><th>DATE</th><th class="r">MM</th><th class="r">4.5%+</th><th class="r">IF FLAT</th><th class="r">BREADTH</th><th class="r">52WH %</th><th class="r">52WL %</th></tr></thead>
+                    <thead><tr><th>DATE</th><th class="r">MM</th><th class="r">4.5%+</th><th class="r">IF FLAT</th><th class="r">&gt;10E / &gt;20E</th><th class="r">52WH %</th><th class="r">52WL %</th></tr></thead>
                     <tbody>
                       ${last7.map((d, idx) => `
                         <tr class="${idx === last7.length - 1 ? "is-lead" : ""}">
@@ -524,7 +671,7 @@
                           <td class="r num">${fmtNum(d.mm, 2)}</td>
                           <td class="r num">${esc(d.up_45)}</td>
                           <td class="r num">${fmtNum(d.if_flat, 2)}</td>
-                          <td class="r num">${fmtNum(d.breadth, 2)}</td>
+                          <td class="r num">${(d.breadth_ema10 != null && d.breadth_ema20 != null) ? `${fmtNum(d.breadth_ema10, 1)}% / ${fmtNum(d.breadth_ema20, 1)}%` : "—"}</td>
                           <td class="r num">${fmtNum(d.pct_52wh, 2)}</td>
                           <td class="r num">${fmtNum(d.pct_52wl, 2)}</td>
                         </tr>`).join("")}
@@ -1182,7 +1329,7 @@
               </div>
             `;
           })()}
-          <details style="margin-top:10px;"><summary class="hint" style="cursor:pointer;">How this is calculated (educational only, not SEBI-registered advice)</summary><p class="hint" style="margin-top:4px;">Conditions = Supportive when &gt;50-DMA &ge; 60% and 1M Net &gt; 0; Cautious when &gt;50-DMA &le; 40% and 1M Net &lt; 0; otherwise Mixed. Momentum = 0.45&times;(&gt;50-DMA%) + 0.35&times;(Thrust%) + 0.20&times;(1M Net regime).</p></details>
+          <details style="margin-top:10px;"><summary class="hint" style="cursor:pointer;">How this is calculated (educational only, not SEBI-registered advice)</summary><p class="hint" style="margin-top:4px;">Conditions = Supportive when &gt;10 EMA &ge; 60%, &gt;20 EMA &ge; 60%, and 1M Net &gt; 0; Cautious when &gt;10 EMA &le; 40%, &gt;20 EMA &le; 40%, and 1M Net &lt; 0; otherwise Mixed. Momentum = 0.45&times;(avg of &gt;10 EMA% and &gt;20 EMA%) + 0.35&times;(Thrust%) + 0.20&times;(1M Net regime).</p></details>
         </div>
 
         <div class="sec-head">
