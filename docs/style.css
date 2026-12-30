@@ -10166,3 +10166,82 @@ body.is-chart-expanded {
   font-size: 10.5px;
 }
 
+/* 8-slot Mobile Bottom Bar with raised centre "Scans" button */
+@media (max-width: 959px) {
+  .mobile-bottom-bar {
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+    padding-left: 2px;
+    padding-right: 2px;
+    overflow: visible !important;
+    height: calc(58px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .mobile-bottom-bar .mnav-item {
+    min-width: 0;
+    padding: 4px 1px !important;
+    gap: 2px;
+  }
+
+  .mobile-bottom-bar .mnav-item svg {
+    width: 18px !important;
+    height: 18px !important;
+  }
+
+  .mobile-bottom-bar .mnav-item span {
+    font-size: 8.8px !important;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .mobile-bottom-bar .mnav-item.mnav-scans-center {
+    position: relative;
+    overflow: visible;
+    color: #15130F !important;
+  }
+
+  .mobile-bottom-bar .mnav-item.mnav-scans-center .mnav-scans-fab {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--yellow);
+    border: 2.5px solid var(--edge);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: -12px;
+    color: #15130F;
+  }
+
+  .mobile-bottom-bar .mnav-item.mnav-scans-center span {
+    color: var(--ink);
+    margin-top: 1px;
+  }
+
+  .mobile-bottom-bar .mnav-item.mnav-scans-center.active::after {
+    display: none;
+  }
+
+  .mobile-bottom-bar .mnav-item.mnav-scans-center.active .mnav-scans-fab {
+    outline: 2px solid #2563EB;
+    outline-offset: 2px;
+  }
+
+  .sd-more-sheet {
+    max-height: calc(100dvh - 104px);
+    overflow-y: auto;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .sd-more-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .sd-more-item {
+    padding: 9px 10px !important;
+    font-size: 12px !important;
+  }
+}
+

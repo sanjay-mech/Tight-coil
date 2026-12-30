@@ -20,10 +20,10 @@
     }
   } catch (e) {}
 
-  const ALL_VIEWS = new Set(["dashboard", "scanner", "signals", "outcomes", "alt_signals", "ipo_base", "fundamentals", "news", "events", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "ipo_base", "fundamentals", "news", "events", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["dashboard", "scanner", "ipo_base", "news", "events", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "faq", "learn"]);
+  const MORE_SHEET_NAVS = new Set(["scanner", "ipo_base", "news", "events", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -4027,7 +4027,6 @@
       fundamentals: "fundamentalsView",
       news: "newsView",
       events: "eventsView",
-      dashboard: "dashboardView",
     };
     Object.entries(viewIds).forEach(([k, id]) => {
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
@@ -4068,7 +4067,6 @@
         fundamentals: "Research",
         news: "Research",
         events: "Research",
-        dashboard: "Overview",
       };
       const labelMap = {
         scanner: "Breakouts",
@@ -4091,7 +4089,6 @@
         fundamentals: "Fundamentals",
         news: "News (NSE Filings)",
         events: "Events Calendar",
-        dashboard: "My Dashboard",
       };
       const key = scrollTargetId || view;
       if (crumbGroup) crumbGroup.textContent = groupMap[key] || "Scanner";
@@ -4143,13 +4140,6 @@
       const targetEl = document.getElementById("eventsView");
       if (targetEl && window.TightCoilEvents && typeof window.TightCoilEvents.render === "function") {
         window.TightCoilEvents.render(targetEl);
-      }
-    }
-
-    if (view === "dashboard") {
-      const targetEl = document.getElementById("dashboardView");
-      if (targetEl && window.TightCoilDashboard && typeof window.TightCoilDashboard.render === "function") {
-        window.TightCoilDashboard.render(targetEl);
       }
     }
 
@@ -4238,7 +4228,6 @@
     else if (nav === "fundamentals") switchView("fundamentals", null, navOpts);
     else if (nav === "news") switchView("news", null, navOpts);
     else if (nav === "events") switchView("events", null, navOpts);
-    else if (nav === "dashboard") switchView("dashboard", null, navOpts);
     else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
     else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }
@@ -5186,8 +5175,7 @@
       const hashFaqId = window.location.hash && window.location.hash.startsWith("#faq-")
         ? window.location.hash.slice(5)
         : "";
-      const hasSymLink = Boolean(new URLSearchParams(searchStr || "").get("sym"));
-      const view = parsed.view || (hashFaqId ? "faq" : (hasSymLink ? "scanner" : "dashboard"));
+      const view = parsed.view || (hashFaqId ? "faq" : "scanner");
       if (view && (ALL_VIEWS.has(view) || view === "watchlist" || view === "nearmisses")) {
         setNavActive(view);
         if (view === "watchlist" || view === "nearmisses") {
