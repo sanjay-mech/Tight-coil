@@ -37,7 +37,10 @@
     container.innerHTML = `<div class="bfno-wrap"><div class="bfno-header"><div><h2 class="bfno-title">Bearish F&amp;O (PE Setups)</h2><p class="bfno-sub">Loading scanner data...</p></div></div></div>`;
     try {
       const resp = await fetch("data/bearish_fno.json", { cache: "no-store" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status} — data will appear after the next update-site run.`);
+      const ct = (resp.headers.get("content-type") || "").toLowerCase();
+      if (!resp.ok || !ct.includes("json")) {
+        throw new Error("Waiting for first scan — data will appear after the next Update site workflow run.");
+      }
       state.data = await resp.json();
     } catch (err) {
       state.error = err.message || String(err);
