@@ -881,6 +881,23 @@ def scan_symbol(
                 }
                 signals.append(sig)
                 open_signal = sig
+                # Same-session stop-hit whipsaw guard (e.g. MEHTAHITEC broke 244 then crashed to 218 same day)
+                if stop_price is not None and float(b["low"]) <= stop_price:
+                    sig["outcome"] = "Failed"
+                    sig["exit_date"] = b["date"]
+                    sig["exit_price"] = stop_price
+                    sig["r_multiple"] = -1.0
+                    sig["_closed"] = True
+                    status = "Failed"
+                    status_reason = f"Hit stop {stop_price:.2f} same session after entry {entry_price:.2f} on {b['date']}"
+                    markers.append(
+                        {
+                            "date": b["date"],
+                            "type": "failed",
+                            "label": "Stop",
+                            "detail": status_reason,
+                        }
+                    )
             elif ev["is_quiet_day"]:
                 active_q_idx = i
                 entry_price = round(b["high"], 2)

@@ -454,6 +454,22 @@ def test_liquidity_vdu_circuit_rs_and_regime():
     assert ipo_base.compute_market_regime(nifty_dn)["regime"] == "Risk-Off"
 
 
+def test_same_session_whipsaw_stop_hit_marks_failed():
+    cfg = ipo_base.load_config()
+    bars = [
+        {"date": "2026-12-22", "open": 240.0, "high": 250.0, "low": 238.0, "close": 245.0, "volume": 120000},
+        {"date": "2026-12-24", "open": 244.0, "high": 249.25, "low": 239.1, "close": 248.31, "volume": 68000},
+        {"date": "2026-12-28", "open": 256.9, "high": 256.9, "low": 235.9, "close": 237.78, "volume": 70000},
+        {"date": "2026-12-29", "open": 235.0, "high": 244.0, "low": 230.0, "close": 244.0, "volume": 18000},  # Q4 quiet day
+        # Same-day breakout above 244.00 followed by crash to 218.01 (below stop 231.80)
+        {"date": "2026-12-30", "open": 242.49, "high": 245.9, "low": 218.01, "close": 222.86, "volume": 72000},
+    ]
+    row, _, sigs = ipo_base.scan_symbol("MEHTAHITEC", bars, cfg=cfg)
+    assert row["status"] == "Failed"
+    assert "same session" in row["status_reason"].lower()
+    assert len(sigs) == 1 and sigs[0]["outcome"] == "Failed" and sigs[0]["r_multiple"] == -1.0
+
+
 def test_flat_young_ipo_meta_and_union_with_stale_list(tmp_path: Path):
     """Flat young_ipo_meta.json listing dates must be loaded and newly listed IPOs included even if list file is stale."""
     import datetime as dt
