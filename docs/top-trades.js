@@ -2,18 +2,30 @@
   "use strict";
 
   function nextUpdateCountdown() {
-    // Next Mon-Fri 19:00 IST update target
+    // Matches actual schedule: Mon-Fri 08:55 IST pre-market, then every 30m during 09:15-15:45 IST
     const now = new Date();
     const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
     const ist = new Date(utcMs + 5.5 * 3600000);
+    const day = ist.getDay();
+    const mins = ist.getHours() * 60 + ist.getMinutes();
     const target = new Date(ist);
-    target.setHours(19, 0, 0, 0);
-    if (ist >= target || ist.getDay() === 0 || ist.getDay() === 6) {
-      target.setDate(target.getDate() + (ist >= target ? 1 : 0));
+
+    if (day >= 1 && day <= 5 && mins >= (9 * 60 + 15) && mins < (15 * 60 + 45)) {
+      // Next 30m market-hour slot (:15 or :45)
+      const nextMin = ist.getMinutes() < 15 ? 15 : (ist.getMinutes() < 45 ? 45 : 75);
+      target.setMinutes(nextMin, 0, 0);
+    } else if (day >= 1 && day <= 5 && mins < (8 * 60 + 55)) {
+      target.setHours(8, 55, 0, 0);
+    } else if (day >= 1 && day <= 5 && mins >= (8 * 60 + 55) && mins < (9 * 60 + 15)) {
+      target.setHours(9, 15, 0, 0);
+    } else {
+      target.setDate(target.getDate() + 1);
       while (target.getDay() === 0 || target.getDay() === 6) {
         target.setDate(target.getDate() + 1);
       }
+      target.setHours(8, 55, 0, 0);
     }
+
     const diff = Math.max(0, Math.floor((target - ist) / 1000));
     const h = String(Math.floor(diff / 3600)).padStart(2, "0");
     const m = String(Math.floor((diff % 3600) / 60)).padStart(2, "0");
