@@ -248,6 +248,16 @@ def map_nse_index_to_parent_sector(index_name: str, sector_map: Optional[Dict[st
     return "Other"
 
 
+def _ret_pct(vals: List[float], offset: int) -> Optional[float]:
+    if len(vals) <= offset:
+        return None
+    prev = vals[-(offset + 1)]
+    cur = vals[-1]
+    if prev is None or prev <= 0 or cur is None or cur <= 0:
+        return None
+    return (cur / prev - 1.0) * 100.0
+
+
 def _compute_group_1w_returns(
     close_df: Optional["pd.DataFrame"],
     sector_map: Optional[Dict[str, Any]],
