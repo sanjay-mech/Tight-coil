@@ -749,6 +749,20 @@ def scan_symbol(
                         "detail": status_reason,
                     }
                 )
+            elif target_price is not None and b["high"] >= target_price:
+                status = "Forming"
+                status_reason = f"Hit {partial_r:g}R target {target_price:.2f} on {b['date']}; waiting for new base"
+                active_q_idx = None
+                active_trig_idx = None
+                breakout_vol_ratio = None
+                volume_confirmed = False
+            elif i - active_trig_idx >= max_triggered_age:
+                status = "Forming"
+                status_reason = f"Prior breakout aged out ({max_triggered_age} bars); waiting for new base"
+                active_q_idx = None
+                active_trig_idx = None
+                breakout_vol_ratio = None
+                volume_confirmed = False
         else:
             if ev["is_quiet_day"]:
                 active_q_idx = i

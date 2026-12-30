@@ -327,6 +327,44 @@ def test_ipo_base_telegram_alerts_priority_and_dedupe(tmp_path):
     assert len(sent_msgs) == 1
 
 
+def test_triggered_exits_on_target_hit_and_age():
+    cfg = ipo_base.load_config()
+    cfg["max_triggered_age_bars"] = 3
+    # Build a PRISMOYO-like sequence: quiet day -> breakout -> 2R target hit -> pullback
+    bars = [
+        {"date": "2026-12-18", "open": 13.0, "high": 16.2, "low": 13.0, "close": 14.46, "volume": 1200},
+        {"date": "2026-12-21", "open": 15.15, "high": 15.6, "low": 14.51, "close": 15.21, "volume": 430},
+        {"date": "2026-12-22", "open": 15.35, "high": 15.68, "low": 14.78, "close": 15.24, "volume": 190},
+        {"date": "2026-12-23", "open": 15.18, "high": 15.37, "low": 14.77, "close": 15.07, "volume": 140},  # Q4
+        {"date": "2026-12-24", "open": 15.42, "high": 17.84, "low": 14.98, "close": 17.23, "volume": 980},  # BO
+        {"date": "2026-12-28", "open": 18.2, "high": 19.18, "low": 16.25, "close": 16.84, "volume": 1270},  # 2R target hit
+        {"date": "2026-12-29", "open": 16.9, "high": 17.28, "low": 15.85, "close": 16.11, "volume": 580},   # pullback
+    ]
+    row_target_day, _, sigs_day = ipo_base.scan_symbol("PRISMOYO", bars[:-1], cfg=cfg)
+    assert len(sigs_day) == 1 and sigs_day[0]["outcome"] == "Target Hit"
+    assert row_target_day["status"] == "Forming"
+    assert "target" in row_target_day["status_reason"].lower()
+
+    row, _, sigs = ipo_base.scan_symbol("PRISMOYO", bars, cfg=cfg)
+    assert len(sigs) == 1 and sigs[0]["outcome"] == "Target Hit"
+    assert row["status"] == "Forming"
+
+    # Also verify age-out when neither stop nor target is hit
+    bars_age = [
+        {"date": "2026-12-18", "open": 13.0, "high": 16.2, "low": 13.0, "close": 14.46, "volume": 1200},
+        {"date": "2026-12-21", "open": 15.15, "high": 15.6, "low": 14.51, "close": 15.21, "volume": 430},
+        {"date": "2026-12-22", "open": 15.35, "high": 15.68, "low": 14.78, "close": 15.24, "volume": 190},
+        {"date": "2026-12-23", "open": 15.18, "high": 15.37, "low": 14.77, "close": 15.07, "volume": 140},  # Q4
+        {"date": "2026-12-24", "open": 15.42, "high": 16.0, "low": 15.1, "close": 15.8, "volume": 980},     # BO (target=16.96)
+        {"date": "2026-12-25", "open": 15.8, "high": 16.2, "low": 15.3, "close": 15.9, "volume": 900},      # age 1
+        {"date": "2026-12-28", "open": 15.9, "high": 16.3, "low": 15.3, "close": 15.8, "volume": 880},      # age 2
+        {"date": "2026-12-29", "open": 15.8, "high": 16.2, "low": 15.2, "close": 15.7, "volume": 860},      # age 3 -> expire
+    ]
+    row_age, _, _ = ipo_base.scan_symbol("AGEDOUT", bars_age, cfg=cfg)
+    assert row_age["status"] == "Forming"
+    assert "aged out" in row_age["status_reason"].lower()
+
+
 def test_flat_young_ipo_meta_and_union_with_stale_list(tmp_path: Path):
     """Flat young_ipo_meta.json listing dates must be loaded and newly listed IPOs included even if list file is stale."""
     import datetime as dt
