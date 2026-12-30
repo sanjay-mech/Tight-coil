@@ -42,15 +42,46 @@
     chartInstance: null,
     resizeObserver: null,
     resizeHandler: null,
+    liveTimer: null,
+    liveUpdateMsg: "",
     calc: {
       capital: 100000,
       entry: 0,
       stopPct: 5.0,
       riskPct: 1.0,
+      slippagePct: 0.25,
       partialR: 2.0,
       trailMode: "ema21",
     },
   };
+
+  const PINS_KEY = "tightcoil-ipob-pins-v1";
+  const NOTES_KEY = "tightcoil-ipob-notes-v1";
+
+  function loadPins() {
+    try { return new Set(JSON.parse(localStorage.getItem(PINS_KEY) || "[]")); } catch (_) { return new Set(); }
+  }
+  function savePins(set) {
+    try { localStorage.setItem(PINS_KEY, JSON.stringify([...set])); } catch (_) {}
+  }
+  function togglePin(sym) {
+    const s = loadPins();
+    const u = String(sym || "").toUpperCase();
+    if (s.has(u)) s.delete(u); else s.add(u);
+    savePins(s);
+    return s.has(u);
+  }
+  function loadNotes() {
+    try { return JSON.parse(localStorage.getItem(NOTES_KEY) || "{}") || {}; } catch (_) { return {}; }
+  }
+  function saveNote(sym, text) {
+    const notes = loadNotes();
+    const u = String(sym || "").toUpperCase();
+    const clean = String(text || "").trim();
+    if (clean) notes[u] = clean.slice(0, 280);
+    else delete notes[u];
+    try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch (_) {}
+  }
 
   function esc(v) {
     return String(v == null ? "" : v)
@@ -548,18 +579,20 @@
     const stopMax = Number(cfg.stop_max_pct ?? 6.0);
     const capPct = Number(cfg.position_cap_pct ?? 20.0);
     const capital = Number(state.calc.capital);
-    const entry = Number(state.calc.entry);
+    const rawEntry = Number(state.calc.entry);
+    const slippagePct = Math.max(0, Number(state.calc.slippagePct || 0));
+    const entry = rawEntry * (1 + slippagePct / 100);
     const stopPct = Number(state.calc.stopPct);
     const riskPct = Number(state.calc.riskPct);
     const partialR = Number(state.calc.partialR || cfg.partial_exit_r || 2.0);
 
-    if (!(capital > 0 && entry > 0 && stopPct > 0 && riskPct > 0)) {
+    if (!(capital > 0 && rawEntry > 0 && stopPct > 0 && riskPct > 0)) {
       return { valid: false, error: "Enter positive values for capital, entry, stop %, and risk %." };
     }
     if (stopPct > stopMax) {
       return { valid: false, error: `Stop ${stopPct.toFixed(2)}% exceeds maximum allowed ${stopMax.toFixed(2)}%.` };
     }
-    const stopPrice = Math.round(entry * (1 - stopPct / 100) * 100) / 100;
+    const stopPrice = Math.round(rawEntry * (1 - stopPct / 100) * 100) / 100;
     const riskPerShare = entry - stopPrice;
     if (riskPerShare <= 0) return { valid: false, error: "Stop price must be below entry." };
 
@@ -572,6 +605,9 @@
 
     return {
       valid: true,
+      rawEntry,
+      effEntry: Math.round(entry * 100) / 100,
+      slippagePct,
       stopPrice,
       riskPerShare,
       qty,
@@ -604,10 +640,30 @@
       </div>
       <div class="ipob-note">
         ${res.capped ? `<strong>Capped at ${res.capPct}% of capital.</strong> ` : ""}
+        ${res.slippagePct > 0 ? `Eff. entry w/ ${res.slippagePct}% buffer: <strong class="ipob-mono">${fmtInr(res.effEntry)}</strong>. ` : ""}
         50% partial exit (${sellQty} sh) at ${res.partialR}R: <strong class="ipob-mono">${fmtInr(res.targetPrice)}</strong>.
         Pre-placed stop orders: suggest <strong>3–4%</strong> (max 6%).
       </div>
+      <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
+        <button type="button" class="ipob-close-btn" id="ipobCopyPlanBtn">Copy Trade Plan</button>
+        <span id="ipobCopyStatus" class="ipob-mono" style="font-size:11px;color:var(--up);"></span>
+      </div>
     `;
+    container.querySelector("#ipobCopyPlanBtn")?.addEventListener("click", () => {
+      const sym = String(state.selectedSymbol || "").toUpperCase();
+      const note = loadNotes()[sym] || "";
+      const txt = `${sym} | Entry ${fmtNum(res.effEntry)} (raw ${fmtNum(res.rawEntry)} +${res.slippagePct}% buf) | SL ${fmtNum(res.stopPrice)} | ${res.partialR}R ${fmtNum(res.targetPrice)} | Qty ${res.qty} | Risk ₹${Math.round(res.plannedLoss)}${note ? ` | Note: ${note}` : ""}`;
+      const st = container.querySelector("#ipobCopyStatus");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => {
+          if (st) { st.textContent = "Copied!"; setTimeout(() => { if (st) st.textContent = ""; }, 2000); }
+        }).catch(() => {
+          if (st) st.textContent = "Copy failed";
+        });
+      } else if (st) {
+        st.textContent = "Clipboard unavailable";
+      }
+    });
   }
 
   async function selectSymbol(container, sym) {
@@ -953,6 +1009,7 @@
               <label class="ipob-field">Entry (₹)<input type="number" id="ipobCalcEntry" value="${esc(state.calc.entry)}" min="0.05" step="0.05" /></label>
               <label class="ipob-field">Stop % (default 5, max 6)<input type="number" id="ipobCalcStop" value="${esc(state.calc.stopPct)}" min="0.5" max="10" step="0.25" /></label>
               <label class="ipob-field">Risk per trade %<input type="number" id="ipobCalcRisk" value="${esc(state.calc.riskPct)}" min="0.1" max="5" step="0.1" /></label>
+              <label class="ipob-field">Brokerage + Slippage %<input type="number" id="ipobCalcSlip" value="${esc(state.calc.slippagePct)}" min="0" max="2" step="0.05" /></label>
             </div>
             <div id="ipobCalcOut"></div>
           </div>
@@ -976,6 +1033,12 @@
             <div class="ipob-note">
               ${row.parabolic ? `<strong>Parabolic move detected:</strong> previous day's low (${fmtInr(row.prev_day_low)}) is offered to lock in gains faster.<br/>` : ""}
               ${row.caution ? `<strong>Caution flag:</strong> heavy-volume red candle after a sharp rally.` : "Watch for heavy-volume red candles after sharp rallies as exhaustion warnings."}
+            </div>
+            <div class="ipob-trade-note-box">
+              <label class="ipob-field">My Trade Note (saved in browser)
+                <input type="text" id="ipobTradeNote" maxlength="280" placeholder="e.g. Wait for 1H close above high, half size..." value="${esc(loadNotes()[String(row.symbol || "").toUpperCase()] || "")}" />
+              </label>
+              <span id="ipobNoteSaved" class="ipob-mono" style="font-size:10.5px;color:var(--up);"></span>
             </div>
           </div>
         </div>
@@ -1008,6 +1071,7 @@
 
   function renderHighPrioritySection() {
     const rows = getActiveRows();
+    const pins = loadPins();
     const fresh = sortPriority(
       rows.filter((r) => r.is_fresh_ipo && (r.status === "Triggered" || r.status === "Ready" || r.status === "Forming"))
     );
@@ -1022,8 +1086,20 @@
       filtered = filtered.filter((r) => !r.caution && !r.has_caution_since_bo);
     } else if (state.hpQuickFilter === "confluence") {
       filtered = filtered.filter((r) => r.confluence_1d_1h);
+    } else if (state.hpQuickFilter === "liq") {
+      filtered = filtered.filter((r) => !r.low_liquidity);
+    } else if (state.hpQuickFilter === "pinned") {
+      filtered = filtered.filter((r) => pins.has(String(r.symbol || "").toUpperCase()));
     } else if (state.hpQuickFilter === "tightest") {
       filtered = [...filtered].sort((a, b) => (a.base_drop_pct ?? 999) - (b.base_drop_pct ?? 999));
+    }
+    // Pinned symbols always float to top while preserving relative order
+    if (pins.size > 0 && state.hpQuickFilter !== "tightest") {
+      filtered = [...filtered].sort((a, b) => {
+        const pa = pins.has(String(a.symbol || "").toUpperCase()) ? 0 : 1;
+        const pb = pins.has(String(b.symbol || "").toUpperCase()) ? 0 : 1;
+        return pa - pb;
+      });
     }
     return `
       <div class="ipob-hp-section">
@@ -1037,7 +1113,7 @@
               <button type="button" class="ipob-close-btn ${state.ageFilter === k ? "ipob-tf-btn active" : ""}" data-age-filter="${k}">${lbl}</button>
             `).join("")}
             <span class="ipob-hp-sep" aria-hidden="true"></span>
-            ${[["vol", "Vol ✓"], ["nocaution", "No Caution"], ["tightest", "Tightest"], ["confluence", "1D+1H ★"]].map(([k, lbl]) => `
+            ${[["pinned", `★ Pinned${pins.size ? ` (${pins.size})` : ""}`], ["liq", "Liq OK"], ["vol", "Vol ✓"], ["nocaution", "No Caution"], ["tightest", "Tightest"], ["confluence", "1D+1H ★"]].map(([k, lbl]) => `
               <button type="button" class="ipob-close-btn ${state.hpQuickFilter === k ? "ipob-tf-btn active" : ""}" data-hp-qf="${k}">${lbl}</button>
             `).join("")}
           </div>
@@ -1045,6 +1121,8 @@
         ${filtered.length ? `
           <div class="ipob-hp-grid">
             ${filtered.map((r) => {
+              const symU = String(r.symbol || "").toUpperCase();
+              const isPinned = pins.has(symU);
               const cls = r.status === "Triggered" ? "hp-triggered" : r.status === "Ready" ? "hp-ready" : "hp-forming";
               const isTrig = r.status === "Triggered";
               const boAge = r.breakout_age_bars != null ? r.breakout_age_bars : null;
@@ -1052,18 +1130,29 @@
                 ? (r.is_fresh_bo ? `Fresh BO${boAge != null ? ` (${boAge}d)` : ""}` : `Extended BO${boAge != null ? ` (${boAge}d)` : ""}`)
                 : freshStatusLabel(r.status);
               const rLive = r.current_r != null ? `${r.current_r > 0 ? "+" : ""}${fmtNum(r.current_r, 2)}R` : null;
+              const rsVal = r.rs_vs_nifty_pct;
+              const vduVal = r.vdu_pct;
+              const turnCr = r.avg_turnover_cr;
               return `
-                <button type="button" class="ipob-hp-card ${cls} ${isTrig && !r.volume_confirmed ? "hp-lowvol" : ""}" data-sym="${esc(r.symbol)}">
+                <div class="ipob-hp-card ${cls} ${isTrig && !r.volume_confirmed ? "hp-lowvol" : ""} ${isPinned ? "hp-pinned" : ""}" role="button" tabindex="0" data-sym="${esc(r.symbol)}">
                   <div class="ipob-hp-top">
-                    <span style="display:flex;align-items:center;gap:5px;min-width:0;">
+                    <span style="display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap;">
                       <strong>${esc(r.symbol)}</strong>
                       ${r.confluence_1d_1h ? `<span class="ipob-pill ipob-pill-conf" title="Active on both 1D and 1H">1D+1H ★</span>` : ""}
+                      ${r.base_label ? `<span class="ipob-pill ipob-pill-base">${esc(r.base_label)}</span>` : ""}
                     </span>
-                    ${r.day_badge ? `<span class="ipob-pill ipob-pill-day">${esc(r.day_badge)}</span>` : ""}
+                    <span style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                      <button type="button" class="ipob-pin-btn ${isPinned ? "active" : ""}" data-pin-sym="${esc(symU)}" title="${isPinned ? "Unpin" : "Pin to top"}" aria-label="Pin ${esc(symU)}">${isPinned ? "★" : "☆"}</button>
+                      ${r.day_badge ? `<span class="ipob-pill ipob-pill-day">${esc(r.day_badge)}</span>` : ""}
+                    </span>
                   </div>
                   <div class="ipob-hp-meta">
                     <span class="ipob-pill ${isTrig ? "ipob-pill-triggered" : r.status === "Ready" ? "ipob-pill-ready" : "ipob-pill-day"}">${esc(lbl)}</span>
                     ${isTrig ? (r.volume_confirmed ? `<span class="ipob-pill ipob-pill-mint">Vol ✓</span>` : `<span class="ipob-pill ipob-pill-warn">Low Vol</span>`) : ""}
+                    ${vduVal != null ? `<span class="ipob-pill ${vduVal <= 50 ? "ipob-pill-mint" : "ipob-pill-eod"}" title="Today's volume vs prior 10d avg">VDU ${vduVal}%</span>` : ""}
+                    ${rsVal != null ? `<span class="ipob-pill ${rsVal >= 0 ? "ipob-pill-mint" : "ipob-pill-risk"}" title="Return vs Nifty 50 since first bar">RS ${rsVal >= 0 ? "+" : ""}${fmtNum(rsVal, 1)}%</span>` : ""}
+                    ${r.low_liquidity ? `<span class="ipob-pill ipob-pill-warn" title="Avg turnover ${turnCr != null ? fmtNum(turnCr, 1) : "—"} Cr">Low Liq</span>` : ""}
+                    ${r.near_circuit ? `<span class="ipob-pill ipob-pill-risk">${esc(r.near_circuit)}</span>` : ""}
                     ${(r.chase_warning || r.gap_chase_warning) ? `<span class="ipob-pill ipob-pill-risk">${r.gap_chase_warning ? "Gap Risk" : "Chase Risk"}</span>` : ""}
                     ${(r.caution || r.has_caution_since_bo) ? `<span class="ipob-pill ipob-pill-risk">Caution</span>` : ""}
                     ${r.lockin_alert ? `<span class="ipob-pill ipob-pill-lockin" title="30d: ${esc(r.lockin_30d_date || "—")} · 90d: ${esc(r.lockin_90d_date || "—")}">${esc(r.lockin_alert)}</span>` : ""}
@@ -1071,6 +1160,7 @@
                   <div class="ipob-hp-nums ipob-mono">
                     <span>Close ${fmtNum(r.close)}</span>
                     ${r.base_drop_pct != null ? `<span>Base -${fmtNum(r.base_drop_pct, 1)}%</span>` : ""}
+                    ${turnCr != null ? `<span>₹${fmtNum(turnCr, 1)}Cr</span>` : ""}
                   </div>
                   ${isTrig && r.entry != null ? `
                     <div class="ipob-hp-trade ipob-mono">
@@ -1079,7 +1169,7 @@
                       <span>2R ${fmtNum(r.target_2r)}</span>
                       ${rLive ? `<strong class="${r.current_r >= 0 ? "ipob-r-pos" : "ipob-r-neg"}">${rLive}</strong>` : ""}
                     </div>` : ""}
-                </button>`;
+                </div>`;
             }).join("")}
           </div>
         ` : `<div style="font-size:13px;color:var(--ink-3);padding:6px 2px;">No fresh IPO setups match this filter</div>`}
@@ -1370,11 +1460,27 @@
       });
     });
 
+    container.querySelectorAll("[data-pin-sym]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        togglePin(btn.getAttribute("data-pin-sym"));
+        renderAll(container);
+      });
+    });
+
     container.querySelectorAll(".ipob-hp-card[data-sym]").forEach((el) => {
       el.addEventListener("click", () => {
         const sym = el.getAttribute("data-sym");
         state.activeTab = "scanner";
         selectSymbol(container, sym);
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          const sym = el.getAttribute("data-sym");
+          state.activeTab = "scanner";
+          selectSymbol(container, sym);
+        }
       });
     });
 
@@ -1542,7 +1648,17 @@
     bindNum("#ipobCalcEntry", "entry");
     bindNum("#ipobCalcStop", "stopPct");
     bindNum("#ipobCalcRisk", "riskPct");
+    bindNum("#ipobCalcSlip", "slippagePct");
     bindNum("#ipobPartialR", "partialR");
+
+    const noteInput = container.querySelector("#ipobTradeNote");
+    if (noteInput) {
+      noteInput.addEventListener("input", (e) => {
+        saveNote(state.selectedSymbol, e.target.value);
+        const s = container.querySelector("#ipobNoteSaved");
+        if (s) s.textContent = "Saved";
+      });
+    }
 
     container.querySelector("#ipobTrailMode")?.addEventListener("change", (e) => {
       state.calc.trailMode = e.target.value;
@@ -1637,6 +1753,16 @@
           <strong>Education only, not investment advice, not SEBI-registered.</strong> Gaps can cause losses larger than the planned stop.
         </div>
 
+        ${state.summary.market_regime ? (() => {
+          const mr = state.summary.market_regime;
+          const rCls = mr.regime === "Risk-On" ? "ipob-regime-on" : mr.regime === "Risk-Off" ? "ipob-regime-off" : "ipob-regime-caut";
+          return `<div class="ipob-regime-bar ${rCls}">
+            <strong>Market Regime: ${esc(mr.regime)}</strong>
+            <span class="ipob-mono">Nifty50 ${fmtNum(mr.close)} &middot; SMA20 ${fmtNum(mr.sma20)}${mr.sma50 != null ? ` &middot; SMA50 ${fmtNum(mr.sma50)}` : ""} &middot; 10D ${mr.ret_10d_pct >= 0 ? "+" : ""}${fmtNum(mr.ret_10d_pct, 2)}%</span>
+            ${state.liveUpdateMsg ? `<span class="ipob-live-toast">${esc(state.liveUpdateMsg)}</span>` : ""}
+          </div>`;
+        })() : (state.liveUpdateMsg ? `<div class="ipob-live-toast">${esc(state.liveUpdateMsg)}</div>` : "")}
+
         ${state.activeTab === "scanner"
           ? renderScannerTab()
           : state.activeTab === "lists"
@@ -1654,13 +1780,33 @@
     }
   }
 
+  function startLiveRefresh(container) {
+    if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = null; }
+    if (!state.summary || state.summary.session_mode !== "Live") return;
+    state.liveTimer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const resp = await fetch("data/ipo_base_summary.json", { cache: "no-store" });
+        if (!resp.ok) return;
+        const fresh = await resp.json();
+        if (fresh && fresh.generated_at_ist && fresh.generated_at_ist !== state.summary.generated_at_ist) {
+          state.summary = fresh;
+          state.liveUpdateMsg = `Refreshed ${fresh.generated_at_ist}`;
+          renderAll(container);
+        }
+      } catch (_) {}
+    }, 5 * 60 * 1000);
+  }
+
   window.TightCoilIpoBase = {
     async render(container) {
       if (!container) return;
       await ensureSummaryLoaded(container);
       renderAll(container);
+      startLiveRefresh(container);
     },
     destroy() {
+      if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = null; }
       destroyChart();
     },
   };

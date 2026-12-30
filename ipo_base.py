@@ -421,6 +421,108 @@ def _is_nse_live_session(now_ist: dt.datetime) -> bool:
     return (9 * 60 + 15) <= mins <= (15 * 60 + 30)
 
 
+def _load_nifty_daily(cache_dir: Path) -> List[Dict[str, Any]]:
+    """Best-effort load of cached Nifty 50 daily bars for RS & market regime."""
+    for name in ("^NSEI_1d.parquet", "NIFTY_1d.parquet", "NSEI_1d.parquet"):
+        p = cache_dir / name
+        if p.exists():
+            try:
+                return normalize_daily_df(pd.read_parquet(p))
+            except Exception:
+                continue
+    return []
+
+
+def compute_market_regime(nifty_bars: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Compute simple Risk-On / Caution / Risk-Off regime from Nifty 50 daily closes."""
+    if not nifty_bars or len(nifty_bars) < 20:
+        return None
+    closes = [float(b["close"]) for b in nifty_bars]
+    last_c = closes[-1]
+    sma20 = sum(closes[-20:]) / 20.0
+    sma50 = sum(closes[-50:]) / 50.0 if len(closes) >= 50 else None
+    ret_10d = ((last_c - closes[-11]) / closes[-11] * 100.0) if len(closes) >= 11 and closes[-11] > 0 else 0.0
+    above20 = last_c >= sma20
+    above50 = (last_c >= sma50) if sma50 is not None else above20
+    if above20 and above50:
+        regime = "Risk-On"
+    elif not above20 and not above50:
+        regime = "Risk-Off"
+    else:
+        regime = "Caution"
+    return {
+        "regime": regime,
+        "close": round(last_c, 2),
+        "sma20": round(sma20, 2),
+        "sma50": round(sma50, 2) if sma50 is not None else None,
+        "ret_10d_pct": round(ret_10d, 2),
+        "asof": nifty_bars[-1]["date"],
+    }
+
+
+def compute_rs_vs_nifty(bars: List[Dict[str, Any]], nifty_by_date: Dict[str, float]) -> Optional[float]:
+    """Stock % return since first bar minus Nifty 50 % return over the same date span."""
+    if not bars or len(bars) < 2 or not nifty_by_date:
+        return None
+    d0 = str(bars[0]["date"])[:10]
+    d1 = str(bars[-1]["date"])[:10]
+    n0 = nifty_by_date.get(d0)
+    n1 = nifty_by_date.get(d1)
+    if n0 is None or n1 is None or n0 <= 0 or bars[0]["close"] <= 0:
+        return None
+    stock_ret = (bars[-1]["close"] - bars[0]["close"]) / bars[0]["close"] * 100.0
+    nifty_ret = (n1 - n0) / n0 * 100.0
+    return round(stock_ret - nifty_ret, 1)
+
+
+def _compute_liquidity_vdu_circuit(
+    bars: List[Dict[str, Any]],
+    cfg: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Compute Avg Turnover (Cr), Low Liq flag, Volume Dry-Up %, and near-circuit risk."""
+    if not bars:
+        return {"avg_turnover_cr": None, "low_liquidity": False, "vdu_pct": None, "near_circuit": None}
+    min_turn = float(cfg.get("min_avg_turnover_cr", 10.0))
+    # Avg turnover over last 10 sessions (exclude Day 1 spike if >= 2 bars)
+    turn_pool = bars[1:] if len(bars) >= 2 else bars
+    turn_slice = turn_pool[-10:]
+    avg_turn_cr = sum((float(x["close"]) * float(x["volume"])) / 1e7 for x in turn_slice) / len(turn_slice)
+    avg_turn_cr = round(avg_turn_cr, 2)
+    low_liq = bool(avg_turn_cr < min_turn)
+
+    # VDU %: today's volume as % of previous 10 sessions avg (excluding Day 1 if >= 2 prior)
+    vdu_pct = None
+    prior = bars[:-1]
+    if len(prior) >= 2:
+        prior_base = prior[1:][-10:] if len(prior) >= 3 else prior[-10:]
+        avg_prev_vol = sum(float(x["volume"]) for x in prior_base) / len(prior_base)
+        if avg_prev_vol > 0:
+            vdu_pct = round(float(bars[-1]["volume"]) / avg_prev_vol * 100.0, 0)
+
+    # Near UC / LC / locked circuit heuristic
+    near_circuit = None
+    if len(bars) >= 2 and bars[-2]["close"] > 0:
+        b = bars[-1]
+        prev_c = float(bars[-2]["close"])
+        chg = (float(b["close"]) - prev_c) / prev_c * 100.0
+        locked = abs(float(b["high"]) - float(b["low"])) <= 1e-6
+        if locked and chg >= 4.5:
+            near_circuit = "UC Lock"
+        elif locked and chg <= -4.5:
+            near_circuit = "LC Lock"
+        elif chg >= 18.5:
+            near_circuit = "Near UC"
+        elif chg <= -18.5:
+            near_circuit = "Near LC"
+
+    return {
+        "avg_turnover_cr": avg_turn_cr,
+        "low_liquidity": low_liq,
+        "vdu_pct": int(vdu_pct) if vdu_pct is not None else None,
+        "near_circuit": near_circuit,
+    }
+
+
 def compute_backtest_stats(signals: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """Aggregate win-rate, avg R, and avg max gain by volume, listing day, and base depth."""
     def _bucket_stats(items: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -934,6 +1036,13 @@ def scan_symbol(
         warn_before=lockin_before,
         warn_after=lockin_after,
     )
+    liq_info = _compute_liquidity_vdu_circuit(bars, c)
+    base_num = (
+        max(1, len(clean_signals))
+        if status == "Triggered"
+        else len(clean_signals) + 1
+    )
+    base_label = f"Base #{base_num}"
 
     row = {
         "symbol": symbol,
@@ -972,6 +1081,13 @@ def scan_symbol(
         "lockin_30d_date": lockin_info["lockin_30d_date"],
         "lockin_90d_date": lockin_info["lockin_90d_date"],
         "lockin_alert": lockin_info["lockin_alert"],
+        "avg_turnover_cr": liq_info["avg_turnover_cr"],
+        "low_liquidity": liq_info["low_liquidity"],
+        "vdu_pct": liq_info["vdu_pct"],
+        "near_circuit": liq_info["near_circuit"],
+        "base_num": base_num,
+        "base_label": base_label,
+        "rs_vs_nifty_pct": None,
         "vol_contraction_ratio": last_ev["vol_contraction_ratio"],
         "range_pct": last_ev["range_pct"],
         "avg_prev_range_pct": last_ev["avg_prev_range_pct"],
@@ -1151,6 +1267,9 @@ def export_ipo_base(
     rows: List[Dict[str, Any]] = []
     rows_1h: List[Dict[str, Any]] = []
     all_signals: List[Dict[str, Any]] = []
+    nifty_bars = _load_nifty_daily(cache_dir)
+    nifty_by_date = {str(b["date"])[:10]: float(b["close"]) for b in nifty_bars if b.get("date")}
+    market_regime = compute_market_regime(nifty_bars)
     missing_cache = 0
     skipped_older = 0
     fetched_missing = 0
@@ -1218,6 +1337,7 @@ def export_ipo_base(
         row, chart_payload, sigs = scan_symbol(
             sym, bars_1d, cfg=cfg, listing_date=listing_dates.get(sym), timeframe="1d", session_day_map=session_day_map
         )
+        row["rs_vs_nifty_pct"] = compute_rs_vs_nifty(bars_1d, nifty_by_date)
         rows.append(row)
         all_signals.extend(sigs)
 
@@ -1272,6 +1392,7 @@ def export_ipo_base(
     summary = {
         "generated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
         "session_mode": session_mode,
+        "market_regime": market_regime,
         "data_source": "yfinance 1d + 1h OHLCV cache",
         "universe_count": len(rows),
         "skipped_older_count": skipped_older,

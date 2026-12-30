@@ -423,6 +423,37 @@ def test_lockin_info_and_backtest_stats():
     assert stats["base_10_25"]["count"] == 1
 
 
+def test_liquidity_vdu_circuit_rs_and_regime():
+    cfg = ipo_base.load_config()
+    cfg["min_avg_turnover_cr"] = 10.0
+    bars = [
+        {"date": "2026-12-01", "open": 100, "high": 110, "low": 98, "close": 100, "volume": 10000000},  # Day 1 spike
+        {"date": "2026-12-02", "open": 100, "high": 105, "low": 99, "close": 100, "volume": 1000000},   # 10 Cr
+        {"date": "2026-12-03", "open": 100, "high": 105, "low": 99, "close": 100, "volume": 1000000},   # 10 Cr
+        {"date": "2026-12-04", "open": 100, "high": 104, "low": 99, "close": 100, "volume": 500000},    # 5 Cr -> VDU=50%
+    ]
+    liq = ipo_base._compute_liquidity_vdu_circuit(bars, cfg)
+    assert liq["low_liquidity"] is True  # avg(10,10,5)=8.33 < 10
+    assert liq["vdu_pct"] == 50
+    assert liq["near_circuit"] is None
+
+    # Locked upper circuit detection
+    bars_uc = bars + [
+        {"date": "2026-12-05", "open": 110, "high": 110, "low": 110, "close": 110, "volume": 100000},
+    ]
+    assert ipo_base._compute_liquidity_vdu_circuit(bars_uc, cfg)["near_circuit"] == "UC Lock"
+
+    # RS vs Nifty
+    nifty_map = {"2026-12-01": 24000.0, "2026-12-05": 24480.0}  # +2.0%
+    assert ipo_base.compute_rs_vs_nifty(bars_uc, nifty_map) == 8.0  # stock +10% - nifty +2% = +8.0
+
+    # Market regime Risk-On / Risk-Off
+    nifty_up = [{"date": f"2026-11-{i:02d}", "close": 24000.0 + i * 20} for i in range(1, 26)]
+    assert ipo_base.compute_market_regime(nifty_up)["regime"] == "Risk-On"
+    nifty_dn = [{"date": f"2026-11-{i:02d}", "close": 25000.0 - i * 20} for i in range(1, 26)]
+    assert ipo_base.compute_market_regime(nifty_dn)["regime"] == "Risk-Off"
+
+
 def test_flat_young_ipo_meta_and_union_with_stale_list(tmp_path: Path):
     """Flat young_ipo_meta.json listing dates must be loaded and newly listed IPOs included even if list file is stale."""
     import datetime as dt

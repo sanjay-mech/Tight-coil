@@ -1133,6 +1133,77 @@
   white-space: nowrap;
 }
 
+.ipob-hp-card.hp-pinned {
+  outline: 2px solid var(--yellow);
+  outline-offset: -1px;
+}
+
+.ipob-pin-btn {
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.ipob-pin-btn.active {
+  color: #d97706;
+}
+
+[data-theme="dark"] .ipob-pin-btn.active {
+  color: #fcd34d;
+}
+
+.ipob-pill-base {
+  background: var(--surface);
+  color: var(--ink-2);
+  border-color: var(--divider);
+  font-size: 10px;
+}
+
+.ipob-regime-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 6px 12px;
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.ipob-regime-on {
+  border-color: var(--up);
+  background: var(--up-bg);
+}
+
+.ipob-regime-caut {
+  border-color: var(--yellow);
+  background: rgba(255, 210, 63, 0.14);
+}
+
+.ipob-regime-off {
+  border-color: var(--down);
+  background: var(--down-bg);
+}
+
+.ipob-trade-note-box {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--divider);
+}
+
+.ipob-live-toast {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--up);
+}
+
 .ipob-tf-btn {
   padding: 6px 12px;
   border: 0;

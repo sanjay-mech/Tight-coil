@@ -31,5 +31,6 @@
   "fresh_ipo_exclude_day1_vol": true,
   "fresh_bo_max_age_bars": 2,
   "lockin_warn_days_before": 10,
-  "lockin_warn_days_after": 7
+  "lockin_warn_days_after": 7,
+  "min_avg_turnover_cr": 10.0
 }
