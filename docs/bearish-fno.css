@@ -1,0 +1,317 @@
+/* Bearish F&O (PE Setups) View — Neo-Brutalist style matching TradeMatrix */
+.bfno-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bfno-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 14px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+}
+
+.bfno-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bfno-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.bfno-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.bfno-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  text-align: right;
+  line-height: 1.45;
+}
+
+.bfno-regime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.bfno-regime-off { border-color: var(--up); background: var(--up-bg); }
+.bfno-regime-caut { border-color: var(--yellow); background: rgba(255, 210, 63, 0.14); }
+.bfno-regime-on { border-color: var(--down); background: var(--down-bg); }
+
+.bfno-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bfno-subtab {
+  padding: 7px 14px;
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bfno-subtab.active {
+  background: var(--yellow);
+  color: #15130F;
+  border-color: #15130F;
+}
+
+.bfno-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.bfno-kpi {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bfno-kpi-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.bfno-kpi-val {
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 900;
+  margin-top: 2px;
+}
+
+.bfno-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+}
+
+.bfno-input,
+.bfno-select {
+  padding: 6px 10px;
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.bfno-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bfno-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.bfno-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.bfno-card:hover {
+  transform: translate(-1px, -1px);
+}
+
+.bfno-card.is-triggered {
+  border-color: var(--down);
+  background: var(--down-bg);
+}
+
+.bfno-card.is-ready {
+  border-color: var(--yellow);
+  background: rgba(255, 210, 63, 0.10);
+}
+
+.bfno-card.is-extended {
+  border-style: dashed;
+  opacity: 0.88;
+}
+
+.bfno-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.bfno-score {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--edge);
+  background: var(--surface);
+}
+
+.bfno-score.is-aplus {
+  background: var(--yellow);
+  color: #15130F;
+  border-color: #15130F;
+}
+
+.bfno-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bfno-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--edge);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.bfno-pill-red { background: var(--down-bg); color: var(--down); border-color: var(--down); }
+.bfno-pill-green { background: var(--up-bg); color: var(--up); border-color: var(--up); }
+.bfno-pill-warn { background: rgba(245, 158, 11, 0.16); color: #b45309; border-color: #d97706; }
+.bfno-pill-blue { background: rgba(37, 99, 235, 0.15); color: #1d4ed8; border-color: #2563eb; }
+[data-theme="dark"] .bfno-pill-warn { color: #fcd34d; border-color: #f59e0b; }
+[data-theme="dark"] .bfno-pill-blue { color: #93c5fd; border-color: #60a5fa; }
+
+.bfno-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--divider);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.bfno-reason {
+  font-size: 11px;
+  color: var(--ink-3);
+  line-height: 1.35;
+}
+
+.bfno-bt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.bfno-bt-card {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+}
+
+.bfno-bt-card h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.bfno-bt-nums {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.bfno-disclaimer {
+  padding: 7px 12px;
+  border: 1.5px solid var(--yellow);
+  background: rgba(255, 210, 63, 0.10);
+  border-radius: var(--r-sm);
+  font-size: 11.5px;
+}
+
+.bfno-table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+}
+
+.bfno-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.bfno-table th,
+.bfno-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--divider);
+  text-align: left;
+}
+
+.bfno-table th {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.bfno-num { text-align: right; }
+.bfno-mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }

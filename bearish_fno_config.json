@@ -1,0 +1,29 @@
+{
+  "coil_bars": 5,
+  "max_coil_width_pct": 6.0,
+  "min_rvol_coil": 1.8,
+  "min_rvol_support": 1.5,
+  "rvol_lookback": 20,
+  "bear_flag_drop_pct": 6.0,
+  "bear_flag_drop_lookback": 12,
+  "bear_flag_bounce_bars": 4,
+  "min_rvol_bear_flag": 1.2,
+  "support_lookback": 20,
+  "bottom_close_pct": 0.25,
+  "max_extension_pct": 2.5,
+  "clean_air_pct": 2.5,
+  "time_stop_bars": 2,
+  "partial_exit_r": 2.0,
+  "max_risk_pct": 6.0,
+  "iv_risk_days_ahead": 3,
+  "backtest_lookback_bars": 120,
+  "backtest_forward_bars": 10,
+  "score_weights": {
+    "weak_sector": 25,
+    "negative_rs": 20,
+    "high_rvol": 20,
+    "tf_1h_align": 15,
+    "weak_close": 10,
+    "clean_air": 10
+  }
+}

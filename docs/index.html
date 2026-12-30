@@ -49,6 +49,7 @@
   <link rel="stylesheet" href="market-read.css" />
   <script src="market-read.js?v=20261227a" defer></script>
   <link rel="stylesheet" href="ipo-base.css?v=20261230b" />
+  <link rel="stylesheet" href="bearish-fno.css?v=20261230a" />
   <link rel="stylesheet" href="fundamentals.css?v=20261229a" />
   <link rel="stylesheet" href="news.css?v=20261226e" />
   <link rel="stylesheet" href="events.css?v=20261226b" />
@@ -123,6 +124,10 @@
           <a href="?view=ipo_base" class="nav-item" data-nav="ipo_base">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
             <span>IPO Base</span>
+          </a>
+          <a href="?view=bearish_fno" class="nav-item" data-nav="bearish_fno">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8"/><path d="M14 17h7v-7"/></svg>
+            <span>PE Setups</span>
           </a>
           <a href="?view=fundamentals" class="nav-item" data-nav="fundamentals">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
@@ -689,6 +694,7 @@
           <div id="faqView" class="sections-stack hidden"></div>
           <div id="learnView" class="sections-stack hidden"></div>
           <div id="ipoBaseView" class="sections-stack hidden"></div>
+          <div id="bearishFnoView" class="sections-stack hidden"></div>
           <div id="fundamentalsView" class="sections-stack hidden"></div>
           <div id="newsView" class="sections-stack hidden"></div>
           <div id="eventsView" class="sections-stack hidden"></div>
@@ -919,6 +925,7 @@
     <div class="sd-more-grid">
       <button type="button" class="press sd-more-item" data-more-nav="scanner">Scanner (Breakouts)</button>
       <button type="button" class="press sd-more-item" data-more-nav="ipo_base">IPO Base &amp; Lists</button>
+      <button type="button" class="press sd-more-item" data-more-nav="bearish_fno">PE Setups (Bearish F&amp;O)</button>
       <button type="button" class="press sd-more-item" data-more-nav="news">News (NSE Filings)</button>
       <button type="button" class="press sd-more-item" data-more-nav="events">Events Calendar</button>
       <button type="button" class="press sd-more-item" data-more-nav="leaders">Leaders and laggards</button>
@@ -985,6 +992,7 @@
   <script src="status-badge.js?v=20261214a"></script>
   <script src="snapshot-poller.js?v=20261214a"></script>
   <script src="ipo-base.js?v=20261230b"></script>
+  <script src="bearish-fno.js?v=20261230a"></script>
   <script src="fundamentals.js?v=20261229a"></script>
   <script src="news.js?v=20261229a"></script>
   <script src="events.js?v=20261229b"></script>

@@ -20,10 +20,10 @@
     }
   } catch (e) {}
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "ipo_base", "fundamentals", "news", "events", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "ipo_base", "bearish_fno", "fundamentals", "news", "events", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["scanner", "ipo_base", "news", "events", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "faq", "learn"]);
+  const MORE_SHEET_NAVS = new Set(["scanner", "ipo_base", "bearish_fno", "news", "events", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -4024,6 +4024,7 @@
       faq: "faqView",
       learn: "learnView",
       ipo_base: "ipoBaseView",
+      bearish_fno: "bearishFnoView",
       fundamentals: "fundamentalsView",
       news: "newsView",
       events: "eventsView",
@@ -4064,6 +4065,7 @@
         faq: "Help",
         learn: "Help",
         ipo_base: "Scanner",
+        bearish_fno: "Scanner",
         fundamentals: "Research",
         news: "Research",
         events: "Research",
@@ -4086,6 +4088,7 @@
         faq: "FAQ",
         learn: "Learning Library",
         ipo_base: "IPO Base Setup",
+        bearish_fno: "PE Setups (Bearish F&O)",
         fundamentals: "Fundamentals",
         news: "News (NSE Filings)",
         events: "Events Calendar",
@@ -4119,6 +4122,13 @@
       const targetEl = document.getElementById("ipoBaseView");
       if (targetEl && window.TightCoilIpoBase && typeof window.TightCoilIpoBase.render === "function") {
         window.TightCoilIpoBase.render(targetEl);
+      }
+    }
+
+    if (view === "bearish_fno") {
+      const targetEl = document.getElementById("bearishFnoView");
+      if (targetEl && window.TightCoilBearishFno && typeof window.TightCoilBearishFno.render === "function") {
+        window.TightCoilBearishFno.render(targetEl);
       }
     }
 
@@ -4225,6 +4235,7 @@
     else if (nav === "faq") switchView("faq", null, navOpts);
     else if (nav === "learn") switchView("learn", null, navOpts);
     else if (nav === "ipo_base") switchView("ipo_base", null, navOpts);
+    else if (nav === "bearish_fno") switchView("bearish_fno", null, navOpts);
     else if (nav === "fundamentals") switchView("fundamentals", null, navOpts);
     else if (nav === "news") switchView("news", null, navOpts);
     else if (nav === "events") switchView("events", null, navOpts);
