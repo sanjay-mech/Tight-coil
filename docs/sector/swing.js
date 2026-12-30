@@ -191,18 +191,29 @@
       return parts.length ? ` ${parts.join(" · ")}` : "";
     };
     const thrustVal = Number(lastSess.thrust ?? 50);
+    const rawVerdict = String((readData && readData.verdict) || "").trim().toLowerCase();
+    const p50Legacy = (rdToday.p50 != null && Number.isFinite(Number(rdToday.p50))) ? Number(rdToday.p50) : null;
     const condLabel = hasEma1020
       ? ((p10Val >= 60 && p20Val >= 60 && n1Val > 0) ? "Supportive" : ((p10Val <= 40 && p20Val <= 40 && n1Val < 0) ? "Cautious" : "Mixed"))
-      : "Mixed";
+      : (rawVerdict === "bearish" || (p50Legacy != null && p50Legacy <= 40 && n1Val < 0))
+        ? "Cautious"
+        : (rawVerdict === "bullish" || (p50Legacy != null && p50Legacy >= 60 && n1Val > 0))
+          ? "Supportive"
+          : "Mixed";
     const condBadge = condLabel === "Supportive" ? "bg-mint" : (condLabel === "Cautious" ? "bg-coral" : "bg-yellow");
     const condDesc = !hasEma1020
-      ? "10/20 EMA breadth data will populate on the next export refresh."
+      ? (condLabel === "Cautious"
+        ? "Market read is Bearish (weak breadth & net lows outnumber highs). Showing interim regime while 10/20 EMA breadth refreshes."
+        : condLabel === "Supportive"
+          ? "Market read is Bullish. Showing interim regime while 10/20 EMA breadth refreshes."
+          : "10/20 EMA breadth data will populate on the next export refresh.")
       : condLabel === "Supportive"
       ? "10 & 20 EMA breadth and new highs are expanding across liquid stocks. Conditions are broadly supportive for breakout follow-through."
       : condLabel === "Cautious"
       ? "10 & 20 EMA breadth is weak and new lows outnumber highs. Extra selectivity and tight risk control are warranted."
       : "10 & 20 EMA breadth signals are mixed. Selective focus on top-ranked sectors and tighter stops helps manage noise.";
-    const momScore = Math.max(0, Math.min(100, Math.round(0.45 * emaAvgVal + 0.35 * thrustVal + 0.20 * (n1Val > 0 ? 75 : (n1Val < 0 ? 25 : 50)))));
+    const momBreadthInput = hasEma1020 ? emaAvgVal : (p50Legacy != null ? p50Legacy : 0);
+    const momScore = Math.max(0, Math.min(100, Math.round(0.45 * momBreadthInput + 0.35 * thrustVal + 0.20 * (n1Val > 0 ? 75 : (n1Val < 0 ? 25 : 50)))));
     const allStocks = Object.values((rsData && rsData.stocks) || {});
     const near52Share = allStocks.length
       ? ((allStocks.filter((s) => s && s.from_52w_pct != null && Number(s.from_52w_pct) >= -10).length / allStocks.length) * 100).toFixed(1)
@@ -227,8 +238,8 @@
     const last10 = sessArr.slice(-10);
     const mapReadTone = (r) => {
       const s = String(r || "").toLowerCase();
-      if (s === "strength" || s === "healthy") return { lbl: "Supportive", cls: "is-sup" };
-      if (s === "weak" || s === "soft") return { lbl: "Cautious", cls: "is-cau" };
+      if (s === "strength" || s === "healthy" || s === "bullish") return { lbl: "Supportive", cls: "is-sup" };
+      if (s === "weak" || s === "soft" || s === "bearish") return { lbl: "Cautious", cls: "is-cau" };
       return { lbl: "Mixed", cls: "is-mix" };
     };
     let streakSame = 0;
@@ -243,14 +254,18 @@
     const midOk = Boolean(midIdx && Number(midIdx.ret_1m_pct) > 0 && Number(midIdx.under_high_pct) >= -8);
     const smlOk = Boolean(smlIdx && Number(smlIdx.ret_1m_pct) > 0 && Number(smlIdx.under_high_pct) >= -10);
     const tlZone = !hasEma1020
-      ? "YELLOW"
+      ? (condLabel === "Cautious" ? "RED" : condLabel === "Supportive" ? "GREEN" : "YELLOW")
       : (p10Val >= 50 && p20Val >= 50)
         ? "GREEN"
         : (p10Val < 40 && p20Val < 40)
           ? "RED"
           : "YELLOW";
     const tlHead = !hasEma1020
-      ? "YELLOW: awaiting 10/20 EMA breadth refresh"
+      ? (tlZone === "RED"
+        ? "RED: breakouts are failing (interim read)"
+        : tlZone === "GREEN"
+          ? "GREEN: breakouts working (interim read)"
+          : "YELLOW: awaiting 10/20 EMA breadth refresh")
       : tlZone === "GREEN"
         ? "GREEN: breakouts working"
         : tlZone === "YELLOW"
