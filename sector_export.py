@@ -312,6 +312,7 @@ def refresh_sector_data(
             _atomic_write_json(sector_dir / "setups-daily.json", setups_daily_live, compact=True)
             _atomic_write_json(sector_dir / "setups-weekly.json", setups_weekly_live, compact=True)
             try:
+                sub_existing = _safe_load_json(sector_dir / "subsectors.json", {}) if (sector_dir / "subsectors.json").exists() else {}
                 sub_live = compute_subsectors_payload(
                     close_df=close_df,
                     sector_map=sector_map,
@@ -320,6 +321,7 @@ def refresh_sector_data(
                     asof_ymd=data_asof,
                     liquid_symbols=liq_syms,
                     turnover_map=tmap,
+                    prev_subsectors=sub_existing,
                 )
                 if sub_live and sub_live.get("sectors"):
                     _atomic_write_json(sector_dir / "subsectors.json", sub_live, compact=True)
@@ -1651,6 +1653,12 @@ def compute_live_sectors_and_setups(
         ]
         pool = near_leaders if len(near_leaders) >= 3 else scoring_members
         top_stocks = sorted(pool, key=lambda m: (-m["ret_1w_pct"], -(m["rs"] if m["rs"] is not None else -1)))[:8]
+        prev_sec_obj = prev_ranks.get(ind.lower()) if isinstance(prev_ranks, dict) else None
+        prev_sec_syms = (
+            {str(x.get("sym") or "").upper() for x in (prev_sec_obj.get("stocks") or []) if isinstance(x, dict) and x.get("sym")}
+            if (prev_sec_obj and str(existing_sectors.get("asof") or "") != asof_ymd)
+            else set()
+        )
         scored_inds.append({
             "sector": ind,
             "parent_sector": ind_parents.get(ind, "Other"),
@@ -1676,6 +1684,7 @@ def compute_live_sectors_and_setups(
                     "from_high_pct": m["from_high_pct"],
                     "turnover_cr": (turnover_map or {}).get(m["sym"]),
                     **({"tag": m["setup_tag"]} if m.get("setup_tag") else {}),
+                    **({"is_new": True} if (prev_sec_syms and str(m["sym"]).upper() not in prev_sec_syms) else {}),
                 }
                 for m in top_stocks
             ],
@@ -1863,8 +1872,9 @@ def compute_subsectors_payload(
     max_stocks: int = 3,
     liquid_symbols: Optional[Set[str]] = None,
     turnover_map: Optional[Dict[str, float]] = None,
+    prev_subsectors: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Build Top 3 strongest sub-sectors for each Top 7 sector using aligned liquid closes and RS."""
+    """Build Top 3 strongest sub-sectors for each Top 7 sector using aligned closes and RS."""
     import statistics
 
     sym_meta = sector_map.get("symbols") or {}
@@ -1874,6 +1884,17 @@ def compute_subsectors_payload(
     tmap = turnover_map or {}
     n_dates = len(close_df)
     has_idx = n_dates >= 22
+
+    # Build previous sub-sector stock lookup to tag newly entered stocks (is_new)
+    prev_part_syms: Dict[Tuple[str, str], Set[str]] = {}
+    if isinstance(prev_subsectors, dict) and str(prev_subsectors.get("asof") or "") != asof_ymd:
+        for ps in (prev_subsectors.get("sectors") or []):
+            ps_name = str((ps or {}).get("sector") or "").strip().lower()
+            for pp in ((ps or {}).get("parts") or []):
+                pp_name = str((pp or {}).get("name") or "").strip().lower()
+                syms_set = {str(x.get("sym") or "").upper() for x in ((pp or {}).get("stocks") or []) if isinstance(x, dict) and x.get("sym")}
+                if ps_name and pp_name and syms_set:
+                    prev_part_syms[(ps_name, pp_name)] = syms_set
 
     for sec in top_sectors:
         sec_name = str(sec.get("sector") or "").strip()
@@ -1944,12 +1965,20 @@ def compute_subsectors_payload(
                 members,
                 key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -(m["turnover"] or 0.0), -(m["r1m"] if m["r1m"] is not None else -999)),
             )[:max_stocks]
+            prev_syms = prev_part_syms.get((sec_name.lower(), sub_name.lower())) or set()
             scored_parts.append({
                 "name": sub_name,
                 "score": sc,
                 "median_1m_pct": med_1m,
                 "count": len(members),
-                "stocks": [{"sym": m["sym"], "rs": m["rs"]} for m in top_st],
+                "stocks": [
+                    {
+                        "sym": m["sym"],
+                        "rs": m["rs"],
+                        **({"is_new": True} if (prev_syms and str(m["sym"]).upper() not in prev_syms) else {}),
+                    }
+                    for m in top_st
+                ],
             })
 
         scored_parts.sort(key=lambda p: (-p["score"], -p["median_1m_pct"], p["name"].lower()))

@@ -383,7 +383,7 @@
           <span class="hint" style="font-size:12px;">Leaders</span>
           ${(sec.stocks || []).map((st) => {
             const tag = String(st.tag || "").trim();
-            return `<button type="button" class="press sd-leader-pill" data-sd-sym="${esc(st.sym)}"><strong>${esc(st.sym)}</strong>${fmtRsBadge(st.sym)}${fmtCktBadge(st.sym)}${tag ? ` <span class="hint">${esc(tag)}</span>` : ""}</button>`;
+            return `<button type="button" class="press sd-leader-pill" data-sd-sym="${esc(st.sym)}"><strong>${esc(st.sym)}</strong>${st.is_new ? '<span class="tc-new-badge">NEW</span>' : ""}${fmtRsBadge(st.sym)}${fmtCktBadge(st.sym)}${tag ? ` <span class="hint">${esc(tag)}</span>` : ""}</button>`;
           }).join("")}
         </div>` : "";
       const stocksHtml = stocksRows ? `
@@ -498,7 +498,7 @@
                       </div>
                       <div class="sd-subsec-pills">
                         ${(p.stocks || []).map((st) => `
-                          <button type="button" class="press sd-leader-pill" data-sd-sym="${esc(st.sym)}"><strong>${esc(st.sym)}</strong>${subRsPill(st.sym)}${subCktPill(st.sym)}</button>
+                          <button type="button" class="press sd-leader-pill" data-sd-sym="${esc(st.sym)}"><strong>${esc(st.sym)}</strong>${st.is_new ? '<span class="tc-new-badge">NEW</span>' : ""}${subRsPill(st.sym)}${subCktPill(st.sym)}</button>
                         `).join("")}
                       </div>
                     </div>`;
