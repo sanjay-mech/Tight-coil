@@ -1336,7 +1336,7 @@
           <div>
             <div class="eyebrow">SECTORS SWING ENGINE &middot; CLOSE-BASIS &middot; FINAL AS OF ${esc(dailyData.asof || "-")}</div>
             <h2 class="sec-title">Swing Setups</h2>
-            <p class="hint">Daily (${dailyData.count || 0}) &amp; Weekly (${weeklyData.count || 0}) setups grouped by sector. Click any symbol to open Tight-Coil's Chart Inspector.</p>
+            <p class="hint">Daily (${dailyData.count || 0}) &amp; Weekly (${weeklyData.count || 0}) setups grouped by sector &middot; <strong>Above 21 EMA only</strong>. Click any symbol to open Tight-Coil's Chart Inspector.</p>
           </div>
           <div class="card-actions">
             <label class="toggle-pill"><input type="checkbox" id="sdSwingTop7Check" ${onlyTop7 ? "checked" : ""}/><span>Top 7 Sectors Only</span></label>

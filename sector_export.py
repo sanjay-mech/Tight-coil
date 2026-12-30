@@ -1597,6 +1597,13 @@ def compute_live_sectors_and_setups(
     df_dt.index = dt_idx.as_unit("ns") if hasattr(dt_idx, "as_unit") else dt_idx
     df_wk = _resample_weekly_friday_last(df_dt)
 
+    def _ema_last(series: List[float], span: int) -> float:
+        alpha = 2.0 / (span + 1.0)
+        val = series[0]
+        for x in series[1:]:
+            val = alpha * x + (1.0 - alpha) * val
+        return val
+
     daily_hits: List[Tuple[str, str, int, str]] = []  # (sym, industry, rs, setup_desc)
     weekly_hits: List[Tuple[str, str, int]] = []
 
@@ -1620,6 +1627,8 @@ def compute_live_sectors_and_setups(
         r1m = _ret_pct(vals, 21) or 0.0
         sma20 = sum(vals[-20:]) / len(vals[-20:]) if len(vals) >= 20 else sum(vals) / len(vals)
         sma50 = sum(vals[-50:]) / len(vals[-50:]) if len(vals) >= 50 else sum(vals) / len(vals)
+        ema21 = _ema_last(vals, 21)
+        above21_ema = cur > ema21
         above50 = cur > sma50
         dist20_pct = (cur / sma20 - 1.0) * 100.0 if sma20 > 0 else 0.0
         hi52 = max(vals[-252:])
@@ -1647,6 +1656,7 @@ def compute_live_sectors_and_setups(
             "sym": sym,
             "rs": rs_val,
             "above50": above50,
+            "above21_ema": above21_ema,
             "up5_2w": r2w >= 5.0,
             "near52": from52 >= (-15.0 if active_ver == "v2" else -10.0),
             "setup_tag": setup_tag,
@@ -1656,13 +1666,13 @@ def compute_live_sectors_and_setups(
             "from_high_pct": round(from52, 1),
         })
 
-        # Daily tight base near highs
-        if rs_val is not None and len(vals) >= 60 and rs_val >= 65 and above50 and from52 >= -12.0:
+        # Daily tight base near highs (above daily 21 EMA only)
+        if rs_val is not None and len(vals) >= 60 and rs_val >= 65 and above21_ema and above50 and from52 >= -12.0:
             if rng10 <= 7.5:
                 daily_hits.append((sym, bucket_name, rs_val, f"Tight {rng10:.1f}% 10d base"))
 
-        # Weekly tight base near highs
-        if sym in df_wk.columns:
+        # Weekly tight base near highs (above daily 21 EMA only)
+        if sym in df_wk.columns and above21_ema:
             w_vals = [float(x) for x in df_wk[sym].dropna().tolist() if x is not None and float(x) > 0]
             if rs_val is not None and len(w_vals) >= 20 and rs_val >= 65 and from52 >= -15.0:
                 sma10w = sum(w_vals[-10:]) / 10.0
@@ -1904,7 +1914,7 @@ def compute_live_sectors_and_setups(
         daily_groups.append({"sector": ind, "count": len(syms_list), "in_top7": in7, "rank": rk, "weekly_only": False, "symbols": syms_list})
         for s, _, desc in items_sorted:
             daily_by_sym[s] = {"sector": ind, "in_top7": in7, "weekly_only": False, "name": "", "status": "Active", "setup": desc, "r1m": None}
-    setups_daily_out = {"asof": asof_ymd, "count": len(daily_by_sym), "groups": daily_groups, "by_symbol": daily_by_sym}
+    setups_daily_out = {"asof": asof_ymd, "filter": "above_21_ema", "count": len(daily_by_sym), "groups": daily_groups, "by_symbol": daily_by_sym}
 
     # Build setups-weekly.json
     weekly_sorted = sorted(weekly_hits, key=lambda x: (-(1 if x[1] in top7_names else 0), -x[2], x[0]))
@@ -1920,6 +1930,7 @@ def compute_live_sectors_and_setups(
     top7_weekly_only = [s for s in weekly_only if s in top7_names]
     setups_weekly_out = {
         "asof": asof_ymd,
+        "filter": "above_21_ema",
         "count": len(weekly_items),
         "items": weekly_items,
         "weekly_only_sectors": weekly_only,
