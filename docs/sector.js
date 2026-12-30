@@ -236,6 +236,99 @@
       return `<button type="button" class="sd-sess-sq ${cls}" title="${esc(tip)}" aria-label="${esc(tip)}" data-sess-tip="${esc(tip)}"></button>`;
     }).join("");
 
+    // Build Sector Plan (Ready / Watchlist / Avoid) matching market read + leader strength + rank delta
+    const marketReadStr = String(readData?.label || readData?.read || readData?.status || "").trim().toLowerCase();
+    const isCashMarket = /bear|weak|cash|soft|risk.?off|danger/.test(marketReadStr);
+    const planReady = [];
+    const planWatch = [];
+    const planAvoid = [];
+    const planSeen = new Set();
+
+    (sectorsData.top_sectors || []).forEach((s) => {
+      const name = String(s.sector || "").trim();
+      if (!name || planSeen.has(name.toLowerCase())) return;
+      planSeen.add(name.toLowerCase());
+      const leaders = Number(s.leaders_passed || 0);
+      const sup = String(s.support_level || "").toLowerCase();
+      const delta = Number(s.rank_delta || 0);
+      const rk = Number(s.rank || 0);
+      const prevRk = Number(s.prev_rank || (rk && delta ? rk + delta : 0));
+
+      if (delta <= -2 && prevRk > rk) {
+        planAvoid.push({ name, reason: `money moving out (fell from No. ${prevRk} to No. ${rk})` });
+      } else if (leaders >= 3 && sup !== "thin" && sup !== "weak") {
+        if (isCashMarket) {
+          planWatch.push({ name, reason: "set up, but the market says stay in cash" });
+        } else {
+          planReady.push({ name, reason: `${leaders} leaders & strong trend support` });
+        }
+      } else if (leaders >= 3 && (sup === "thin" || sup === "weak")) {
+        planWatch.push({ name, reason: "only a few stocks are moving, the rest of the group is weak" });
+      } else if (leaders === 2) {
+        planWatch.push({ name, reason: "getting ready: one more leader and it turns hot" });
+      } else if (leaders < 2 && Number(s.ret_1m_pct || 0) < 0) {
+        planAvoid.push({ name, reason: "fading: its few leaders are losing ground" });
+      } else {
+        planWatch.push({ name, reason: "only a few stocks are moving, the rest of the group is weak" });
+      }
+    });
+
+    // Add 1–2 fading/weak sectors from full index ranking if Avoid is sparse
+    if (planAvoid.length < 2) {
+      const weakIdx = (normIndices || [])
+        .filter((x) => x.sector && !planSeen.has(String(x.sector).toLowerCase()))
+        .filter((x) => Number(x.ret_1m_pct || 0) < -3 || Number(x.rank_delta || 0) <= -3)
+        .sort((a, b) => Number(a.ret_1m_pct || 0) - Number(b.ret_1m_pct || 0));
+      for (const w of weakIdx) {
+        if (planAvoid.length >= 3) break;
+        const nm = String(w.sector).trim();
+        planSeen.add(nm.toLowerCase());
+        const d = Number(w.rank_delta || 0);
+        const reason = d <= -3
+          ? `money moving out (dropped ${Math.abs(d)} places)`
+          : "fading: its few leaders are losing ground";
+        planAvoid.push({ name: nm, reason });
+      }
+    }
+
+    const renderPlanItems = (items) => items.map((it) => `
+      <button type="button" class="sd-plan-item" data-plan-sec="${esc(it.name)}">
+        <strong>${esc(it.name)}</strong>
+        <span>${esc(it.reason)}</span>
+      </button>
+    `).join("");
+
+    const sectorPlanHtml = `
+      <section class="sec-block" id="sdSectorPlanSection">
+        <div class="sec-head">
+          <div>
+            <div class="eyebrow">SECTOR PLAN</div>
+            <h2 class="sec-title">Sector plan</h2>
+          </div>
+        </div>
+        <div class="sd-plan-grid">
+          <div class="sd-plan-col is-ready">
+            <div class="sd-plan-col-head">&#10003; Ready</div>
+            ${planReady.length
+              ? renderPlanItems(planReady)
+              : `<p class="sd-plan-empty">${isCashMarket ? "None today: the market says Stay in cash. Keep the watchlist ready." : "None fully ready today. Watch the list below."}</p>`}
+          </div>
+          <div class="sd-plan-col is-watch">
+            <div class="sd-plan-col-head">&#9670; Watchlist</div>
+            ${planWatch.length
+              ? renderPlanItems(planWatch)
+              : `<p class="sd-plan-empty">No sectors on watchlist right now.</p>`}
+          </div>
+          <div class="sd-plan-col is-avoid">
+            <div class="sd-plan-col-head">&times; Avoid</div>
+            ${planAvoid.length
+              ? renderPlanItems(planAvoid)
+              : `<p class="sd-plan-empty">No major fading sectors flagged today.</p>`}
+          </div>
+        </div>
+      </section>
+    `;
+
     // Top 7 Industry cards (rank badge + editorial body + score bar, click Industry to filter Scanner)
     const topCardsHtml = displayTop.map((sec) => {
       const delta = Number(sec.rank_delta || 0);
@@ -528,6 +621,8 @@
           </div>` : ""}
       </section>
 
+      ${sectorPlanHtml}
+
       <section class="sec-block">
         <div class="sec-head">
           <div>
@@ -738,6 +833,14 @@
     });
 
     wireSdInteractive(host);
+    host.querySelectorAll("[data-plan-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sec = btn.getAttribute("data-plan-sec");
+        if (sec && app() && typeof app().filterScannerByIndustry === "function") {
+          app().filterScannerByIndustry(sec);
+        }
+      });
+    });
     renderIndicesTable(host, normIndices, getParentSec);
     wireCollapsibleSections(host);
   }
