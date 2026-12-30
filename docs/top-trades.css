@@ -88,35 +88,6 @@
   font-weight: 900;
 }
 
-.tt-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.tt-broker-grp {
-  display: inline-flex;
-  border: 1.5px solid var(--edge);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.tt-brk-btn {
-  padding: 2px 7px;
-  border: 0;
-  border-right: 1px solid var(--edge);
-  background: var(--surface-2);
-  color: var(--ink-2);
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.tt-brk-btn:last-child { border-right: 0; }
-.tt-brk-btn.active { background: var(--yellow); color: #15130F; }
-
 .tt-countdown {
   font-family: var(--mono);
   font-size: 10.5px;
@@ -126,24 +97,6 @@
   border: 1.5px solid var(--divider);
   background: var(--surface-2);
   color: var(--ink-3);
-}
-
-.tt-ext-link {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  font-weight: 800;
-  color: var(--ink-3);
-  text-decoration: none;
-  padding: 1px 5px;
-  border: 1px solid var(--divider);
-  border-radius: 4px;
-}
-
-.tt-ext-link:hover {
-  color: var(--ink);
-  border-color: var(--edge);
-  background: var(--surface);
 }
 
 .sd-sec-hide-btn {
