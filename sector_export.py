@@ -1928,9 +1928,7 @@ def compute_subsectors_payload(
 
         scored_parts: List[Dict[str, Any]] = []
         for sub_name, all_members in parts_map.items():
-            # Prefer liquid stocks to avoid micro-cap outlier spikes distorting median 1M% & scores
-            liq_members = [m for m in all_members if m["is_liq"]]
-            members = liq_members if len(liq_members) >= 2 else all_members
+            members = all_members
             if len(members) < 2:
                 continue
             r1m_vals = [float(m["r1m"]) for m in members if m["r1m"] is not None]
