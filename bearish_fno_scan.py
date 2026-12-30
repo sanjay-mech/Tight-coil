@@ -288,6 +288,22 @@ def _detect_setups_at(
     return None
 
 
+def _compute_rsi14(closes: List[float], idx: int) -> Optional[float]:
+    if idx < 14:
+        return None
+    gains, losses = 0.0, 0.0
+    for k in range(idx - 13, idx + 1):
+        diff = closes[k] - closes[k - 1]
+        if diff > 0:
+            gains += diff
+        else:
+            losses -= diff
+    if losses == 0:
+        return 100.0
+    rs = (gains / 14.0) / (losses / 14.0)
+    return round(100.0 - (100.0 / (1.0 + rs)), 1)
+
+
 def _compute_clean_air(bars: List[Dict[str, Any]], idx: int, entry: float, clean_air_pct: float) -> bool:
     """True if no prior 60d swing low lies within ``clean_air_pct`` below entry."""
     prior = bars[max(0, idx - 60) : max(0, idx - 5)]
@@ -648,6 +664,20 @@ def export_bearish_fno(
         strong_body = bool(body_ratio >= 0.6)
         low_50d = min(float(x["low"]) for x in bars_1d[max(0, last_idx - 50) : last_idx]) if last_idx >= 10 else None
         brk_50d_low = bool(low_50d is not None and float(b_last["close"]) < low_50d)
+        lwick_pct = round((min(float(b_last["open"]), float(b_last["close"])) - float(b_last["low"])) / b_rng * 100.0, 1)
+        hammer_trap = bool(lwick_pct > 35.0)
+        consec_red = 0
+        for k in range(last_idx, max(-1, last_idx - 8), -1):
+            if float(bars_1d[k]["close"]) < float(bars_1d[k]["open"]):
+                consec_red += 1
+            else:
+                break
+        exhaustion = bool(consec_red >= 4)
+        rsi14 = _compute_rsi14(closes, last_idx)
+        rsi_oversold = bool(rsi14 is not None and rsi14 < 30.0)
+        prev_close = float(bars_1d[last_idx - 1]["close"]) if last_idx >= 1 else 0.0
+        gap_down_pct = round((prev_close - float(b_last["open"])) / prev_close * 100.0, 1) if prev_close > 0 else 0.0
+        gap_down_break = bool(gap_down_pct >= 3.0)
         is_sniper = bool(
             det["status"] == "Triggered"
             and det["rvol"] is not None
@@ -674,6 +704,14 @@ def export_bearish_fno(
             tags.append("50D Low Brk")
         if strong_body:
             tags.append("Strong Body")
+        if hammer_trap:
+            tags.append("Hammer Trap")
+        if exhaustion:
+            tags.append(f"{consec_red} Red Days")
+        if rsi_oversold:
+            tags.append(f"RSI {rsi14:.0f}")
+        if gap_down_break:
+            tags.append(f"Gap Dn -{gap_down_pct:.1f}%")
         if is_sniper:
             tags.insert(0, "A++ Sniper")
 
@@ -704,6 +742,14 @@ def export_bearish_fno(
             "strong_body": strong_body,
             "brk_50d_low": brk_50d_low,
             "is_sniper": is_sniper,
+            "lower_wick_pct": lwick_pct,
+            "hammer_trap": hammer_trap,
+            "consec_red": consec_red,
+            "exhaustion": exhaustion,
+            "rsi14": rsi14,
+            "rsi_oversold": rsi_oversold,
+            "gap_down_pct": gap_down_pct,
+            "gap_down_break": gap_down_break,
             "iv_risk": bool(iv_msg),
             "iv_risk_label": iv_msg,
             "time_stop_bars": time_stop_bars,
@@ -761,6 +807,14 @@ def _format_bfno_alert_row(r: Dict[str, Any], icon: str) -> str:
         parts.append("50D Low Brk")
     if r.get("strong_body"):
         parts.append("Strong Body")
+    if r.get("rsi_oversold") and r.get("rsi14") is not None:
+        parts.append(f"🔥 RSI {r['rsi14']:.0f}")
+    if r.get("gap_down_break") and r.get("gap_down_pct") is not None:
+        parts.append(f"⚡ Gap Dn -{r['gap_down_pct']:.1f}%")
+    if r.get("hammer_trap"):
+        parts.append("⚠️ Hammer Trap")
+    if r.get("exhaustion"):
+        parts.append(f"⚠️ {r.get('consec_red', 4)}+ Red Days")
     if r.get("rvol") is not None:
         parts.append(f"RVol {r['rvol']:.2f}x")
     if r.get("tf_1h_align"):

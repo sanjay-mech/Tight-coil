@@ -98,6 +98,10 @@
                 <span class="bfno-pill">${esc(r.setup)}</span>
                 ${r.brk_50d_low ? `<span class="bfno-pill bfno-pill-red">50D Low Brk</span>` : ""}
                 ${r.strong_body ? `<span class="bfno-pill bfno-pill-green">Strong Body</span>` : ""}
+                ${r.rsi_oversold ? `<span class="bfno-pill bfno-pill-green" title="High breakdown momentum (72% hist. WR)">&#128293; RSI ${r.rsi14 != null ? Math.round(r.rsi14) : "&lt;30"}</span>` : ""}
+                ${r.gap_down_break ? `<span class="bfno-pill bfno-pill-green" title="Breakaway gap down (79% hist. WR)">&#9889; Gap Dn -${fmtNum(r.gap_down_pct, 1)}%</span>` : ""}
+                ${r.hammer_trap ? `<span class="bfno-pill bfno-pill-warn" title="Long lower wick &gt; 35% — buyers absorbed dip">&#9888; Hammer Trap</span>` : ""}
+                ${r.exhaustion ? `<span class="bfno-pill bfno-pill-warn" title="4+ consecutive red candles — bounce risk">&#9888; ${r.consec_red || 4} Red Days</span>` : ""}
                 ${r.rvol != null ? `<span class="bfno-pill ${r.rvol >= 2 ? "bfno-pill-green" : ""}">RVol ${fmtNum(r.rvol, 2)}x</span>` : ""}
                 ${r.tf_1h_align ? `<span class="bfno-pill bfno-pill-blue">1D+1H ★</span>` : ""}
                 ${r.below_ema200 === true ? `<span class="bfno-pill bfno-pill-green">&lt; EMA200</span>` : (r.below_ema200 === false ? `<span class="bfno-pill bfno-pill-warn">&ge; EMA200</span>` : "")}
