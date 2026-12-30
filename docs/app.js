@@ -3083,6 +3083,9 @@
     renderTablesHighlight();
     if (userInitiated) openChartDrawer();
 
+    if (customPayload && customPayload.timeframes) {
+      state.chartDataCache.set(symbol, customPayload);
+    }
     let payload = customPayload || (!forceReload ? state.chartDataCache.get(symbol) : null);
     if (!payload) {
       document.getElementById("chartTitle").textContent = symbol;
