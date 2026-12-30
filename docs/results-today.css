@@ -1,0 +1,141 @@
+/* Today's Results & Market Reaction View */
+.rt-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rt-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+}
+
+.rt-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.rt-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.rt-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  text-align: right;
+}
+
+.rt-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+}
+
+.rt-kpi {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+}
+
+.rt-kpi-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.rt-kpi-val {
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 900;
+  margin-top: 2px;
+}
+
+.rt-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+}
+
+.rt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+  gap: 10px;
+}
+
+.rt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-top-width: 5px;
+  border-radius: var(--r-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rt-card.is-strong { border-top-color: #16a34a; }
+.rt-card.is-weak { border-top-color: #dc2626; }
+.rt-card.is-mixed { border-top-color: #eab308; }
+.rt-card.is-pending { border-top-color: #64748b; }
+
+.rt-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.rt-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--divider);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.rt-summary {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.38;
+}
+
+.rt-pdf {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink-2);
+  text-decoration: none;
+  padding: 1px 6px;
+  border: 1.5px solid var(--edge);
+  border-radius: 5px;
+  background: var(--surface-2);
+}
+
+.rt-pos { color: var(--up); font-weight: 800; }
+.rt-neg { color: var(--down); font-weight: 800; }

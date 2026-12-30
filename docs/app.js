@@ -20,10 +20,10 @@
     }
   } catch (e) {}
 
-  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "ipo_base", "bearish_fno", "bullish_fno", "fundamentals", "news", "events", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
+  const ALL_VIEWS = new Set(["scanner", "signals", "outcomes", "alt_signals", "ipo_base", "bearish_fno", "bullish_fno", "fundamentals", "news", "events", "results", "sectors", "rotation", "swing", "journal", "tools", "fii_dii", "leaders", "clusters", "explorer", "faq", "learn"]);
   const SECTOR_VIEWS = new Set(["sectors", "rotation", "swing", "journal", "tools", "fii_dii"]);
   const ANALYTICS_TOOL_VIEWS = new Set(["leaders", "clusters", "explorer"]);
-  const MORE_SHEET_NAVS = new Set(["scanner", "ipo_base", "bearish_fno", "bullish_fno", "news", "events", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "faq", "learn"]);
+  const MORE_SHEET_NAVS = new Set(["scanner", "ipo_base", "bearish_fno", "bullish_fno", "news", "events", "results", "leaders", "clusters", "explorer", "nearmisses", "signals", "outcomes", "alt_signals", "rotation", "fii_dii", "faq", "learn"]);
 
   const HEADER_TERMS = new Set(["CoilW%", "DryVol", "RVol", "Conf", "Dist%", "Ready", "Risk%", "RSI(14)", "RS Nifty", "Target", "2R Target", "Sector", "Industry", "Industry rank at signal", "52W High%"]);
   const CI_SCAN_SLOTS_IST = (() => {
@@ -4031,6 +4031,7 @@
       fundamentals: "fundamentalsView",
       news: "newsView",
       events: "eventsView",
+      results: "resultsView",
     };
     Object.entries(viewIds).forEach(([k, id]) => {
       document.getElementById(id)?.classList.toggle("hidden", k !== view);
@@ -4074,6 +4075,7 @@
         fundamentals: "Research",
         news: "Research",
         events: "Research",
+        results: "Research",
       };
       const labelMap = {
         scanner: "Breakouts",
@@ -4098,6 +4100,7 @@
         fundamentals: "Fundamentals",
         news: "News (NSE Filings)",
         events: "Events Calendar",
+        results: "Results & Reaction",
       };
       const key = scrollTargetId || view;
       if (crumbGroup) crumbGroup.textContent = groupMap[key] || "Scanner";
@@ -4163,6 +4166,13 @@
       const targetEl = document.getElementById("eventsView");
       if (targetEl && window.TightCoilEvents && typeof window.TightCoilEvents.render === "function") {
         window.TightCoilEvents.render(targetEl);
+      }
+    }
+
+    if (view === "results") {
+      const targetEl = document.getElementById("resultsView");
+      if (targetEl && window.TightCoilResultsToday && typeof window.TightCoilResultsToday.render === "function") {
+        window.TightCoilResultsToday.render(targetEl);
       }
     }
 
@@ -4253,6 +4263,7 @@
     else if (nav === "fundamentals") switchView("fundamentals", null, navOpts);
     else if (nav === "news") switchView("news", null, navOpts);
     else if (nav === "events") switchView("events", null, navOpts);
+    else if (nav === "results") switchView("results", null, navOpts);
     else if (SECTOR_VIEWS.has(nav) || ANALYTICS_TOOL_VIEWS.has(nav)) switchView(nav, null, navOpts);
     else switchView("scanner", nav === "scanner" ? null : nav, navOpts);
   }

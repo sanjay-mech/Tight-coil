@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import results_today_export as rte
+
+
+def test_classify_result_verdict():
+    assert rte.classify_result_verdict(20.0, 25.0) == ("Strong", "numbers")
+    assert rte.classify_result_verdict(-3.0, 10.0) == ("Weak", "numbers")
+    assert rte.classify_result_verdict(10.0, -15.0) == ("Weak", "numbers")
+    assert rte.classify_result_verdict(8.0, 10.0) == ("Mixed", "numbers")
+    assert rte.classify_result_verdict(None, None, "Positive") == ("Strong", "filing_sentiment")
+    assert rte.classify_result_verdict(None, None, "Negative") == ("Weak", "filing_sentiment")
+    assert rte.classify_result_verdict(None, None, "") == ("Pending", "awaiting_data")
+
+
+def test_export_results_today_and_telegram_dedupe(tmp_path):
+    today = dt.date(2026, 12, 30)
+    ev = tmp_path / "events.json"
+    ev.write_text(json.dumps({
+        "events": [
+            {"symbol": "INFY", "type": "results", "date": "2026-12-30", "note": "Q3 results"},
+            {"symbol": "OLDCO", "type": "results", "date": "2026-11-01", "note": "Old"},
+        ]
+    }), encoding="utf-8")
+    nw = tmp_path / "news.json"
+    nw.write_text(json.dumps({
+        "tabs": {
+            "swing": [
+                {
+                    "symbol": "TCS",
+                    "subject": "Financial Results for Q3",
+                    "time_ist": "2026-12-30 16:05 IST",
+                    "sentiment": "Positive",
+                    "pdf_url": "https://example.com/tcs.pdf",
+                }
+            ]
+        }
+    }), encoding="utf-8")
+    fdir = tmp_path / "fund"
+    fdir.mkdir()
+    (fdir / "INFY.json").write_text(json.dumps({
+        "latest_quarter": "Q3 FY27",
+        "metrics": {"sales_yoy_pct": 18.2, "pat_yoy_pct": 24.5, "opm_pct": 22.1},
+    }), encoding="utf-8")
+    fno = tmp_path / "fno.txt"
+    fno.write_text("INFY\nTCS\n", encoding="utf-8")
+    out = tmp_path / "results_today.json"
+
+    res = rte.export_results_today(
+        events_path=ev, news_path=nw, fund_dir=fdir, cache_dir=tmp_path / "nocache",
+        fno_list_path=fno, out_path=out, ref_date=today,
+    )
+    assert res["counts"]["today"] == 2
+    assert res["counts"]["Strong"] == 2
+    by_sym = {r["symbol"]: r for r in res["rows"]}
+    assert by_sym["INFY"]["sales_yoy_pct"] == 18.2
+    assert by_sym["TCS"]["pdf_url"] == "https://example.com/tcs.pdf"
+
+    sent = []
+    sf = tmp_path / "rt_alerts.json"
+    ar1 = rte.send_results_today_telegram_alerts(res, state_path=sf, send_fn=lambda m: (sent.append(m) or True))
+    assert ar1["sent"] is True and ar1["new_count"] == 2
+    assert "INFY" in sent[0] and "TCS" in sent[0]
+
+    ar2 = rte.send_results_today_telegram_alerts(res, state_path=sf, send_fn=lambda m: (sent.append(m) or True))
+    assert ar2["sent"] is False and ar2["new_count"] == 0

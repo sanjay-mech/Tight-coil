@@ -195,6 +195,7 @@ jobs:
           run_secondary "ipo_list_performance" ipo_list_performance.py
           run_secondary "news_filings_export" news_filings_export.py
           run_secondary "events_export" events_export.py
+          run_secondary "results_today" results_today_export.py --send-alerts
           run_secondary "market_banner_export" market_banner_export.py
           run_secondary "daily_summary_telegram" daily_summary_telegram.py --send
           if [ -n "$SECONDARY_FAILURES" ]; then
@@ -238,7 +239,7 @@ jobs:
               [ -f docs/data/sector_burst.json ] && cp -a docs/data/sector_burst.json ../wt_data/docs/data/sector_burst.json || true
               [ -f docs/data/ipo_base_summary.json ] && cp -a docs/data/ipo_base_summary.json ../wt_data/docs/data/ipo_base_summary.json || true
               [ -f docs/data/ipo_base_alerts_state.json ] && cp -a docs/data/ipo_base_alerts_state.json ../wt_data/docs/data/ipo_base_alerts_state.json || true
-              for jf in ipo_lists.json ipo_lists_history.json ipo_lists_perf.json news_filings.json events.json market_banner.json fno_ban.json bearish_fno.json bearish_fno_alerts_state.json bullish_fno.json bullish_fno_alerts_state.json weekly_report_state.json daily_summary_state.json; do
+              for jf in ipo_lists.json ipo_lists_history.json ipo_lists_perf.json news_filings.json events.json results_today.json results_today_alerts_state.json market_banner.json fno_ban.json bearish_fno.json bearish_fno_alerts_state.json bullish_fno.json bullish_fno_alerts_state.json weekly_report_state.json daily_summary_state.json; do
                 [ -f "docs/data/$jf" ] && cp -a "docs/data/$jf" "../wt_data/docs/data/$jf" || true
               done
               if [ -d docs/data/ipo_base ]; then
@@ -268,7 +269,7 @@ jobs:
                 [ -f docs/data/sector_burst.json ] && git add docs/data/sector_burst.json || true
                 [ -f docs/data/ipo_base_summary.json ] && git add docs/data/ipo_base_summary.json || true
                 [ -f docs/data/ipo_base_alerts_state.json ] && git add docs/data/ipo_base_alerts_state.json || true
-                for jf in ipo_lists.json ipo_lists_history.json ipo_lists_perf.json news_filings.json events.json market_banner.json fno_ban.json bearish_fno.json bearish_fno_alerts_state.json bullish_fno.json bullish_fno_alerts_state.json weekly_report_state.json daily_summary_state.json; do
+                for jf in ipo_lists.json ipo_lists_history.json ipo_lists_perf.json news_filings.json events.json results_today.json results_today_alerts_state.json market_banner.json fno_ban.json bearish_fno.json bearish_fno_alerts_state.json bullish_fno.json bullish_fno_alerts_state.json weekly_report_state.json daily_summary_state.json; do
                   [ -f "docs/data/$jf" ] && git add "docs/data/$jf" || true
                 done
                 [ -d docs/data/ipo_base ] && git add docs/data/ipo_base || true
