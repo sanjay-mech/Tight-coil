@@ -667,26 +667,36 @@
   }
 
   async function selectSymbol(container, sym) {
-    state.selectedSymbol = sym;
-    state.detailLoading = true;
-    state.detailPayload = null;
-    renderAll(container);
+    const is1h = state.timeframe === "1h";
+    let plan = null;
     try {
       const resp = await fetch(`data/ipo_base/${encodeURIComponent(sym)}.json`, { cache: "no-store" });
-      if (!resp.ok) throw new Error(`No daily chart data (${resp.status})`);
-      state.detailPayload = await resp.json();
-      const row = state.timeframe === "1h" ? (state.detailPayload.row_1h || state.detailPayload.row || {}) : (state.detailPayload.row || {});
-      state.calc.entry = Number(row.entry || row.close || 0);
-      if (row.is_fresh_ipo || row.parabolic) state.calc.trailMode = "prev_low";
-      else if (state.calc.trailMode === "prev_low") state.calc.trailMode = "ema21";
-    } catch (err) {
-      state.detailPayload = { error: err.message };
-    } finally {
-      state.detailLoading = false;
-      renderAll(container);
-      const detailEl = container.querySelector("#ipobDetailCard");
-      if (detailEl) detailEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (resp.ok) {
+        const d = await resp.json();
+        const lv = (is1h ? d.levels_1h : d.levels) || {};
+        if (Number(lv.entry || 0) > 0) {
+          plan = {
+            side: "long",
+            entry: Number(lv.entry),
+            stop: Number(lv.stop || 0) > 0 ? Number(lv.stop) : null,
+            target: Number(lv.target_2r || 0) > 0 ? Number(lv.target_2r) : null,
+            entryLabel: "IPO Entry",
+            stopLabel: "Stop",
+            targetLabel: "2R Tgt",
+          };
+        }
+      }
+    } catch (_) {}
+    if (window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
+      destroyChart();
+      state.selectedSymbol = null;
+      state.detailPayload = null;
+      window.TightCoilApp.selectSymbol(sym, is1h ? "1h" : "1d", plan);
+      return;
     }
+    state.selectedSymbol = sym;
+    state.detailLoading = false;
+    renderAll(container);
   }
 
   function mountChart(container) {
