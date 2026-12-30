@@ -190,3 +190,44 @@ def test_backtest_time_stop_and_target_hit():
     assert sigs[-1]["outcome"] == "Time Stop"
     stats = bfs.compute_backtest_stats(sigs)
     assert stats["overall"]["time_stops"] >= 1
+
+
+def test_bearish_fno_telegram_alerts_filter_and_dedupe(tmp_path):
+    payload = {
+        "generated_at_ist": "2026-12-30 18:10 IST",
+        "market_regime": {"regime": "Risk-Off", "pe_bias": "Favorable for PE"},
+        "rows": [
+            {
+                "symbol": "APLUS_PE", "setup": "Tight-Coil BD", "status": "Triggered", "score": 85,
+                "date": "2026-12-30", "entry": 500.0, "stop": 520.0, "target_2r": 460.0,
+                "rvol": 2.4, "tf_1h_align": True, "weak_sector": True, "rs_20d_pct": -6.1, "extended": False,
+            },
+            {
+                "symbol": "EXTENDED_SKIP", "setup": "Support BD", "status": "Triggered", "score": 80,
+                "date": "2026-12-30", "entry": 200.0, "stop": 210.0, "target_2r": 180.0, "extended": True,
+            },
+            {
+                "symbol": "LOWSCORE_SKIP", "setup": "Bear Flag", "status": "Triggered", "score": 50,
+                "date": "2026-12-30", "entry": 300.0, "stop": 315.0, "target_2r": 270.0, "extended": False,
+            },
+            {
+                "symbol": "READY_PE", "setup": "Tight-Coil BD", "status": "Ready", "score": 75,
+                "date": "2026-12-30", "entry": 100.0, "stop": 104.0, "target_2r": 92.0, "extended": False,
+            },
+        ],
+    }
+    sent = []
+    st_file = tmp_path / "bfno_alerts.json"
+    res1 = bfs.send_bearish_fno_telegram_alerts(
+        payload, min_score=70, state_path=st_file, send_fn=lambda m: (sent.append(m) or True)
+    )
+    assert res1["sent"] is True and res1["new_count"] == 2
+    msg = sent[0]
+    assert "APLUS_PE" in msg and "READY_PE" in msg
+    assert "EXTENDED_SKIP" not in msg and "LOWSCORE_SKIP" not in msg
+    assert "RVol 2.40x" in msg and "1D+1H ★" in msg
+
+    res2 = bfs.send_bearish_fno_telegram_alerts(
+        payload, min_score=70, state_path=st_file, send_fn=lambda m: (sent.append(m) or True)
+    )
+    assert res2["sent"] is False and res2["new_count"] == 0

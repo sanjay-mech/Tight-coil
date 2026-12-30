@@ -32,6 +32,9 @@ DEFAULT_CACHE_DIR = ROOT / "cache" / "yfinance"
 DEFAULT_EVENTS_PATH = ROOT / "docs" / "data" / "events.json"
 DEFAULT_SECTOR_RS_PATH = ROOT / "docs" / "data" / "sector" / "rs.json"
 DEFAULT_OUT_PATH = ROOT / "docs" / "data" / "bearish_fno.json"
+DEFAULT_ALERT_STATE_PATH = ROOT / "docs" / "data" / "bearish_fno_alerts_state.json"
+DEFAULT_TELEGRAM_STATUS_PATH = ROOT / "docs" / "data" / "telegram_status.json"
+BEARISH_FNO_SITE_URL = "https://sanjay-mech.github.io/Tight-coil/?view=bearish_fno"
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -703,12 +706,133 @@ def export_bearish_fno(
     return payload
 
 
+def _bfno_alert_key(row: Dict[str, Any]) -> str:
+    sym = str(row.get("symbol") or "").upper()
+    setup = str(row.get("setup") or "")
+    st = str(row.get("status") or "")
+    dt_ref = str(row.get("date") or "")
+    return f"{sym}|{setup}|{st}|{dt_ref}"
+
+
+def _format_bfno_alert_row(r: Dict[str, Any], icon: str) -> str:
+    import html as _html
+    sym = _html.escape(str(r.get("symbol") or "").upper(), quote=True)
+    setup = _html.escape(str(r.get("setup") or ""), quote=True)
+    entry = f"{r['entry']:.2f}" if r.get("entry") is not None else "—"
+    stop = f"{r['stop']:.2f}" if r.get("stop") is not None else "—"
+    tgt = f"{r['target_2r']:.2f}" if r.get("target_2r") is not None else "—"
+    score = int(r.get("score") or 0)
+    parts = [setup, f"Score {score}"]
+    if r.get("rvol") is not None:
+        parts.append(f"RVol {r['rvol']:.2f}x")
+    if r.get("tf_1h_align"):
+        parts.append("1D+1H ★")
+    if r.get("weak_sector"):
+        parts.append("Weak Sec")
+    if r.get("rs_20d_pct") is not None:
+        parts.append(f"RS {r['rs_20d_pct']:+.1f}%")
+    if r.get("iv_risk"):
+        parts.append(r.get("iv_risk_label") or "IV Risk")
+    meta = _html.escape(" · ".join(parts), quote=True)
+    return f"{icon} <b>{sym}</b> | E {entry} | SL {stop} | 2R {tgt}\n   <i>{meta}</i>"
+
+
+def format_bearish_fno_telegram_message(
+    triggered: List[Dict[str, Any]],
+    ready: List[Dict[str, Any]],
+    asof_label: str = "",
+    regime: Optional[Dict[str, Any]] = None,
+) -> str:
+    import html as _html
+    div = "━━━━━━━━━━━━━━━━"
+    lines = ["🐻 <b>Bearish F&amp;O Alerts (A+ PE Setups)</b>"]
+    if asof_label:
+        lines.append(f"📅 <i>{_html.escape(str(asof_label), quote=True)}</i>")
+    if regime and regime.get("regime"):
+        lines.append(
+            f"🧭 Regime: <b>{_html.escape(str(regime['regime']), quote=True)}</b> "
+            f"<i>({_html.escape(str(regime.get('pe_bias') or ''), quote=True)})</i>"
+        )
+    lines.append(div)
+    if triggered:
+        lines.append(f"\n🚨 <b>Triggered A+ Breakdowns ({len(triggered)})</b>")
+        lines.extend(_format_bfno_alert_row(r, "🔻") for r in triggered)
+    if ready:
+        lines.append(f"\n👀 <b>Ready A+ Coils ({len(ready)})</b>")
+        lines.extend(_format_bfno_alert_row(r, "🟡") for r in ready)
+    lines.append(f"\n{div}")
+    lines.append("⏱ <i>Rule: ATM / 1-strike ITM PE · 2-session time stop</i>")
+    lines.append(f'🌐 <a href="{BEARISH_FNO_SITE_URL}"><b>Open PE Setups →</b></a>')
+    lines.append("⚠️ <i>Educational only — not investment advice, not SEBI-registered.</i>")
+    return "\n".join(lines)
+
+
+def send_bearish_fno_telegram_alerts(
+    payload: Dict[str, Any],
+    min_score: int = 70,
+    state_path: Path = DEFAULT_ALERT_STATE_PATH,
+    status_path: Path = DEFAULT_TELEGRAM_STATUS_PATH,
+    send_fn: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Send deduplicated Telegram alerts for A+ non-extended Bearish F&O PE setups."""
+    seen: set[str] = set()
+    if state_path.exists():
+        try:
+            st_data = json.loads(state_path.read_text(encoding="utf-8"))
+            seen = set(str(k) for k in (st_data.get("sent_keys") or []))
+        except Exception:
+            seen = set()
+
+    rows = payload.get("rows") or []
+    triggered = [
+        r for r in rows
+        if r.get("status") == "Triggered"
+        and int(r.get("score") or 0) >= min_score
+        and not r.get("extended")
+        and _bfno_alert_key(r) not in seen
+    ]
+    ready = [
+        r for r in rows
+        if r.get("status") == "Ready"
+        and int(r.get("score") or 0) >= min_score
+        and _bfno_alert_key(r) not in seen
+    ]
+    new_rows = triggered + ready
+    if not new_rows:
+        return {"sent": False, "new_count": 0, "message": ""}
+
+    msg = format_bearish_fno_telegram_message(
+        triggered=triggered,
+        ready=ready,
+        asof_label=str(payload.get("generated_at_ist") or ""),
+        regime=payload.get("market_regime"),
+    )
+    if send_fn is None:
+        from telegram_status import send_telegram_with_status
+        ok = bool(send_telegram_with_status(msg, kind="bearish_fno", status_path=status_path, parse_mode="HTML"))
+    else:
+        ok = bool(send_fn(msg))
+
+    if ok:
+        new_keys = [_bfno_alert_key(r) for r in new_rows]
+        merged = sorted(seen | set(new_keys))[-500:]
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(
+            json.dumps({"updated_at_ist": payload.get("generated_at_ist"), "sent_keys": merged}, indent=2),
+            encoding="utf-8",
+        )
+    return {"sent": ok, "new_count": len(new_rows), "message": msg}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bearish F&O PE setup scanner & backtester.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--fno-list", type=Path, default=DEFAULT_FNO_LIST)
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_PATH)
+    parser.add_argument("--send-alerts", action="store_true", help="Send deduplicated Telegram alerts for A+ setups.")
+    parser.add_argument("--alert-state", type=Path, default=DEFAULT_ALERT_STATE_PATH)
+    parser.add_argument("--min-alert-score", type=int, default=70)
     args = parser.parse_args()
 
     res = export_bearish_fno(
@@ -721,6 +845,11 @@ def main() -> None:
         f"Exported Bearish F&O: scanned={res['scanned_count']}/{res['universe_count']} | "
         f"counts={res['counts']} | bt_signals={len(res['backtest_signals'])}"
     )
+    if args.send_alerts:
+        alert_res = send_bearish_fno_telegram_alerts(
+            res, min_score=args.min_alert_score, state_path=args.alert_state
+        )
+        print(f"Telegram alerts: sent={alert_res['sent']} new_count={alert_res['new_count']}")
 
 
 if __name__ == "__main__":
