@@ -837,12 +837,25 @@
         if (state.selectedSymbol !== reqSym || state.timeframe !== reqTf) return;
         const liveHost = container.querySelector("#ipobChartBox");
         if (!liveHost) return;
+        const tpEntry = Number(levels.entry || levels.base_high || 0);
+        const tpStop = Number(levels.stop || 0);
+        const tpTgt = Number(levels.target_2r || 0);
+        const ipoTradePlan = tpEntry > 0 ? {
+          side: "long",
+          entry: tpEntry,
+          stop: tpStop > 0 ? tpStop : null,
+          target: tpTgt > 0 ? tpTgt : null,
+          entryLabel: "IPO Entry",
+          stopLabel: "Stop",
+          targetLabel: "2R Tgt",
+        } : null;
         const res = window.TightCoilKLine.render({
           container: liveHost,
           payload: { symbol: reqSym, timeframes: { [tfKey]: tfData } },
           tf: tfKey,
           tfData,
           ev: klineEv,
+          tradePlan: ipoTradePlan,
           chartType: state.chartType || "candle_solid",
           logScale: Boolean(state.chartLogScale),
           rangeBars: 0,
@@ -851,14 +864,14 @@
           showTargets: true,
           showCoil: false,
           showPivots: false,
-          showRsi: false,
+          showRsi: true,
           showPocketVol: Boolean(state.showPocketVol),
           pvOpts: { ppLen: 10, metric: "rvol", exclCurrent: true, paintCandles: true, showSma: true },
           showBoll: Boolean(state.showBoll),
           showVwap: Boolean(state.showVwap),
           showMacd: Boolean(state.showMacd),
           showAtr: Boolean(state.showAtr),
-          events: eventPins,
+          events: [],
           onDrawToolChange: (activeTool) => {
             container.querySelectorAll("[data-ipob-draw]").forEach((b) => {
               const on = b.getAttribute("data-ipob-draw") === activeTool;
@@ -931,7 +944,10 @@
             ${row.caution ? `<span class="ipob-pill ipob-pill-failed">Caution: heavy-vol red</span>` : ""}
             ${row.parabolic ? `<span class="ipob-pill ipob-pill-warn">Parabolic move</span>` : ""}
           </div>
-          <button type="button" class="ipob-close-btn" id="ipobCloseDetailBtn">Close &times;</button>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="ipob-close-btn" id="ipobOpenFullChartBtn">Full Chart &rarr;</button>
+            <button type="button" class="ipob-close-btn" id="ipobCloseDetailBtn">Close &times;</button>
+          </div>
         </div>
         <div class="ipob-note" style="margin-top:0;margin-bottom:10px;">
           ${esc(row.status_reason || "")} &middot; Listing date: <strong class="ipob-mono">${esc(row.listing_date || "—")}</strong>
@@ -1525,6 +1541,23 @@
         state.activeTab = "scanner";
         selectSymbol(container, sym);
       });
+    });
+
+    container.querySelector("#ipobOpenFullChartBtn")?.addEventListener("click", () => {
+      const sym = state.selectedSymbol;
+      if (!sym || !window.TightCoilApp || typeof window.TightCoilApp.selectSymbol !== "function") return;
+      const is1h = state.timeframe === "1h";
+      const lv = state.detailPayload ? ((is1h ? state.detailPayload.levels_1h : state.detailPayload.levels) || {}) : {};
+      const plan = Number(lv.entry || 0) > 0 ? {
+        side: "long",
+        entry: Number(lv.entry),
+        stop: Number(lv.stop || 0) > 0 ? Number(lv.stop) : null,
+        target: Number(lv.target_2r || 0) > 0 ? Number(lv.target_2r) : null,
+        entryLabel: "IPO Entry",
+        stopLabel: "Stop",
+        targetLabel: "2R Tgt",
+      } : null;
+      window.TightCoilApp.selectSymbol(sym, is1h ? "1h" : "1d", plan);
     });
 
     container.querySelector("#ipobCloseDetailBtn")?.addEventListener("click", () => {
