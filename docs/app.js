@@ -3073,7 +3073,7 @@
   }
 
   let _syncFsTopbar = null;
-  async function selectSymbol(symbol, preferredTf, userInitiated, forceReload, tradePlan) {
+  async function selectSymbol(symbol, preferredTf, userInitiated, forceReload, tradePlan, customPayload) {
     state.selectedSymbol = symbol;
     state.activeTradePlan = tradePlan || null;
     if (preferredTf) state.chartTf = preferredTf;
@@ -3083,7 +3083,7 @@
     renderTablesHighlight();
     if (userInitiated) openChartDrawer();
 
-    let payload = !forceReload ? state.chartDataCache.get(symbol) : null;
+    let payload = customPayload || (!forceReload ? state.chartDataCache.get(symbol) : null);
     if (!payload) {
       document.getElementById("chartTitle").textContent = symbol;
       document.getElementById("chartSubtitle").textContent = "Fetching chart bars and overlays...";
@@ -3481,6 +3481,26 @@
       listEl.innerHTML = '<div class="empty-state-box">No rule checklist attached for this bar.</div>';
       renderTelegramTradePost(null, null, true);
       updatePositionSizeHelper(null);
+      return;
+    }
+    if (ev && Array.isArray(ev._ipo_rules)) {
+      const boxes = [
+        ["Close", fmtNum(ev.close)],
+        ["Base Drop", ev.base_drop_pct != null ? `-${fmtNum(ev.base_drop_pct, 1)}%` : "—"],
+        ["Vol Ratio", ev.vol_contraction_ratio != null ? `${fmtNum(ev.vol_contraction_ratio, 2)}x` : "—"],
+        ["Quiet Window", ev.quiet_window ? `${ev.quiet_window}d` : "—"],
+      ];
+      metricsEl.innerHTML = boxes
+        .map(([k, v]) => `<div class="metric-box">${esc(k)}<strong>${esc(v)}</strong></div>`)
+        .join("");
+      if (sumEl) sumEl.textContent = `IPO Base Setup (${ev.status || "—"})${ev.day_badge ? ` · ${ev.day_badge}` : ""}`;
+      listEl.innerHTML = ev._ipo_rules.map((rl) => `
+        <div class="rule-item ${rl.passed ? "rule-pass" : "rule-fail"}">
+          <div class="rule-top"><strong>${rl.passed ? "PASS" : "FAIL"} &middot; ${esc(rl.name)}</strong></div>
+          <div>${esc(rl.detail || "")}</div>
+        </div>
+      `).join("");
+      updatePositionSizeHelper(ev);
       return;
     }
     if (isFallback) {
@@ -5830,7 +5850,7 @@
     getSectorInfoForSymbol,
     getIndustryInfoForSymbol,
     isTop7SectorRow,
-    selectSymbol: (sym, tf, tradePlan) => selectSymbol(sym, tf || state.tf, true, false, tradePlan || null),
+    selectSymbol: (sym, tf, tradePlan, customPayload) => selectSymbol(sym, tf || state.tf, true, false, tradePlan || null, customPayload || null),
     closeChartDrawer,
     openSectorFocus,
     filterScannerByIndustry,
