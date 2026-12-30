@@ -733,8 +733,10 @@ def _format_bfno_alert_row(r: Dict[str, Any], icon: str) -> str:
         parts.append(f"RS {r['rs_20d_pct']:+.1f}%")
     if r.get("iv_risk"):
         parts.append(r.get("iv_risk_label") or "IV Risk")
+    if r.get("extended") and r.get("extension_pct") is not None:
+        parts.append(f"Ext -{r['extension_pct']:.1f}%")
     meta = _html.escape(" · ".join(parts), quote=True)
-    return f"{icon} <b>{sym}</b> | E {entry} | SL {stop} | 2R {tgt}\n   <i>{meta}</i>"
+    return f"{icon} <b>{sym}</b> | E {entry} | SL {stop} | Tgt {tgt}\n   <i>{meta}</i>"
 
 
 def format_bearish_fno_telegram_message(
@@ -761,7 +763,7 @@ def format_bearish_fno_telegram_message(
         lines.append(f"\n👀 <b>Ready A+ Coils ({len(ready)})</b>")
         lines.extend(_format_bfno_alert_row(r, "🟡") for r in ready)
     lines.append(f"\n{div}")
-    lines.append("⏱ <i>Rule: ATM / 1-strike ITM PE · 2-session time stop</i>")
+    lines.append("⏱ <i>Rule: ATM / 1-strike ITM PE · 1.5R target · 3-session time stop</i>")
     lines.append(f'🌐 <a href="{BEARISH_FNO_SITE_URL}"><b>Open PE Setups →</b></a>')
     lines.append("⚠️ <i>Educational only — not investment advice, not SEBI-registered.</i>")
     return "\n".join(lines)
@@ -788,7 +790,6 @@ def send_bearish_fno_telegram_alerts(
         r for r in rows
         if r.get("status") == "Triggered"
         and int(r.get("score") or 0) >= min_score
-        and not r.get("extended")
         and _bfno_alert_key(r) not in seen
     ]
     ready = [

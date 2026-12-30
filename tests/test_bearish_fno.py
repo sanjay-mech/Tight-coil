@@ -203,8 +203,9 @@ def test_bearish_fno_telegram_alerts_filter_and_dedupe(tmp_path):
                 "rvol": 2.4, "tf_1h_align": True, "weak_sector": True, "rs_20d_pct": -6.1, "extended": False,
             },
             {
-                "symbol": "EXTENDED_SKIP", "setup": "Support BD", "status": "Triggered", "score": 80,
-                "date": "2026-12-30", "entry": 200.0, "stop": 210.0, "target_2r": 180.0, "extended": True,
+                "symbol": "EXTENDED_INFO", "setup": "Support BD", "status": "Triggered", "score": 80,
+                "date": "2026-12-30", "entry": 200.0, "stop": 210.0, "target_2r": 185.0,
+                "extended": True, "extension_pct": 3.4,
             },
             {
                 "symbol": "LOWSCORE_SKIP", "setup": "Bear Flag", "status": "Triggered", "score": 50,
@@ -221,10 +222,11 @@ def test_bearish_fno_telegram_alerts_filter_and_dedupe(tmp_path):
     res1 = bfs.send_bearish_fno_telegram_alerts(
         payload, min_score=70, state_path=st_file, send_fn=lambda m: (sent.append(m) or True)
     )
-    assert res1["sent"] is True and res1["new_count"] == 2
+    assert res1["sent"] is True and res1["new_count"] == 3
     msg = sent[0]
-    assert "APLUS_PE" in msg and "READY_PE" in msg
-    assert "EXTENDED_SKIP" not in msg and "LOWSCORE_SKIP" not in msg
+    assert "APLUS_PE" in msg and "READY_PE" in msg and "EXTENDED_INFO" in msg
+    assert "Ext -3.4%" in msg
+    assert "LOWSCORE_SKIP" not in msg
     assert "RVol 2.40x" in msg and "1D+1H ★" in msg
 
     res2 = bfs.send_bearish_fno_telegram_alerts(
