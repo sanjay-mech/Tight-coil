@@ -318,6 +318,8 @@ def refresh_sector_data(
                     rs_stocks=rs_stocks,
                     sectors_data=sectors_live,
                     asof_ymd=data_asof,
+                    liquid_symbols=liq_syms,
+                    turnover_map=tmap,
                 )
                 if sub_live and sub_live.get("sectors"):
                     _atomic_write_json(sector_dir / "subsectors.json", sub_live, compact=True)
@@ -1859,13 +1861,19 @@ def compute_subsectors_payload(
     asof_ymd: str,
     max_parts: int = 3,
     max_stocks: int = 3,
+    liquid_symbols: Optional[Set[str]] = None,
+    turnover_map: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
-    """Build Top 3 strongest sub-sectors for each Top 7 sector using real closes and RS."""
+    """Build Top 3 strongest sub-sectors for each Top 7 sector using aligned liquid closes and RS."""
     import statistics
 
     sym_meta = sector_map.get("symbols") or {}
     top_sectors = sectors_data.get("top_sectors") or []
     out_sectors: List[Dict[str, Any]] = []
+    liq_set = {str(s).upper() for s in liquid_symbols} if liquid_symbols else set()
+    tmap = turnover_map or {}
+    n_dates = len(close_df)
+    has_idx = n_dates >= 22
 
     for sec in top_sectors:
         sec_name = str(sec.get("sector") or "").strip()
@@ -1876,6 +1884,7 @@ def compute_subsectors_payload(
         # Group stocks belonging to this canonical Top 7 sector by sub_industry
         parts_map: Dict[str, List[Dict[str, Any]]] = {}
         for sym, meta in sym_meta.items():
+            sym_u = str(sym).upper()
             raw_ind = str((meta or {}).get("industry") or "").strip()
             if not raw_ind or raw_ind == "Other":
                 continue
@@ -1883,26 +1892,45 @@ def compute_subsectors_payload(
                 continue
             if sym not in close_df.columns:
                 continue
-            vals = [float(x) for x in close_df[sym].dropna().tolist() if x is not None and float(x) > 0]
+            col_s = close_df[sym]
+            # Require fresh quote aligned to the latest 5 trading dates (avoid stale shifted 1M%)
+            if has_idx and col_s.iloc[-5:].dropna().empty:
+                continue
+            if has_idx:
+                win_tail = col_s.iloc[-22:].dropna()
+                if len(win_tail) < 2 or float(win_tail.iloc[0]) <= 0:
+                    continue
+                r1m = round((float(win_tail.iloc[-1]) / float(win_tail.iloc[0]) - 1.0) * 100.0, 2)
+            vals = [float(x) for x in col_s.dropna().tolist() if x is not None and float(x) > 0]
             if len(vals) < 22:
                 continue
+            if not has_idx:
+                r1m = _ret_pct(vals, 21)
             cur = vals[-1]
-            r1m = _ret_pct(vals, 21)
             sma50 = sum(vals[-50:]) / len(vals[-50:]) if len(vals) >= 50 else sum(vals) / len(vals)
+            hi52 = max(vals[-252:])
+            from52 = (cur / hi52 - 1.0) * 100.0 if hi52 > 0 else -50.0
             rs_raw = (rs_stocks.get(sym) or {}).get("rs")
             rs_val = int(rs_raw) if rs_raw is not None else None
             sub_name = str((meta or {}).get("sub_industry") or raw_ind).strip() or raw_ind
             if sub_name == "Other":
                 continue
+            is_liq = (not liq_set) or (sym_u in liq_set) or (tmap.get(sym_u, 0) >= 1.0)
             parts_map.setdefault(sub_name, []).append({
                 "sym": sym,
                 "rs": rs_val,
                 "r1m": r1m,
                 "above50": cur > sma50,
+                "near52": from52 >= -15.0,
+                "is_liq": is_liq,
+                "turnover": tmap.get(sym_u),
             })
 
         scored_parts: List[Dict[str, Any]] = []
-        for sub_name, members in parts_map.items():
+        for sub_name, all_members in parts_map.items():
+            # Prefer liquid stocks to avoid micro-cap outlier spikes distorting median 1M% & scores
+            liq_members = [m for m in all_members if m["is_liq"]]
+            members = liq_members if len(liq_members) >= 2 else all_members
             if len(members) < 2:
                 continue
             r1m_vals = [float(m["r1m"]) for m in members if m["r1m"] is not None]
@@ -1910,10 +1938,14 @@ def compute_subsectors_payload(
             rs_vals = [int(m["rs"]) for m in members if m["rs"] is not None]
             rs_avg = (sum(rs_vals) / len(rs_vals)) if rs_vals else 50.0
             abv50_pct = sum(1 for m in members if m["above50"]) / len(members) * 100.0
-            # Blend RS strength (50%), breadth >50DMA (30%), and 1M move (20%) scaled 1..99
-            m_norm = max(0.0, min(100.0, (med_1m + 10.0) * 3.5))
-            sc = int(round(max(1, min(99, 0.50 * rs_avg + 0.30 * abv50_pct + 0.20 * m_norm))))
-            top_st = sorted(members, key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -(m["r1m"] if m["r1m"] is not None else -999)))[:max_stocks]
+            near52_pct = sum(1 for m in members if m["near52"]) / len(members) * 100.0
+            # Blend RS strength (40%), breadth >50DMA (25%), near 52W high (20%), and 1M move (15%)
+            m_norm = max(0.0, min(100.0, (med_1m + 10.0) * 3.0))
+            sc = int(round(max(1, min(99, 0.40 * rs_avg + 0.25 * abv50_pct + 0.20 * near52_pct + 0.15 * m_norm))))
+            top_st = sorted(
+                members,
+                key=lambda m: (-(m["rs"] if m["rs"] is not None else -1), -(m["turnover"] or 0.0), -(m["r1m"] if m["r1m"] is not None else -999)),
+            )[:max_stocks]
             scored_parts.append({
                 "name": sub_name,
                 "score": sc,
