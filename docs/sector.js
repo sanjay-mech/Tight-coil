@@ -739,6 +739,66 @@
 
     wireSdInteractive(host);
     renderIndicesTable(host, normIndices, getParentSec);
+    wireCollapsibleSections(host);
+  }
+
+  function wireCollapsibleSections(host) {
+    const HIDE_KEY = "tightcoil-sd-hidden-sec-v1";
+    const loadHidden = () => {
+      try { return new Set(JSON.parse(localStorage.getItem(HIDE_KEY) || "[]")); } catch (_) { return new Set(); }
+    };
+    const saveHidden = (s) => {
+      try { localStorage.setItem(HIDE_KEY, JSON.stringify([...s])); } catch (_) {}
+    };
+    const hidden = loadHidden();
+    const sections = Array.from(host.querySelectorAll("section.sec-block"));
+    if (!sections.length) return;
+
+    let bar = host.querySelector("#sdUnhideBar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "sdUnhideBar";
+      bar.className = "sd-unhide-bar hidden";
+      bar.innerHTML = `<button type="button" class="press btn-sm" id="sdUnhideAllBtn">Unhide all sections</button>`;
+      host.prepend(bar);
+      bar.querySelector("#sdUnhideAllBtn")?.addEventListener("click", () => {
+        hidden.clear();
+        saveHidden(hidden);
+        applyVisibility();
+      });
+    }
+
+    const applyVisibility = () => {
+      let hiddenCount = 0;
+      sections.forEach((sec, idx) => {
+        const key = sec.id || `sec-${idx}`;
+        const isHid = hidden.has(key);
+        sec.classList.toggle("hidden", isHid);
+        if (isHid) hiddenCount += 1;
+      });
+      bar.classList.toggle("hidden", hiddenCount === 0);
+      const btn = bar.querySelector("#sdUnhideAllBtn");
+      if (btn) btn.textContent = `Unhide all sections (${hiddenCount})`;
+    };
+
+    sections.forEach((sec, idx) => {
+      const key = sec.id || `sec-${idx}`;
+      const head = sec.querySelector(".sec-head, .sd-sub-head, h2");
+      if (!head || head.querySelector(".sd-sec-hide-btn")) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sd-sec-hide-btn";
+      b.textContent = "Hide";
+      b.title = "Hide this section (saved in browser)";
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        hidden.add(key);
+        saveHidden(hidden);
+        applyVisibility();
+      });
+      head.appendChild(b);
+    });
+    applyVisibility();
   }
 
   function renderIndicesTable(host, allRows, getParentSec) {

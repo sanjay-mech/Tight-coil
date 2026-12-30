@@ -1,6 +1,45 @@
 (function () {
   "use strict";
 
+  const BROKER_KEY = "tightcoil-broker-pref-v1";
+  const BROKER_URLS = {
+    tv: (s) => `https://in.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(s)}`,
+    dhan: (s) => `https://tv.dhan.co/?symbol=${encodeURIComponent(s)}`,
+    zerodha: (s) => `https://kite.zerodha.com/chart/ext/ciq/NSE/${encodeURIComponent(s)}`,
+  };
+  const BROKER_LABELS = { tv: "TV", dhan: "Dhan", zerodha: "Kite" };
+
+  function getBroker() {
+    try {
+      const b = localStorage.getItem(BROKER_KEY) || "tv";
+      return BROKER_URLS[b] ? b : "tv";
+    } catch (_) { return "tv"; }
+  }
+
+  function setBroker(b) {
+    try { localStorage.setItem(BROKER_KEY, b); } catch (_) {}
+  }
+
+  function nextUpdateCountdown() {
+    // Next Mon-Fri 19:00 IST update target
+    const now = new Date();
+    const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+    const ist = new Date(utcMs + 5.5 * 3600000);
+    const target = new Date(ist);
+    target.setHours(19, 0, 0, 0);
+    if (ist >= target || ist.getDay() === 0 || ist.getDay() === 6) {
+      target.setDate(target.getDate() + (ist >= target ? 1 : 0));
+      while (target.getDay() === 0 || target.getDay() === 6) {
+        target.setDate(target.getDate() + 1);
+      }
+    }
+    const diff = Math.max(0, Math.floor((target - ist) / 1000));
+    const h = String(Math.floor(diff / 3600)).padStart(2, "0");
+    const m = String(Math.floor((diff % 3600) / 60)).padStart(2, "0");
+    const s = String(diff % 60).padStart(2, "0");
+    return `${h}:${m}:${s}`;
+  }
+
   function esc(v) {
     return String(v == null ? "" : v)
       .replace(/&/g, "&amp;")
@@ -106,40 +145,72 @@
       return;
     }
     const banCount = (ban && Array.isArray(ban.symbols) && ban.symbols.length) || 0;
-    el.classList.remove("hidden");
-    el.innerHTML = `
-      <div class="tt-head">
-        <strong>&#127942; Today's Top Trades (${picks.length})</strong>
-        <span class="tt-sub">${banCount ? `<span class="tt-ban">F&amp;O Ban: ${banCount}</span> &middot; ` : ""}Best A+ CE + PE + IPO setups &middot; click for chart</span>
-      </div>
-      <div class="tt-grid">
-        ${picks.map((p, idx) => `
-          <button type="button" class="tt-card ${p.cls}" data-tt-idx="${idx}">
-            <div class="tt-top">
-              <strong>${esc(p.symbol)}</strong>
-              <span class="tt-badge">${esc(p.label)}${p.score != null ? ` ${p.score}` : ""}</span>
-            </div>
-            <div class="tt-meta">
-              <span>${esc(p.status)}</span>
-              <span>${esc(p.note || "")}</span>
-            </div>
-            <div class="tt-meta">
-              <span>E ${fmtNum(p.entry)}</span>
-              <span>SL ${fmtNum(p.stop)}</span>
-              <span>Tgt ${fmtNum(p.target)}</span>
-            </div>
-          </button>`).join("")}
-      </div>
-    `;
-    el.querySelectorAll("[data-tt-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const p = picks[Number(btn.getAttribute("data-tt-idx"))];
-        if (!p) return;
-        if (window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
-          window.TightCoilApp.selectSymbol(p.symbol, "1d", p.plan || null);
-        }
+    const brk = getBroker();
+    const renderStrip = () => {
+      const curBrk = getBroker();
+      el.innerHTML = `
+        <div class="tt-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>&#127942; Today's Top Trades (${picks.length})</strong>
+            <span class="tt-countdown" id="ttCountdown">Next update in ${nextUpdateCountdown()}</span>
+          </div>
+          <div class="tt-controls">
+            ${banCount ? `<span class="tt-sub"><span class="tt-ban">F&amp;O Ban: ${banCount}</span></span>` : ""}
+            <span class="tt-broker-grp" role="group" aria-label="External chart broker">
+              ${[["tv", "TradingView"], ["dhan", "Dhan"], ["zerodha", "Zerodha"]].map(([k, lbl]) => `
+                <button type="button" class="tt-brk-btn ${curBrk === k ? "active" : ""}" data-tt-brk="${k}">${lbl}</button>
+              `).join("")}
+            </span>
+          </div>
+        </div>
+        <div class="tt-grid">
+          ${picks.map((p, idx) => `
+            <div class="tt-card ${p.cls}" role="button" tabindex="0" data-tt-idx="${idx}">
+              <div class="tt-top">
+                <strong>${esc(p.symbol)}</strong>
+                <span class="tt-badge">${esc(p.label)}${p.score != null ? ` ${p.score}` : ""}</span>
+              </div>
+              <div class="tt-meta">
+                <span>${esc(p.status)}</span>
+                <span>${esc(p.note || "")}</span>
+                <a class="tt-ext-link" href="${BROKER_URLS[curBrk](p.symbol)}" target="_blank" rel="noopener noreferrer" data-tt-ext="1" title="Open ${esc(p.symbol)} in ${BROKER_LABELS[curBrk]}">${BROKER_LABELS[curBrk]} &#8599;</a>
+              </div>
+              <div class="tt-meta">
+                <span>E ${fmtNum(p.entry)}</span>
+                <span>SL ${fmtNum(p.stop)}</span>
+                <span>Tgt ${fmtNum(p.target)}</span>
+              </div>
+            </div>`).join("")}
+        </div>
+      `;
+      el.querySelectorAll("[data-tt-brk]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setBroker(btn.getAttribute("data-tt-brk"));
+          renderStrip();
+        });
       });
-    });
+      el.querySelectorAll("[data-tt-ext]").forEach((a) => {
+        a.addEventListener("click", (e) => e.stopPropagation());
+      });
+      el.querySelectorAll("[data-tt-idx]").forEach((card) => {
+        card.addEventListener("click", () => {
+          const p = picks[Number(card.getAttribute("data-tt-idx"))];
+          if (!p) return;
+          if (window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
+            window.TightCoilApp.selectSymbol(p.symbol, "1d", p.plan || null);
+          }
+        });
+      });
+    };
+    el.classList.remove("hidden");
+    renderStrip();
+    if (!window._tcNextUpdTimer) {
+      window._tcNextUpdTimer = setInterval(() => {
+        const cd = document.getElementById("ttCountdown");
+        if (cd) cd.textContent = `Next update in ${nextUpdateCountdown()}`;
+      }, 1000);
+    }
+    void brk;
   }
 
   if (document.readyState === "loading") {
