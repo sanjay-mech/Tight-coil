@@ -307,6 +307,8 @@ def refresh_sector_data(
             hist_path = sector_dir / "sector_history.json"
             hist_old = _read_existing_json(hist_path)
             tmap = {s: v.get("turnover_cr") for s, v in bhav_map.items() if v.get("turnover_cr") is not None}
+            prev_daily_setup = _read_existing_json(sector_dir / "setups-daily.json")
+            prev_weekly_setup = _read_existing_json(sector_dir / "setups-weekly.json")
             sectors_live, setups_daily_live, setups_weekly_live = compute_live_sectors_and_setups(
                 close_df=close_df,
                 sector_map=sector_map,
@@ -317,6 +319,27 @@ def refresh_sector_data(
                 turnover_map=tmap,
                 sector_history=hist_old,
             )
+            # Tag newly added Swing Setup symbols vs previous session
+            prev_d_syms = (
+                {str(k).upper() for k in (prev_daily_setup.get("by_symbol") or {}).keys()}
+                if (isinstance(prev_daily_setup, dict) and str(prev_daily_setup.get("asof") or "") != data_asof)
+                else set()
+            )
+            if prev_d_syms:
+                setups_daily_live["new_symbols"] = sorted(
+                    s for s in (setups_daily_live.get("by_symbol") or {}).keys()
+                    if str(s).upper() not in prev_d_syms
+                )
+            prev_w_syms = (
+                {str(k).upper() for k in (prev_weekly_setup.get("by_symbol") or {}).keys()}
+                if (isinstance(prev_weekly_setup, dict) and str(prev_weekly_setup.get("asof") or "") != data_asof)
+                else set()
+            )
+            if prev_w_syms:
+                setups_weekly_live["new_symbols"] = sorted(
+                    s for s in (setups_weekly_live.get("by_symbol") or {}).keys()
+                    if str(s).upper() not in prev_w_syms
+                )
             _atomic_write_json(sector_dir / "sectors.json", sectors_live, compact=True)
             _atomic_write_json(sector_dir / "setups-daily.json", setups_daily_live, compact=True)
             _atomic_write_json(sector_dir / "setups-weekly.json", setups_weekly_live, compact=True)
@@ -1839,11 +1862,13 @@ def compute_live_sectors_and_setups(
         daily_groups_map.setdefault(ind, []).append((sym, rs_v, setup_desc))
     daily_groups = []
     daily_by_sym = {}
-    for ind in sorted(daily_groups_map.keys(), key=lambda k: (-(1 if k in top7_names else 0), -len(daily_groups_map[k]), k.lower())):
+    top7_rank_map = {str(s.get("sector") or ""): int(s.get("rank") or 0) for s in top7 if s.get("sector")}
+    for ind in sorted(daily_groups_map.keys(), key=lambda k: (top7_rank_map.get(k, 999), -len(daily_groups_map[k]), k.lower())):
         items_sorted = sorted(daily_groups_map[ind], key=lambda x: (-x[1], x[0]))
         syms_list = [x[0] for x in items_sorted]
         in7 = ind in top7_names
-        daily_groups.append({"sector": ind, "count": len(syms_list), "in_top7": in7, "weekly_only": False, "symbols": syms_list})
+        rk = top7_rank_map.get(ind)
+        daily_groups.append({"sector": ind, "count": len(syms_list), "in_top7": in7, "rank": rk, "weekly_only": False, "symbols": syms_list})
         for s, _, desc in items_sorted:
             daily_by_sym[s] = {"sector": ind, "in_top7": in7, "weekly_only": False, "name": "", "status": "Active", "setup": desc, "r1m": None}
     setups_daily_out = {"asof": asof_ymd, "count": len(daily_by_sym), "groups": daily_groups, "by_symbol": daily_by_sym}

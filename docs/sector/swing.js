@@ -96,16 +96,44 @@
         .filter((g) => g.symbols.length > 0);
     };
 
+    const rankBySector = new Map();
+    ((sectorsData && sectorsData.top_sectors) || []).forEach((s) => {
+      if (s && s.sector && s.rank != null) {
+        rankBySector.set(String(s.sector).trim().toLowerCase(), Number(s.rank));
+      }
+    });
+    const dailyNewSet = new Set(((dailyData && dailyData.new_symbols) || []).map((s) => String(s).toUpperCase()));
+    const weeklyNewSet = new Set(((weeklyData && weeklyData.new_symbols) || []).map((s) => String(s).toUpperCase()));
+    const getRealRank = (g) => {
+      if (g && g.rank != null && Number.isFinite(Number(g.rank)) && Number(g.rank) > 0) return Number(g.rank);
+      const key = String((g && g.sector) || "").trim().toLowerCase();
+      return rankBySector.has(key) ? rankBySector.get(key) : null;
+    };
+
     function renderGroupCards(groups, tfTag) {
       if (!groups.length) {
         return `<div class="empty-state-box"><strong>No setups match your filters</strong><div>Clear search or sector filter above to inspect all setups.</div></div>`;
       }
-      return `<div class="sd-swing-grid">${groups.map((g) => `
+      const newSet = tfTag === "1w" ? weeklyNewSet : dailyNewSet;
+      const ordered = groups.slice().sort((a, b) => {
+        const ra = getRealRank(a);
+        const rb = getRealRank(b);
+        if (ra != null && rb != null && ra !== rb) return ra - rb;
+        if (ra != null && rb == null) return -1;
+        if (ra == null && rb != null) return 1;
+        return (b.symbols ? b.symbols.length : 0) - (a.symbols ? a.symbols.length : 0);
+      });
+      return `<div class="sd-swing-grid">${ordered.map((g) => {
+        const rk = getRealRank(g);
+        const rankBadge = rk != null
+          ? `<span class="idx-chip bg-mint" title="Sector rank #${rk}">#${rk}</span>`
+          : (g.in_top7 ? '<span class="idx-chip bg-mint">TOP 7</span>' : "");
+        return `
         <article class="card-frame sd-swing-card">
           <div class="sd-sc-head">
             <div>
               <strong>${esc(g.sector)}</strong>
-              ${g.in_top7 ? '<span class="idx-chip bg-mint">TOP 7</span>' : ""}
+              ${rankBadge}
               ${g.weekly_only ? '<span class="idx-chip bg-yellow">WEEKLY-ONLY</span>' : ""}
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
@@ -118,14 +146,16 @@
               const symUp = String(sym).toUpperCase();
               const isHi = getLocalState().swingHighlightSymbol && symUp === getLocalState().swingHighlightSymbol;
               const isMtf = bothTfSet.has(symUp);
+              const isNew = newSet.has(symUp);
               return `
               <span class="press sd-sym-pill${isHi ? " sd-sym-highlighted" : ""}">
                 ${starBtnHtml(sym)}
-                <button type="button" class="sd-sym-open" data-sd-sym="${esc(sym)}" data-sd-tf="${esc(tfTag)}">${esc(sym)}</button>${isMtf ? `<span class="sd-mtf-badge" title="Setup active on both 1W and 1D">1W+1D</span>` : ""}
+                <button type="button" class="sd-sym-open" data-sd-sym="${esc(sym)}" data-sd-tf="${esc(tfTag)}">${esc(sym)}</button>${isNew ? '<span class="tc-new-badge" title="New entry today">NEW</span>' : ""}${isMtf ? `<span class="sd-mtf-badge" title="Setup active on both 1W and 1D">1W+1D</span>` : ""}
               </span>`;
             }).join("")}
           </div>
-        </article>`).join("")}</div>`;
+        </article>`;
+      }).join("")}</div>`;
     }
 
     const wOnly = weeklyData.weekly_only_sectors || [];
