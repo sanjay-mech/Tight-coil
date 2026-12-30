@@ -11,6 +11,7 @@
     activeTab: "scanner",
     timeframe: "1d",
     ageFilter: "ALL",
+    hpQuickFilter: "ALL",
     search: "",
     statusFilter: "ALL",
     volConfirmedOnly: false,
@@ -1010,11 +1011,20 @@
     const fresh = sortPriority(
       rows.filter((r) => r.is_fresh_ipo && (r.status === "Triggered" || r.status === "Ready" || r.status === "Forming"))
     );
-    const filtered = fresh.filter((r) => {
+    let filtered = fresh.filter((r) => {
       if (state.ageFilter === "5-10") return (r.trading_day_num || 0) >= 5 && (r.trading_day_num || 0) <= 10;
       if (state.ageFilter === "11-21") return (r.trading_day_num || 0) >= 11 && (r.trading_day_num || 0) <= 21;
       return true;
     });
+    if (state.hpQuickFilter === "vol") {
+      filtered = filtered.filter((r) => r.volume_confirmed);
+    } else if (state.hpQuickFilter === "nocaution") {
+      filtered = filtered.filter((r) => !r.caution && !r.has_caution_since_bo);
+    } else if (state.hpQuickFilter === "confluence") {
+      filtered = filtered.filter((r) => r.confluence_1d_1h);
+    } else if (state.hpQuickFilter === "tightest") {
+      filtered = [...filtered].sort((a, b) => (a.base_drop_pct ?? 999) - (b.base_drop_pct ?? 999));
+    }
     return `
       <div class="ipob-hp-section">
         <div class="ipob-hp-head">
@@ -1026,28 +1036,53 @@
             ${[["ALL", "All"], ["5-10", "Day 5-10"], ["11-21", "Day 11-21"]].map(([k, lbl]) => `
               <button type="button" class="ipob-close-btn ${state.ageFilter === k ? "ipob-tf-btn active" : ""}" data-age-filter="${k}">${lbl}</button>
             `).join("")}
+            <span class="ipob-hp-sep" aria-hidden="true"></span>
+            ${[["vol", "Vol ✓"], ["nocaution", "No Caution"], ["tightest", "Tightest"], ["confluence", "1D+1H ★"]].map(([k, lbl]) => `
+              <button type="button" class="ipob-close-btn ${state.hpQuickFilter === k ? "ipob-tf-btn active" : ""}" data-hp-qf="${k}">${lbl}</button>
+            `).join("")}
           </div>
         </div>
         ${filtered.length ? `
           <div class="ipob-hp-grid">
             ${filtered.map((r) => {
               const cls = r.status === "Triggered" ? "hp-triggered" : r.status === "Ready" ? "hp-ready" : "hp-forming";
-              const lbl = freshStatusLabel(r.status);
+              const isTrig = r.status === "Triggered";
+              const boAge = r.breakout_age_bars != null ? r.breakout_age_bars : null;
+              const lbl = isTrig
+                ? (r.is_fresh_bo ? `Fresh BO${boAge != null ? ` (${boAge}d)` : ""}` : `Extended BO${boAge != null ? ` (${boAge}d)` : ""}`)
+                : freshStatusLabel(r.status);
+              const rLive = r.current_r != null ? `${r.current_r > 0 ? "+" : ""}${fmtNum(r.current_r, 2)}R` : null;
               return `
-                <button type="button" class="ipob-hp-card ${cls}" data-sym="${esc(r.symbol)}">
+                <button type="button" class="ipob-hp-card ${cls} ${isTrig && !r.volume_confirmed ? "hp-lowvol" : ""}" data-sym="${esc(r.symbol)}">
                   <div class="ipob-hp-top">
-                    <strong>${esc(r.symbol)}</strong>
+                    <span style="display:flex;align-items:center;gap:5px;min-width:0;">
+                      <strong>${esc(r.symbol)}</strong>
+                      ${r.confluence_1d_1h ? `<span class="ipob-pill ipob-pill-conf" title="Active on both 1D and 1H">1D+1H ★</span>` : ""}
+                    </span>
                     ${r.day_badge ? `<span class="ipob-pill ipob-pill-day">${esc(r.day_badge)}</span>` : ""}
                   </div>
                   <div class="ipob-hp-meta">
-                    <span class="ipob-pill ${r.status === "Triggered" ? "ipob-pill-triggered" : r.status === "Ready" ? "ipob-pill-ready" : "ipob-pill-day"}">${esc(lbl)}</span>
-                    <span class="ipob-mono">Close ${fmtNum(r.close)}</span>
-                    ${r.base_drop_pct != null ? `<span class="ipob-mono">Base -${fmtNum(r.base_drop_pct, 1)}%</span>` : ""}
+                    <span class="ipob-pill ${isTrig ? "ipob-pill-triggered" : r.status === "Ready" ? "ipob-pill-ready" : "ipob-pill-day"}">${esc(lbl)}</span>
+                    ${isTrig ? (r.volume_confirmed ? `<span class="ipob-pill ipob-pill-mint">Vol ✓</span>` : `<span class="ipob-pill ipob-pill-warn">Low Vol</span>`) : ""}
+                    ${(r.chase_warning || r.gap_chase_warning) ? `<span class="ipob-pill ipob-pill-risk">${r.gap_chase_warning ? "Gap Risk" : "Chase Risk"}</span>` : ""}
+                    ${(r.caution || r.has_caution_since_bo) ? `<span class="ipob-pill ipob-pill-risk">Caution</span>` : ""}
+                    ${r.lockin_alert ? `<span class="ipob-pill ipob-pill-lockin" title="30d: ${esc(r.lockin_30d_date || "—")} · 90d: ${esc(r.lockin_90d_date || "—")}">${esc(r.lockin_alert)}</span>` : ""}
                   </div>
+                  <div class="ipob-hp-nums ipob-mono">
+                    <span>Close ${fmtNum(r.close)}</span>
+                    ${r.base_drop_pct != null ? `<span>Base -${fmtNum(r.base_drop_pct, 1)}%</span>` : ""}
+                  </div>
+                  ${isTrig && r.entry != null ? `
+                    <div class="ipob-hp-trade ipob-mono">
+                      <span>E ${fmtNum(r.entry)}</span>
+                      <span>SL ${fmtNum(r.stop)}</span>
+                      <span>2R ${fmtNum(r.target_2r)}</span>
+                      ${rLive ? `<strong class="${r.current_r >= 0 ? "ipob-r-pos" : "ipob-r-neg"}">${rLive}</strong>` : ""}
+                    </div>` : ""}
                 </button>`;
             }).join("")}
           </div>
-        ` : `<div style="font-size:13px;color:var(--ink-3);padding:6px 2px;">No fresh IPO setups today</div>`}
+        ` : `<div style="font-size:13px;color:var(--ink-3);padding:6px 2px;">No fresh IPO setups match this filter</div>`}
       </div>
     `;
   }
@@ -1135,8 +1170,35 @@
     const avgR = closed.length ? closed.reduce((acc, s) => acc + Number(s.r_multiple), 0) / closed.length : null;
     const wins = filtered.filter((s) => s.outcome === "Target Hit").length;
     const fails = filtered.filter((s) => s.outcome === "Failed").length;
+    const bs = (state.summary && state.summary.backtest_stats) || null;
+    const fmtBucket = (label, b) => {
+      if (!b || !b.count) return `<div class="ipob-bt-stat"><span class="ipob-bt-lbl">${esc(label)}</span><span class="ipob-mono">0</span></div>`;
+      return `<div class="ipob-bt-stat">
+        <span class="ipob-bt-lbl">${esc(label)}</span>
+        <span class="ipob-mono"><strong>${b.count}</strong> &middot; WR ${b.win_rate_pct != null ? b.win_rate_pct + "%" : "—"} &middot; Avg R ${b.avg_r != null ? (b.avg_r > 0 ? "+" : "") + fmtNum(b.avg_r, 2) : "—"} &middot; Max ${b.avg_max_gain_pct != null ? fmtNum(b.avg_max_gain_pct, 1) + "%" : "—"}</span>
+      </div>`;
+    };
 
     return `
+      ${bs ? `
+      <div class="ipob-bt-breakdown">
+        <div class="ipob-bt-group">
+          <h4>By Breakout Volume</h4>
+          ${fmtBucket("Vol ✓ (≥ 2x)", bs.vol_confirmed)}
+          ${fmtBucket("Low Vol (< 2x)", bs.vol_unconfirmed)}
+        </div>
+        <div class="ipob-bt-group">
+          <h4>By Listing Age</h4>
+          ${fmtBucket("Day 3–10", bs.day_3_10)}
+          ${fmtBucket("Day 11–21", bs.day_11_21)}
+          ${fmtBucket("Day 22+", bs.day_22_plus)}
+        </div>
+        <div class="ipob-bt-group">
+          <h4>By Base Depth</h4>
+          ${fmtBucket("Tight (< 10%)", bs.base_lt_10)}
+          ${fmtBucket("Standard (10–25%)", bs.base_10_25)}
+        </div>
+      </div>` : ""}
       <div class="ipob-card">
         <div class="ipob-filters">
           <input type="search" class="ipob-input" id="ipobBtSearch" placeholder="Filter symbol..." value="${esc(state.btSearch)}" />
@@ -1313,6 +1375,14 @@
         const sym = el.getAttribute("data-sym");
         state.activeTab = "scanner";
         selectSymbol(container, sym);
+      });
+    });
+
+    container.querySelectorAll("[data-hp-qf]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const k = el.getAttribute("data-hp-qf");
+        state.hpQuickFilter = state.hpQuickFilter === k ? "ALL" : k;
+        renderAll(container);
       });
     });
 
@@ -1535,7 +1605,7 @@
             <p class="ipob-sub">Shallow base, volume contraction, flexible 3–10d quiet day, and breakout tracker on real 1D &amp; 1H OHLCV.</p>
           </div>
           <div class="ipob-meta">
-            <div>Updated: ${esc(state.summary.generated_at_ist || "—")}</div>
+            <div>Updated: ${esc(state.summary.generated_at_ist || "—")} ${state.summary.session_mode ? `<span class="ipob-pill ${state.summary.session_mode === "Live" ? "ipob-pill-live" : "ipob-pill-eod"}">${esc(state.summary.session_mode)}</span>` : ""}</div>
             <div>${esc(listingNote)}</div>
           </div>
         </div>

@@ -999,6 +999,140 @@
   overflow: hidden;
 }
 
+.ipob-hp-sep {
+  width: 1.5px;
+  height: 22px;
+  align-self: center;
+  background: var(--divider);
+  margin: 0 2px;
+}
+
+.ipob-hp-card.hp-lowvol {
+  border-style: dashed;
+}
+
+.ipob-hp-nums {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.ipob-hp-trade {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--divider);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.ipob-r-pos {
+  color: var(--up);
+  margin-left: auto;
+}
+
+.ipob-r-neg {
+  color: var(--down);
+  margin-left: auto;
+}
+
+.ipob-pill-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  border-color: #d97706;
+}
+
+[data-theme="dark"] .ipob-pill-warn {
+  color: #fcd34d;
+  border-color: #f59e0b;
+}
+
+.ipob-pill-conf {
+  background: rgba(37, 99, 235, 0.16);
+  color: #1d4ed8;
+  border-color: #2563eb;
+}
+
+[data-theme="dark"] .ipob-pill-conf {
+  color: #93c5fd;
+  border-color: #60a5fa;
+}
+
+.ipob-pill-lockin {
+  background: rgba(168, 85, 247, 0.14);
+  color: #7e22ce;
+  border-color: #9333ea;
+}
+
+[data-theme="dark"] .ipob-pill-lockin {
+  color: #d8b4fe;
+  border-color: #c084fc;
+}
+
+.ipob-pill-live {
+  background: var(--up-bg);
+  color: var(--up);
+  border-color: var(--up);
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.ipob-pill-eod {
+  background: var(--surface-2);
+  color: var(--ink-3);
+  border-color: var(--edge);
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.ipob-bt-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ipob-bt-group {
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+}
+
+.ipob-bt-group h4 {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.ipob-bt-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 11.5px;
+  border-top: 1px dashed var(--divider);
+}
+
+.ipob-bt-stat:first-of-type {
+  border-top: 0;
+}
+
+.ipob-bt-lbl {
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 .ipob-tf-btn {
   padding: 6px 12px;
   border: 0;

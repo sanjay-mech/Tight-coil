@@ -184,11 +184,15 @@ def evaluate_bar_rules(
     shallow_base_ok = base_drop_pct <= max_drop_pct
 
     # 2. Volume contraction
+    exclude_day1 = bool(cfg.get("fresh_ipo_exclude_day1_vol", True))
     if is_fresh_ipo:
-        # Fresh IPO rule: avg volume of last 3 sessions < avg of all earlier sessions since listing
+        # Fresh IPO rule: avg volume of last 3 sessions < avg of earlier sessions
+        # Exclude listing-day (Day 1) outlier volume when >= 2 earlier sessions exist.
         s_start = max(0, idx - fresh_vol_short_w + 1)
         vol_short = sum(x["volume"] for x in bars[s_start : idx + 1]) / (idx - s_start + 1)
         earlier = bars[:s_start]
+        if exclude_day1 and len(earlier) >= 2:
+            earlier = earlier[1:]
         if earlier:
             vol_long = sum(x["volume"] for x in earlier) / len(earlier)
             vol_contraction_ok = vol_short < vol_long
@@ -375,6 +379,76 @@ def calculate_risk_position(
     }
 
 
+def _compute_lockin_info(
+    listing_date: Optional[str],
+    ref_date: Optional[dt.date] = None,
+    warn_before: int = 10,
+    warn_after: int = 7,
+) -> Dict[str, Optional[str]]:
+    """Compute approximate 30d and 90d anchor lock-in expiry dates and proximity alert."""
+    if not listing_date:
+        return {"lockin_30d_date": None, "lockin_90d_date": None, "lockin_alert": None}
+    try:
+        ld = dt.date.fromisoformat(str(listing_date)[:10])
+    except ValueError:
+        return {"lockin_30d_date": None, "lockin_90d_date": None, "lockin_alert": None}
+    today = ref_date or dt.datetime.now(IST).date()
+    d30 = ld + dt.timedelta(days=30)
+    d90 = ld + dt.timedelta(days=90)
+    alert = None
+    for label, target in (("30d lock-in", d30), ("90d lock-in", d90)):
+        delta = (target - today).days
+        if -warn_after <= delta <= warn_before:
+            if delta > 0:
+                alert = f"{label} in {delta}d"
+            elif delta == 0:
+                alert = f"{label} today"
+            else:
+                alert = f"{label} {abs(delta)}d ago"
+            break
+    return {
+        "lockin_30d_date": d30.isoformat(),
+        "lockin_90d_date": d90.isoformat(),
+        "lockin_alert": alert,
+    }
+
+
+def _is_nse_live_session(now_ist: dt.datetime) -> bool:
+    """Return True if now_ist falls inside standard NSE cash hours (Mon-Fri 09:15-15:30 IST)."""
+    if now_ist.weekday() >= 5:
+        return False
+    mins = now_ist.hour * 60 + now_ist.minute
+    return (9 * 60 + 15) <= mins <= (15 * 60 + 30)
+
+
+def compute_backtest_stats(signals: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Aggregate win-rate, avg R, and avg max gain by volume, listing day, and base depth."""
+    def _bucket_stats(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+        closed = [s for s in items if s.get("r_multiple") is not None]
+        wins = [s for s in items if s.get("outcome") == "Target Hit"]
+        fails = [s for s in items if s.get("outcome") == "Failed"]
+        gains = [float(s["max_gain_pct"]) for s in items if s.get("max_gain_pct") is not None]
+        decided = len(wins) + len(fails)
+        return {
+            "count": len(items),
+            "wins": len(wins),
+            "fails": len(fails),
+            "win_rate_pct": round(len(wins) / decided * 100.0, 1) if decided > 0 else None,
+            "avg_r": round(sum(float(s["r_multiple"]) for s in closed) / len(closed), 2) if closed else None,
+            "avg_max_gain_pct": round(sum(gains) / len(gains), 1) if gains else None,
+        }
+
+    return {
+        "vol_confirmed": _bucket_stats([s for s in signals if s.get("volume_confirmed")]),
+        "vol_unconfirmed": _bucket_stats([s for s in signals if not s.get("volume_confirmed")]),
+        "day_3_10": _bucket_stats([s for s in signals if (s.get("trading_day_num") or 999) <= 10]),
+        "day_11_21": _bucket_stats([s for s in signals if 11 <= (s.get("trading_day_num") or 0) <= 21]),
+        "day_22_plus": _bucket_stats([s for s in signals if (s.get("trading_day_num") or 0) >= 22]),
+        "base_lt_10": _bucket_stats([s for s in signals if s.get("base_drop_pct") is not None and float(s["base_drop_pct"]) < 10.0]),
+        "base_10_25": _bucket_stats([s for s in signals if s.get("base_drop_pct") is not None and float(s["base_drop_pct"]) >= 10.0]),
+    }
+
+
 def sort_rows_priority(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Default priority order:
@@ -437,6 +511,9 @@ def scan_symbol(
     partial_r = float(c.get("partial_exit_r", 2.0))
     max_ready_age = int(c.get("max_ready_age_bars", 10))
     max_triggered_age = int(c.get("max_triggered_age_bars", 15))
+    fresh_bo_max_age = int(c.get("fresh_bo_max_age_bars", 2))
+    lockin_before = int(c.get("lockin_warn_days_before", 10))
+    lockin_after = int(c.get("lockin_warn_days_after", 7))
     bt_forward = int(c.get("backtest_forward_bars", 20))
     ema_periods = [int(p) for p in c.get("ema_periods", [9, 21, 50])]
 
@@ -684,6 +761,8 @@ def scan_symbol(
                     "quiet_window": q_ev["quiet_window"],
                     "quiet_label": q_ev["quiet_label"],
                     "breakout_date": b["date"],
+                    "trading_day_num": bar_days[i],
+                    "base_drop_pct": q_ev["base_drop_pct"],
                     "entry": entry_price,
                     "stop": stop_price,
                     "target_2r": target_price,
@@ -725,6 +804,17 @@ def scan_symbol(
                         "date": b["date"],
                         "type": "failed",
                         "label": "Stop",
+                        "detail": status_reason,
+                    }
+                )
+            elif ev["is_caution"] and entry_price is not None and b["close"] < entry_price:
+                status = "Failed"
+                status_reason = f"Heavy-vol red reversal below entry {entry_price:.2f} on {b['date']}"
+                markers.append(
+                    {
+                        "date": b["date"],
+                        "type": "failed",
+                        "label": "Rev",
                         "detail": status_reason,
                     }
                 )
@@ -812,6 +902,38 @@ def scan_symbol(
         else None
     )
     chase_warning = bool(chase_pct is not None and chase_pct > chase_warn_pct)
+    breakout_age_bars = (
+        (len(bars) - 1 - active_trig_idx)
+        if (status == "Triggered" and active_trig_idx is not None)
+        else None
+    )
+    is_fresh_bo = bool(breakout_age_bars is not None and breakout_age_bars <= fresh_bo_max_age)
+    current_r = None
+    if status == "Triggered" and entry_price is not None and stop_price is not None and entry_price > stop_price:
+        current_r = _round2((last_bar["close"] - entry_price) / (entry_price - stop_price))
+    gap_chase_warning = False
+    if status == "Triggered" and active_trig_idx is not None and active_q_idx is not None:
+        trig_ref = float(bars[active_q_idx]["high"])
+        bo_open = float(bars[active_trig_idx]["open"])
+        if trig_ref > 0 and ((bo_open - trig_ref) / trig_ref * 100.0) > chase_warn_pct:
+            gap_chase_warning = True
+    bo_date_str = bars[active_trig_idx]["date"] if active_trig_idx is not None else None
+    has_caution_since_bo = bool(
+        status == "Triggered"
+        and bo_date_str
+        and any(m.get("type") == "caution" and str(m.get("date") or "") >= bo_date_str for m in markers)
+    )
+    ref_d_for_lockin: Optional[dt.date] = None
+    try:
+        ref_d_for_lockin = dt.date.fromisoformat(str(last_bar["date"])[:10])
+    except ValueError:
+        ref_d_for_lockin = None
+    lockin_info = _compute_lockin_info(
+        listing_date or bars[0]["date"][:10],
+        ref_date=ref_d_for_lockin,
+        warn_before=lockin_before,
+        warn_after=lockin_after,
+    )
 
     row = {
         "symbol": symbol,
@@ -837,11 +959,19 @@ def scan_symbol(
         "entry": entry_price,
         "stop": stop_price,
         "target_2r": target_price,
-        "breakout_date": bars[active_trig_idx]["date"] if active_trig_idx is not None else None,
+        "breakout_date": bo_date_str,
+        "breakout_age_bars": breakout_age_bars,
+        "is_fresh_bo": is_fresh_bo,
+        "current_r": current_r,
         "breakout_vol_ratio": breakout_vol_ratio,
         "volume_confirmed": volume_confirmed,
         "chase_pct": chase_pct,
         "chase_warning": chase_warning,
+        "gap_chase_warning": gap_chase_warning,
+        "has_caution_since_bo": has_caution_since_bo,
+        "lockin_30d_date": lockin_info["lockin_30d_date"],
+        "lockin_90d_date": lockin_info["lockin_90d_date"],
+        "lockin_alert": lockin_info["lockin_alert"],
         "vol_contraction_ratio": last_ev["vol_contraction_ratio"],
         "range_pct": last_ev["range_pct"],
         "avg_prev_range_pct": last_ev["avg_prev_range_pct"],
@@ -1113,6 +1243,19 @@ def export_ipo_base(
     rows_1h = sort_rows_priority(rows_1h)
     all_signals.sort(key=lambda s: (s.get("breakout_date") or "", s.get("symbol") or ""), reverse=True)
 
+    # Cross-link 1D and 1H confluence (both Ready or Triggered)
+    status_1d_map = {r["symbol"]: r.get("status") for r in rows}
+    status_1h_map = {r["symbol"]: r.get("status") for r in rows_1h}
+    active_set = {"Ready", "Triggered"}
+    for r in rows:
+        st_h = status_1h_map.get(r["symbol"])
+        r["other_tf_status"] = st_h
+        r["confluence_1d_1h"] = bool(r.get("status") in active_set and st_h in active_set)
+    for r in rows_1h:
+        st_d = status_1d_map.get(r["symbol"])
+        r["other_tf_status"] = st_d
+        r["confluence_1d_1h"] = bool(r.get("status") in active_set and st_d in active_set)
+
     counts: Dict[str, int] = {}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
@@ -1124,8 +1267,11 @@ def export_ipo_base(
     fresh_rows_1h = [r for r in rows_1h if r.get("is_fresh_ipo") and r.get("status") in ("Triggered", "Ready", "Forming")]
 
     now_ist = dt.datetime.now(IST)
+    session_mode = "Live" if _is_nse_live_session(now_ist) else "EOD"
+    backtest_stats = compute_backtest_stats(all_signals)
     summary = {
         "generated_at_ist": now_ist.strftime("%Y-%m-%d %H:%M IST"),
+        "session_mode": session_mode,
         "data_source": "yfinance 1d + 1h OHLCV cache",
         "universe_count": len(rows),
         "skipped_older_count": skipped_older,
@@ -1138,6 +1284,7 @@ def export_ipo_base(
         "counts_1h": counts_1h,
         "fresh_priority_count": len(fresh_rows),
         "fresh_priority_count_1h": len(fresh_rows_1h),
+        "backtest_stats": backtest_stats,
         "config": cfg,
         "rows": rows,
         "rows_1h": rows_1h,
@@ -1171,10 +1318,18 @@ def _format_alert_row(r: Dict[str, Any], icon: str) -> str:
     if r.get("volume_confirmed"):
         vr = r.get("breakout_vol_ratio")
         flags.append(f"Vol ✓ ({vr:.2f}x)" if vr is not None else "Vol ✓")
+    elif r.get("status") == "Triggered":
+        flags.append("Low Vol")
+    if r.get("confluence_1d_1h"):
+        flags.append("1D+1H ★")
+    if r.get("gap_chase_warning"):
+        flags.append("Gap Risk")
     if r.get("chase_warning"):
         flags.append(f"Don't chase (+{r.get('chase_pct', 0):.1f}%)")
-    if r.get("caution"):
+    if r.get("caution") or r.get("has_caution_since_bo"):
         flags.append("Caution")
+    if r.get("lockin_alert"):
+        flags.append(r["lockin_alert"])
     if r.get("risk_label"):
         flags.append("Short history")
     meta = _html.escape(" · ".join(x for x in [day_badge, f"Drop {drop}", q_lbl, *flags] if x), quote=True)

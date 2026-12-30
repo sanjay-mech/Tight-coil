@@ -27,5 +27,9 @@
   "backtest_forward_bars": 20,
   "fresh_ipo_max_day": 21,
   "fresh_ipo_scan_start_day": 3,
-  "fresh_ipo_vol_short_window": 3
+  "fresh_ipo_vol_short_window": 3,
+  "fresh_ipo_exclude_day1_vol": true,
+  "fresh_bo_max_age_bars": 2,
+  "lockin_warn_days_before": 10,
+  "lockin_warn_days_after": 7
 }

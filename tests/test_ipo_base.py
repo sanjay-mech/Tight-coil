@@ -365,6 +365,64 @@ def test_triggered_exits_on_target_hit_and_age():
     assert "aged out" in row_age["status_reason"].lower()
 
 
+def test_day1_outlier_excluded_from_vol_contraction():
+    cfg = ipo_base.load_config()
+    cfg["fresh_ipo_exclude_day1_vol"] = True
+    # Day 1 has huge outlier volume (10000); Day 2 has normal volume (100).
+    # Days 3-5 have volume 300, 300, 200 -> avg=267 > Day 2's 100 -> must FAIL contraction when Day 1 excluded!
+    bars = [
+        {"date": "2026-12-01", "open": 100, "high": 110, "low": 98, "close": 105, "volume": 10000},
+        {"date": "2026-12-02", "open": 105, "high": 108, "low": 103, "close": 106, "volume": 100},
+        {"date": "2026-12-03", "open": 106, "high": 108, "low": 104, "close": 105, "volume": 300},
+        {"date": "2026-12-04", "open": 105, "high": 107, "low": 104, "close": 106, "volume": 300},
+        {"date": "2026-12-05", "open": 106, "high": 107, "low": 105, "close": 106, "volume": 200},
+    ]
+    ev_excl = ipo_base.evaluate_bar_rules(bars, 4, cfg)
+    assert ev_excl["vol_contraction_ok"] is False
+
+    cfg["fresh_ipo_exclude_day1_vol"] = False
+    ev_incl = ipo_base.evaluate_bar_rules(bars, 4, cfg)
+    assert ev_incl["vol_contraction_ok"] is True
+
+
+def test_caution_reversal_below_entry_marks_failed():
+    cfg = ipo_base.load_config()
+    cfg["stop_default_pct"] = 10.0  # Wide stop so only caution reversal can fail it
+    cfg["caution_rally_pct"] = 10.0
+    cfg["caution_vol_mult"] = 1.5
+    bars = [
+        {"date": "2026-12-18", "open": 100, "high": 106, "low": 99, "close": 102, "volume": 1200},
+        {"date": "2026-12-21", "open": 102, "high": 104, "low": 100, "close": 101, "volume": 400},
+        {"date": "2026-12-22", "open": 101, "high": 103, "low": 100, "close": 102, "volume": 200},
+        {"date": "2026-12-23", "open": 102, "high": 103, "low": 101, "close": 102, "volume": 100},  # Q4
+        {"date": "2026-12-24", "open": 103, "high": 115, "low": 102, "close": 112, "volume": 700},  # BO entry=103
+        # Heavy-vol red candle closing at 101 (< 103 entry) while above stop (92.7)
+        {"date": "2026-12-28", "open": 114, "high": 116, "low": 100, "close": 101, "volume": 1500},
+    ]
+    row, _, _ = ipo_base.scan_symbol("CAUTFAIL", bars, cfg=cfg)
+    assert row["status"] == "Failed"
+    assert "reversal" in row["status_reason"].lower()
+
+
+def test_lockin_info_and_backtest_stats():
+    import datetime as dt
+
+    info = ipo_base._compute_lockin_info("2026-12-01", ref_date=dt.date(2026, 12, 25), warn_before=10, warn_after=7)
+    assert info["lockin_30d_date"] == "2026-12-31"
+    assert info["lockin_90d_date"] == "2027-03-01"
+    assert info["lockin_alert"] == "30d lock-in in 6d"
+
+    stats = ipo_base.compute_backtest_stats([
+        {"volume_confirmed": True, "trading_day_num": 7, "base_drop_pct": 6.0, "outcome": "Target Hit", "r_multiple": 2.0, "max_gain_pct": 12.0},
+        {"volume_confirmed": False, "trading_day_num": 15, "base_drop_pct": 14.0, "outcome": "Failed", "r_multiple": -1.0, "max_gain_pct": 2.0},
+    ])
+    assert stats["vol_confirmed"]["win_rate_pct"] == 100.0
+    assert stats["vol_unconfirmed"]["win_rate_pct"] == 0.0
+    assert stats["day_3_10"]["avg_r"] == 2.0
+    assert stats["base_lt_10"]["count"] == 1
+    assert stats["base_10_25"]["count"] == 1
+
+
 def test_flat_young_ipo_meta_and_union_with_stale_list(tmp_path: Path):
     """Flat young_ipo_meta.json listing dates must be loaded and newly listed IPOs included even if list file is stale."""
     import datetime as dt
