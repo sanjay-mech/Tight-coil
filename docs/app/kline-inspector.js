@@ -1350,8 +1350,42 @@
       });
     };
 
-    // Shaded Risk/Reward zones spanning right ~22% of visible bars
-    if (ev && bars && bars.length >= 2) {
+    // Custom trade plan override (e.g. Bearish F&O PE Entry / Stop / Target)
+    const tp = opts.tradePlan;
+    if (tp && Number.isFinite(Number(tp.entry)) && Number(tp.entry) > 0 && bars && bars.length >= 2) {
+      const entry = Number(tp.entry);
+      const stop = Number(tp.stop);
+      const target = Number(tp.target);
+      const anchorIdx = Math.max(0, bars.length - 14);
+      const anchorTs = bars[anchorIdx].timestamp;
+      const endTs = bars[bars.length - 1].timestamp;
+      if (Number.isFinite(stop) && stop > 0) {
+        activeChart.createOverlay({
+          name: "tcRiskReward",
+          groupId: LEVEL_GROUP_ID,
+          lock: true,
+          points: [{ timestamp: anchorTs, value: entry }, { timestamp: endTs, value: stop }],
+          extendData: { fill: pal.riskFill },
+        });
+      }
+      if (Number.isFinite(target) && target > 0) {
+        activeChart.createOverlay({
+          name: "tcRiskReward",
+          groupId: LEVEL_GROUP_ID,
+          lock: true,
+          points: [{ timestamp: anchorTs, value: entry }, { timestamp: endTs, value: target }],
+          extendData: { fill: pal.rewardFill },
+        });
+      }
+      mkLevel(entry, pal.trigger, tp.entryLabel || "Entry", true, [6, 4], 1.9, "right", "#171716");
+      if (Number.isFinite(stop) && stop > 0) {
+        mkLevel(stop, pal.stop, tp.stopLabel || "Stop", true, [3, 3], 1.5, "right", "#ffffff");
+      }
+      if (Number.isFinite(target) && target > 0) {
+        mkLevel(target, pal.target2r, tp.targetLabel || "Target", true, [6, 4], 1.6, "right", pal.isLight ? "#ffffff" : "#171716");
+      }
+    } else if (ev && bars && bars.length >= 2) {
+      // Shaded Risk/Reward zones spanning right ~22% of visible bars
       const entry = Number(ev.breakout_level);
       const stop = Number(ev.stop);
       const t2 = Number(ev.target_2r);
@@ -1380,7 +1414,7 @@
       }
     }
 
-    if (opts.showLevels && ev) {
+    if (!tp && opts.showLevels && ev) {
       if (Number.isFinite(Number(ev.breakout_level))) {
         mkLevel(ev.breakout_level, pal.trigger, "Trigger", true, [6, 4], 1.8, "right", "#171716");
       }
@@ -1389,7 +1423,7 @@
       }
     }
 
-    if (opts.showTargets && ev) {
+    if (!tp && opts.showTargets && ev) {
       if (Number.isFinite(Number(ev.target_2r))) {
         mkLevel(ev.target_2r, pal.target2r, "2R", true, [6, 4], 1.4, "right", pal.isLight ? "#ffffff" : "#171716");
       }

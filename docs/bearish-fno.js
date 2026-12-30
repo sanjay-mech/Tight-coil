@@ -193,8 +193,19 @@
     container.querySelectorAll("[data-bfno-sym]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sym = btn.getAttribute("data-bfno-sym");
+        const row = ((state.data && state.data.rows) || []).find((x) => x.symbol === sym);
+        const rMult = (state.data && state.data.config && state.data.config.partial_exit_r) || 1.5;
+        const plan = row && row.entry != null ? {
+          side: "short",
+          entry: Number(row.entry),
+          stop: Number(row.stop),
+          target: Number(row.target_2r),
+          entryLabel: "PE Entry",
+          stopLabel: "Stop",
+          targetLabel: `${rMult}R Tgt`,
+        } : null;
         if (sym && window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
-          window.TightCoilApp.selectSymbol(sym, "1d");
+          window.TightCoilApp.selectSymbol(sym, "1d", plan);
         }
       });
     });

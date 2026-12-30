@@ -453,7 +453,7 @@
     }
     if (!state.klinePromise) {
       state.klinePromise = loadScriptOnce("vendor/klinecharts-10.1.2.min.js")
-        .then(() => loadScriptOnce("app/kline-inspector.js?v=20261229l"))
+        .then(() => loadScriptOnce("app/kline-inspector.js?v=20261230a"))
         .then(() => {
           state.klineLoaded = true;
         })
@@ -3073,8 +3073,9 @@
   }
 
   let _syncFsTopbar = null;
-  async function selectSymbol(symbol, preferredTf, userInitiated, forceReload) {
+  async function selectSymbol(symbol, preferredTf, userInitiated, forceReload, tradePlan) {
     state.selectedSymbol = symbol;
+    state.activeTradePlan = tradePlan || null;
     if (preferredTf) state.chartTf = preferredTf;
     if (userInitiated) state.inspectorViewed = true;
     syncUrlState(Boolean(userInitiated));
@@ -3320,8 +3321,9 @@
           logScale: state.chartLogScale,
           rangeBars: state.chartRangeBars,
           showEmas,
-          showLevels,
-          showTargets,
+          showLevels: state.activeTradePlan ? true : showLevels,
+          showTargets: state.activeTradePlan ? true : showTargets,
+          tradePlan: state.activeTradePlan || null,
           showCoil,
           showPivots,
           showRsi,
@@ -5806,7 +5808,7 @@
     getSectorInfoForSymbol,
     getIndustryInfoForSymbol,
     isTop7SectorRow,
-    selectSymbol: (sym, tf) => selectSymbol(sym, tf || state.tf, true),
+    selectSymbol: (sym, tf, tradePlan) => selectSymbol(sym, tf || state.tf, true, false, tradePlan || null),
     closeChartDrawer,
     openSectorFocus,
     filterScannerByIndustry,
