@@ -10245,3 +10245,106 @@ body.is-chart-expanded {
   }
 }
 
+/* Breakout Signal Traffic-Light Card (used in Swing -> Situational awareness) */
+.db-tl-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.db-tl-lamp {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 10px;
+  background: #1c1917;
+  border: 2px solid var(--edge);
+  flex-shrink: 0;
+}
+
+.lamp-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  opacity: 0.22;
+}
+
+.lamp-dot.is-r { background: #ef4444; }
+.lamp-dot.is-y { background: #f59e0b; }
+.lamp-dot.is-g { background: #22c55e; }
+.lamp-dot.on { opacity: 1; box-shadow: 0 0 8px currentColor; }
+
+.db-tl-title { font-size: 14px; font-weight: 800; line-height: 1.25; }
+.db-tl-title.is-r { color: #b91c1c; }
+.db-tl-title.is-y { color: #b45309; }
+.db-tl-title.is-g { color: #15803d; }
+
+.db-meta {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+
+.db-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+.db-tl-zones {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.db-tl-z {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1.5px solid var(--divider);
+  border-radius: 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  background: var(--surface-2);
+}
+
+.db-tl-z.active {
+  border-color: var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.z-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.z-dot.is-r { background: #ef4444; }
+.z-dot.is-y { background: #f59e0b; }
+.z-dot.is-g { background: #22c55e; }
+
+.db-tl-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--divider);
+}
+
+[data-theme="dark"] .db-tl-title.is-r { color: #fca5a5; }
+[data-theme="dark"] .db-tl-title.is-y { color: #fcd34d; }
+[data-theme="dark"] .db-tl-title.is-g { color: #86efac; }
+[data-theme="dark"] .db-tag { color: #93C5FD; background: rgba(59, 130, 246, 0.22); }
+
