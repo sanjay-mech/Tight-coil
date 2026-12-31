@@ -472,7 +472,10 @@ def compute_rs_vs_nifty(bars: List[Dict[str, Any]], nifty_by_date: Dict[str, flo
         return None
     stock_ret = (bars[-1]["close"] - bars[0]["close"]) / bars[0]["close"] * 100.0
     nifty_ret = (n1 - n0) / n0 * 100.0
-    return round(stock_ret - nifty_ret, 1)
+    rs = round(stock_ret - nifty_ret, 1)
+    if abs(rs) > 500.0:
+        return None
+    return rs
 
 
 def _compute_liquidity_vdu_circuit(
@@ -552,40 +555,96 @@ def compute_backtest_stats(signals: List[Dict[str, Any]]) -> Dict[str, Dict[str,
 
 
 def compute_setup_grade(row: Dict[str, Any]) -> Tuple[str, int]:
-    """Compute transparent A+/A/B/C setup grade (0-100) for an IPO Base row."""
-    score = 0
+    """Compute strict A+/A/B/C setup grade (0-100) for an IPO Base row.
+
+    A+ requires score >= 85 AND all hard quality gates:
+      - Status in (Ready, Triggered) (Forming capped at B)
+      - Liquid (low_liquidity=False; Low Liq capped at B)
+      - Shallow base (base_drop_pct <= 12%)
+      - Healthy RS vs Nifty (0% <= rs <= 500%, if available)
+      - No imminent lock-in alert
+      - Triggered breakouts must be volume_confirmed
+    """
+    status = str(row.get("status") or "")
     drop = row.get("base_drop_pct")
-    if drop is not None:
-        if float(drop) <= 12.0:
+    drop_val = float(drop) if drop is not None else None
+    low_liq = bool(row.get("low_liquidity"))
+    lockin_alert = bool(row.get("lockin_alert"))
+    rs_raw = row.get("rs_vs_nifty_pct")
+    rs_val: Optional[float] = None
+    if rs_raw is not None:
+        try:
+            cand = float(rs_raw)
+            if abs(cand) <= 500.0:
+                rs_val = cand
+        except (TypeError, ValueError):
+            rs_val = None
+
+    score = 0
+    # 1. Base tightness (0-25)
+    if drop_val is not None:
+        if drop_val <= 12.0:
             score += 25
-        elif float(drop) <= 18.0:
+        elif drop_val <= 18.0:
             score += 15
-        elif float(drop) <= 25.0:
+        elif drop_val <= 25.0:
             score += 5
-    if row.get("status") == "Triggered":
+    # 2. Volume quality (0-20)
+    if status == "Triggered":
         if row.get("volume_confirmed"):
-            score += 25
+            score += 20
     else:
         vdu = row.get("vdu_pct")
         if vdu is not None and float(vdu) <= 50.0:
-            score += 25
+            score += 20
         elif row.get("vol_contraction_ratio") is not None and float(row["vol_contraction_ratio"]) < 1.0:
-            score += 10
+            score += 8
+    # 3. Multi-timeframe confluence (0-15)
     if row.get("confluence_1d_1h"):
-        score += 20
-    if not row.get("low_liquidity"):
         score += 15
+    # 4. Liquidity (0-15)
+    if not low_liq:
+        score += 15
+    # 5. Clean setup (0-10)
     clean = (
         not row.get("caution")
         and not row.get("has_caution_since_bo")
         and not row.get("near_circuit")
         and not row.get("chase_warning")
         and not row.get("gap_chase_warning")
+        and not lockin_alert
     )
     if clean:
-        score += 15
+        score += 10
+    # 6. Relative strength vs Nifty (-10 to +15)
+    if rs_val is not None:
+        if rs_val >= 5.0:
+            score += 15
+        elif rs_val >= 0.0:
+            score += 8
+        elif rs_val < -5.0:
+            score -= 10
+
     score = max(0, min(100, score))
-    if score >= 80:
+
+    if status in ("Failed", "Watching", "Not enough data"):
+        return "C", score
+
+    aplus_gates = (
+        status in ("Ready", "Triggered")
+        and not low_liq
+        and drop_val is not None
+        and drop_val <= 12.0
+        and (rs_val is None or rs_val >= 0.0)
+        and not lockin_alert
+        and (status != "Triggered" or bool(row.get("volume_confirmed")))
+    )
+
+    if status == "Forming" or low_liq:
+        # Cap unconfirmed / illiquid setups at B
+        return ("B" if score >= 45 else "C"), score
+
+    if score >= 85 and aplus_gates:
         return "A+", score
     if score >= 65:
         return "A", score

@@ -522,3 +522,49 @@ def test_flat_young_ipo_meta_and_union_with_stale_list(tmp_path: Path):
     lal = next(r for r in summary["rows"] if r["symbol"] == "LALBABA")
     assert lal["listing_date"] == listing_dt.isoformat()
     assert lal["is_fresh_ipo"] is True
+
+
+def test_compute_setup_grade_strict_aplus_gates():
+    base_good = {
+        "status": "Ready",
+        "base_drop_pct": 8.5,
+        "vdu_pct": 15,
+        "confluence_1d_1h": True,
+        "low_liquidity": False,
+        "rs_vs_nifty_pct": 10.5,
+        "lockin_alert": None,
+    }
+    grade, score = ipo_base.compute_setup_grade(base_good)
+    assert grade == "A+" and score == 100
+
+    # Forming is capped at B even with tight base & good RS
+    forming = {**base_good, "status": "Forming", "confluence_1d_1h": False}
+    assert ipo_base.compute_setup_grade(forming)[0] == "B"
+
+    # Low liquidity is capped at B
+    low_liq = {**base_good, "low_liquidity": True}
+    assert ipo_base.compute_setup_grade(low_liq)[0] == "B"
+
+    # Negative RS blocks A+
+    neg_rs = {**base_good, "rs_vs_nifty_pct": -7.0}
+    assert ipo_base.compute_setup_grade(neg_rs)[0] != "A+"
+
+    # Imminent lock-in blocks A+
+    lockin = {**base_good, "lockin_alert": "30d lock-in in 9d"}
+    assert ipo_base.compute_setup_grade(lockin)[0] != "A+"
+
+    # Deep base (> 12%) blocks A+
+    deep = {**base_good, "base_drop_pct": 19.1}
+    assert ipo_base.compute_setup_grade(deep)[0] != "A+"
+
+    # Triggered without volume_confirmed blocks A+
+    low_vol_bo = {**base_good, "status": "Triggered", "volume_confirmed": False}
+    assert ipo_base.compute_setup_grade(low_vol_bo)[0] != "A+"
+
+    # RS outlier (> 500%) is ignored in compute_rs_vs_nifty
+    bars = [
+        {"date": "2026-12-01", "close": 1.0},
+        {"date": "2026-12-10", "close": 250.0},
+    ]
+    nifty = {"2026-12-01": 24000.0, "2026-12-10": 24100.0}
+    assert ipo_base.compute_rs_vs_nifty(bars, nifty) is None
