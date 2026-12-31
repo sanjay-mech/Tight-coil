@@ -73,3 +73,50 @@ def test_export_results_today_and_telegram_dedupe(tmp_path):
 
     ar2 = rte.send_results_today_telegram_alerts(res, state_path=sf, send_fn=lambda m: (sent.append(m) or True))
     assert ar2["sent"] is False and ar2["new_count"] == 0
+
+
+def test_real_grouped_events_and_an_dt_news_schema(tmp_path):
+    today = dt.date(2026, 12, 31)
+    ev = tmp_path / "events.json"
+    ev.write_text(json.dumps({
+        "groups": [
+            {
+                "date": "2026-12-31",
+                "events": [
+                    {"symbol": "HEGAM", "type": "results", "date": "2026-12-31", "note": "Board meeting / financial results"},
+                ],
+            }
+        ]
+    }), encoding="utf-8")
+    nw = tmp_path / "news.json"
+    nw.write_text(json.dumps({
+        "tabs": {
+            "ipos": [
+                {
+                    "symbol": "LASERPOWER",
+                    "an_dt": "2026-12-31 16:58:00",
+                    "time_ist": "31 Dec 2026, 04:58 PM IST",
+                    "subject": "Outcome of Board Meeting",
+                    "description": "Financial Results approved",
+                    "url": "https://nsearchives.nseindia.in/corporate/LASER.pdf",
+                    "sentiment": "Neutral",
+                }
+            ]
+        }
+    }), encoding="utf-8")
+    fdir = tmp_path / "fund"
+    fdir.mkdir()
+    fno = tmp_path / "fno.txt"
+    fno.write_text("", encoding="utf-8")
+    out = tmp_path / "results_today.json"
+
+    res = rte.export_results_today(
+        events_path=ev, news_path=nw, fund_dir=fdir, cache_dir=tmp_path / "nocache",
+        fno_list_path=fno, out_path=out, ref_date=today,
+    )
+    assert res["counts"]["today"] == 2
+    by_sym = {r["symbol"]: r for r in res["rows"]}
+    assert "HEGAM" in by_sym
+    assert "LASERPOWER" in by_sym
+    assert by_sym["LASERPOWER"]["pdf_url"] == "https://nsearchives.nseindia.in/corporate/LASER.pdf"
+    assert by_sym["LASERPOWER"]["result_date"] == "2026-12-31"

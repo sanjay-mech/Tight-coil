@@ -161,8 +161,14 @@ def _collect_result_candidates(
     cutoff = today - dt.timedelta(days=lookback_days)
     found: Dict[str, Dict[str, Any]] = {}
 
-    # 1. From events.json (official results dates)
-    for ev in ((events_data or {}).get("events") or []):
+    # 1. From events.json (official results dates — supports both grouped and flat schemas)
+    ev_items: List[Dict[str, Any]] = []
+    if isinstance((events_data or {}).get("events"), list):
+        ev_items.extend(events_data["events"])
+    for grp in ((events_data or {}).get("groups") or []):
+        if isinstance(grp, dict) and isinstance(grp.get("events"), list):
+            ev_items.extend(grp["events"])
+    for ev in ev_items:
         if not isinstance(ev, dict):
             continue
         if str(ev.get("type") or "").lower() != "results":
@@ -205,12 +211,17 @@ def _collect_result_candidates(
         desc = str(it.get("description") or it.get("summary") or "")
         if not sym or not RESULT_KW_RE.search(f"{subj} {desc}"):
             continue
-        t_raw = str(it.get("time_ist") or it.get("date") or "")
-        d_str = t_raw[:10]
+        t_iso = str(it.get("an_dt") or it.get("date") or "")
+        t_raw = str(it.get("time_ist") or t_iso)
+        d_str = (t_iso or t_raw)[:10]
         try:
             fd = dt.date.fromisoformat(d_str)
         except ValueError:
-            continue
+            try:
+                fd = dt.datetime.strptime(t_raw[:11].strip(), "%d %b %Y").date()
+                d_str = fd.isoformat()
+            except ValueError:
+                continue
         if not (cutoff <= fd <= today):
             continue
         prev = found.get(sym)
@@ -222,7 +233,7 @@ def _collect_result_candidates(
                 "subject": subj.strip() or (prev["subject"] if prev else "Financial results"),
                 "summary": (str(it.get("ai_summary") or it.get("summary") or "").strip())[:240],
                 "sentiment": str(it.get("sentiment") or "").strip(),
-                "pdf_url": it.get("pdf_url") or it.get("link") or None,
+                "pdf_url": it.get("url") or it.get("pdf_url") or it.get("link") or None,
                 "source": "nse_filing",
             }
     return found
