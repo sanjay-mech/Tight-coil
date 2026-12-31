@@ -666,6 +666,96 @@
     });
   }
 
+  function isChartDrawerOpen() {
+    const sec = document.getElementById("chartInspectorSection");
+    return Boolean(sec && sec.classList.contains("inspector-drawer-open"));
+  }
+
+  function buildCustomPayload(sym, dp) {
+    if (!dp || dp.error) return null;
+    const buildTf = (barsArr, emasObj) => {
+      if (!Array.isArray(barsArr) || !barsArr.length) return null;
+      const candles = barsArr.map((b) => ({
+        time: b.time || b.date,
+        open: Number(b.open),
+        high: Number(b.high),
+        low: Number(b.low),
+        close: Number(b.close),
+        volume: Number(b.volume || 0),
+      }));
+      const mkEma = (k) => {
+        const arr = (emasObj && emasObj[k]) || [];
+        const out = [];
+        for (let i = 0; i < barsArr.length; i++) {
+          if (arr[i] != null) out.push({ time: barsArr[i].time || barsArr[i].date, value: Number(arr[i]) });
+        }
+        return out;
+      };
+      return { candles, ema9: mkEma("ema9"), ema21: mkEma("ema21"), ema50: mkEma("ema50"), ema200: [], rsi14: [], close_only: false };
+    };
+    const buildIpoEval = (r, lv) => {
+      if (!r) return null;
+      const maxDrop = Number((state.summary && state.summary.config && state.summary.config.max_base_drop_pct) || 25);
+      const dropVal = r.base_drop_pct != null ? Number(r.base_drop_pct) : null;
+      const vRatio = r.vol_contraction_ratio != null ? Number(r.vol_contraction_ratio) : null;
+      const qWin = Number(r.quiet_window || 0);
+      const rng = r.range_pct != null ? Number(r.range_pct) : null;
+      const avgRng = r.avg_prev_range_pct != null ? Number(r.avg_prev_range_pct) : null;
+      return {
+        symbol: sym,
+        status: r.status,
+        day_badge: r.day_badge,
+        close: Number(r.close || 0),
+        breakout_level: Number((lv && lv.entry) || r.entry || 0) || null,
+        stop: Number((lv && lv.stop) || r.stop || 0) || null,
+        target_2r: Number((lv && lv.target_2r) || r.target_2r || 0) || null,
+        base_drop_pct: dropVal,
+        vol_contraction_ratio: vRatio,
+        quiet_window: qWin,
+        _ipo_rules: [
+          {
+            name: `Shallow Base (≤ ${maxDrop}%)`,
+            passed: dropVal != null && dropVal <= maxDrop,
+            detail: dropVal != null ? `Drop from listing high: ${dropVal.toFixed(1)}%` : "Not enough bars",
+          },
+          {
+            name: "Volume Contraction (Day 1 excl.)",
+            passed: vRatio != null && vRatio < 1.0,
+            detail: vRatio != null ? `Recent avg / earlier avg = ${vRatio.toFixed(2)}x (< 1.0x needed)` : "Not enough bars",
+          },
+          {
+            name: "Quiet Day (Q3–Q10 low vol)",
+            passed: qWin >= 3,
+            detail: qWin >= 3 ? `${qWin}-day lowest volume${r.quiet_date ? ` (${r.quiet_date})` : ""}` : "Volume not lowest in last 3–10 sessions",
+          },
+          {
+            name: "Tight Range (< 10d avg)",
+            passed: rng != null && avgRng != null && rng < avgRng,
+            detail: rng != null && avgRng != null ? `Range ${rng.toFixed(2)}% vs avg ${avgRng.toFixed(2)}%` : "Not enough bars",
+          },
+        ],
+      };
+    };
+    const tfs = {};
+    const dTf = buildTf(dp.bars, dp.emas);
+    const hTf = buildTf(dp.bars_1h, dp.emas_1h);
+    if (dTf) {
+      dTf.eval = buildIpoEval(dp.row, dp.levels);
+      tfs["1d"] = dTf;
+    }
+    if (hTf) {
+      hTf.eval = buildIpoEval(dp.row_1h, dp.levels_1h);
+      tfs["1h"] = hTf;
+    }
+    if (!Object.keys(tfs).length) return null;
+    const genAt =
+      dp.updated_at_ist ||
+      (state.summary && (state.summary.updated_at_ist || state.summary.asof)) ||
+      dp.asof ||
+      "";
+    return { symbol: sym, timeframes: tfs, generated_at_ist: genAt };
+  }
+
   async function selectSymbol(container, sym) {
     const is1h = state.timeframe === "1h";
     state.selectedSymbol = sym;
@@ -699,92 +789,7 @@
       state.detailLoading = false;
       renderAll(container);
     }
-    let customPayload = null;
-    if (state.detailPayload && !state.detailPayload.error) {
-      const dp = state.detailPayload;
-      const buildTf = (barsArr, emasObj) => {
-        if (!Array.isArray(barsArr) || !barsArr.length) return null;
-        const candles = barsArr.map((b) => ({
-          time: b.time || b.date,
-          open: Number(b.open),
-          high: Number(b.high),
-          low: Number(b.low),
-          close: Number(b.close),
-          volume: Number(b.volume || 0),
-        }));
-        const mkEma = (k) => {
-          const arr = (emasObj && emasObj[k]) || [];
-          const out = [];
-          for (let i = 0; i < barsArr.length; i++) {
-            if (arr[i] != null) out.push({ time: barsArr[i].time || barsArr[i].date, value: Number(arr[i]) });
-          }
-          return out;
-        };
-        return { candles, ema9: mkEma("ema9"), ema21: mkEma("ema21"), ema50: mkEma("ema50"), ema200: [], rsi14: [], close_only: false };
-      };
-      const buildIpoEval = (r, lv) => {
-        if (!r) return null;
-        const maxDrop = Number((state.summary && state.summary.config && state.summary.config.max_base_drop_pct) || 25);
-        const dropVal = r.base_drop_pct != null ? Number(r.base_drop_pct) : null;
-        const vRatio = r.vol_contraction_ratio != null ? Number(r.vol_contraction_ratio) : null;
-        const qWin = Number(r.quiet_window || 0);
-        const rng = r.range_pct != null ? Number(r.range_pct) : null;
-        const avgRng = r.avg_prev_range_pct != null ? Number(r.avg_prev_range_pct) : null;
-        return {
-          symbol: sym,
-          status: r.status,
-          day_badge: r.day_badge,
-          close: Number(r.close || 0),
-          breakout_level: Number((lv && lv.entry) || r.entry || 0) || null,
-          stop: Number((lv && lv.stop) || r.stop || 0) || null,
-          target_2r: Number((lv && lv.target_2r) || r.target_2r || 0) || null,
-          base_drop_pct: dropVal,
-          vol_contraction_ratio: vRatio,
-          quiet_window: qWin,
-          _ipo_rules: [
-            {
-              name: `Shallow Base (≤ ${maxDrop}%)`,
-              passed: dropVal != null && dropVal <= maxDrop,
-              detail: dropVal != null ? `Drop from listing high: ${dropVal.toFixed(1)}%` : "Not enough bars",
-            },
-            {
-              name: "Volume Contraction (Day 1 excl.)",
-              passed: vRatio != null && vRatio < 1.0,
-              detail: vRatio != null ? `Recent avg / earlier avg = ${vRatio.toFixed(2)}x (< 1.0x needed)` : "Not enough bars",
-            },
-            {
-              name: "Quiet Day (Q3–Q10 low vol)",
-              passed: qWin >= 3,
-              detail: qWin >= 3 ? `${qWin}-day lowest volume${r.quiet_date ? ` (${r.quiet_date})` : ""}` : "Volume not lowest in last 3–10 sessions",
-            },
-            {
-              name: "Tight Range (< 10d avg)",
-              passed: rng != null && avgRng != null && rng < avgRng,
-              detail: rng != null && avgRng != null ? `Range ${rng.toFixed(2)}% vs avg ${avgRng.toFixed(2)}%` : "Not enough bars",
-            },
-          ],
-        };
-      };
-      const tfs = {};
-      const dTf = buildTf(dp.bars, dp.emas);
-      const hTf = buildTf(dp.bars_1h, dp.emas_1h);
-      if (dTf) {
-        dTf.eval = buildIpoEval(dp.row, dp.levels);
-        tfs["1d"] = dTf;
-      }
-      if (hTf) {
-        hTf.eval = buildIpoEval(dp.row_1h, dp.levels_1h);
-        tfs["1h"] = hTf;
-      }
-      if (Object.keys(tfs).length) {
-        const genAt =
-          dp.updated_at_ist ||
-          (state.summary && (state.summary.updated_at_ist || state.summary.asof)) ||
-          dp.asof ||
-          "";
-        customPayload = { symbol: sym, timeframes: tfs, generated_at_ist: genAt };
-      }
-    }
+    const customPayload = buildCustomPayload(sym, state.detailPayload);
     if (window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
       window.TightCoilApp.selectSymbol(sym, is1h ? "1h" : "1d", plan, customPayload);
     }
@@ -1659,7 +1664,8 @@
         stopLabel: "Stop",
         targetLabel: "2R Tgt",
       } : null;
-      window.TightCoilApp.selectSymbol(sym, is1h ? "1h" : "1d", plan);
+      const customPayload = buildCustomPayload(sym, state.detailPayload);
+      window.TightCoilApp.selectSymbol(sym, is1h ? "1h" : "1d", plan, customPayload);
     });
 
     container.querySelector("#ipobCloseDetailBtn")?.addEventListener("click", () => {
@@ -1909,9 +1915,12 @@
     `;
 
     bindEvents(container);
+    state.rootContainer = container;
     if (state.activeTab === "scanner" && state.selectedSymbol && state.detailPayload && !state.detailPayload.error) {
       renderCalcOutputs(container);
-      mountChart(container);
+      if (!isChartDrawerOpen()) {
+        mountChart(container);
+      }
     }
   }
 
@@ -1933,9 +1942,26 @@
     }, 5 * 60 * 1000);
   }
 
+  function handleDrawerClosed() {
+    const c = state.rootContainer;
+    if (!c || !c.isConnected) return;
+    if (state.activeTab === "scanner" && state.selectedSymbol && state.detailPayload && !state.detailPayload.error) {
+      requestAnimationFrame(() => {
+        if (!isChartDrawerOpen() && c.isConnected && state.selectedSymbol && state.detailPayload && !state.detailPayload.error) {
+          mountChart(c);
+        }
+      });
+    }
+  }
+
   window.TightCoilIpoBase = {
     async render(container) {
       if (!container) return;
+      state.rootContainer = container;
+      if (!state._drawerCloseBound) {
+        state._drawerCloseBound = true;
+        window.addEventListener("tc:chart-drawer-closed", handleDrawerClosed);
+      }
       await ensureSummaryLoaded(container);
       renderAll(container);
       startLiveRefresh(container);

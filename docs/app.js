@@ -2775,6 +2775,7 @@
       });
     } else {
       destroyChart();
+      try { window.dispatchEvent(new CustomEvent("tc:chart-drawer-closed")); } catch (_) {}
     }
     if (!fromPopstate && history.state && history.state.chartDrawer) {
       state._closingChartDrawer = true;
