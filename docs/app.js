@@ -3421,11 +3421,15 @@
     const cmpChip = cmpVal != null && Number.isFinite(Number(cmpVal)) ? `<span class="chart-cmp-pill">&#8377;${fmtNum(cmpVal)}</span>` : "";
     const chgChip = chgVal != null && Number.isFinite(Number(chgVal)) ? `<span class="chart-chg-pill ${Number(chgVal) >= 0 ? "is-pos" : "is-neg"}">${fmtPct(chgVal)}</span>` : "";
     document.getElementById("chartTitle").innerHTML = `${esc(payload.symbol)} &middot; ${esc(state.chartTf.toUpperCase())} ${univBadge(payload.universe)} ${cmpChip} ${chgChip}`;
-    document.getElementById("chartSubtitle").textContent = ev
+    document.getElementById("chartSubtitle").textContent = ev && Array.isArray(ev._ipo_rules)
+      ? `IPO BASE | ${ev.status || "—"}${ev.day_badge ? ` · ${ev.day_badge}` : ""}${payload.generated_at_ist ? ` | Updated ${payload.generated_at_ist}` : ""}`
+      : ev
       ? `${ev.passed_required ? "BREAKOUT" : ev.is_coiling_watchlist ? "WATCHLIST" : "NEAR MISS"} | ${ev.status_label || ev.status} | Ready ${ev.readiness_score}/4 | Coil ${ev.coil_tag || (ev.is_tight_coil ? "TIGHT" : "WIDE")}`
       : payload.close_only
       ? `Daily Close Chart (${tfData.candles.length}d) · EMAs & RSI(14) · As of ${payload.generated_at_ist}`
-      : `Updated ${payload.generated_at_ist}`;
+      : payload.generated_at_ist
+      ? `Updated ${payload.generated_at_ist}`
+      : "";
 
     renderChartWithKLine(payload, tfData, container);
   }

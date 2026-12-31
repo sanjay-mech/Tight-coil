@@ -766,13 +766,23 @@
         };
       };
       const tfs = {};
-      const evals = {};
       const dTf = buildTf(dp.bars, dp.emas);
       const hTf = buildTf(dp.bars_1h, dp.emas_1h);
-      if (dTf) { tfs["1d"] = dTf; evals["1d"] = buildIpoEval(dp.row, dp.levels); }
-      if (hTf) { tfs["1h"] = hTf; evals["1h"] = buildIpoEval(dp.row_1h, dp.levels_1h); }
+      if (dTf) {
+        dTf.eval = buildIpoEval(dp.row, dp.levels);
+        tfs["1d"] = dTf;
+      }
+      if (hTf) {
+        hTf.eval = buildIpoEval(dp.row_1h, dp.levels_1h);
+        tfs["1h"] = hTf;
+      }
       if (Object.keys(tfs).length) {
-        customPayload = { symbol: sym, timeframes: tfs, evaluations: evals };
+        const genAt =
+          dp.updated_at_ist ||
+          (state.summary && (state.summary.updated_at_ist || state.summary.asof)) ||
+          dp.asof ||
+          "";
+        customPayload = { symbol: sym, timeframes: tfs, generated_at_ist: genAt };
       }
     }
     if (window.TightCoilApp && typeof window.TightCoilApp.selectSymbol === "function") {
