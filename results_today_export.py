@@ -116,9 +116,51 @@ def classify_result_verdict(
     return "Pending", "awaiting_data"
 
 
+def _reaction_from_chart_json(chart_path: Path) -> Optional[Dict[str, Optional[float]]]:
+    if not chart_path.exists():
+        return None
+    try:
+        d = json.loads(chart_path.read_text(encoding="utf-8"))
+        # Support docs/data/charts/<SYM>.json and docs/data/ipo_base/<SYM>.json
+        bars: List[Any] = []
+        if isinstance(d.get("timeframes"), dict):
+            tf1d = d["timeframes"].get("1d") or {}
+            bars = tf1d.get("bars") or tf1d.get("candles") or []
+        elif isinstance(d.get("bars"), list):
+            bars = d["bars"]
+        if len(bars) < 2:
+            return None
+        def _ohlcv(b: Any) -> Optional[Tuple[str, float, float, float]]:
+            if isinstance(b, list) and len(b) >= 6:
+                return str(b[0])[:10], float(b[1]), float(b[4]), float(b[5] or 0)
+            if isinstance(b, dict) and b.get("close") is not None:
+                return str(b.get("date") or b.get("time") or "")[:10], float(b.get("open") or b["close"]), float(b["close"]), float(b.get("volume") or 0)
+            return None
+        parsed = [p for p in (_ohlcv(x) for x in bars) if p is not None]
+        if len(parsed) < 2:
+            return None
+        asof, o_last, c_last, v_last = parsed[-1]
+        _, _, c_prev, _ = parsed[-2]
+        chg = round((c_last - c_prev) / c_prev * 100.0, 2) if c_prev > 0 else None
+        gap = round((o_last - c_prev) / c_prev * 100.0, 2) if c_prev > 0 else None
+        rvol = None
+        if len(parsed) >= 6:
+            prev_v = [p[3] for p in parsed[-21:-1] if p[3] >= 0]
+            avg_v = sum(prev_v) / len(prev_v) if prev_v else 0.0
+            if avg_v > 0:
+                rvol = round(v_last / avg_v, 2)
+        return {"close": round(c_last, 2), "chg_1d_pct": chg, "gap_pct": gap, "rvol": rvol, "asof": asof}
+    except Exception:
+        return None
+
+
 def _compute_price_reaction(cache_dir: Path, sym: str) -> Dict[str, Optional[float]]:
     pq = cache_dir / f"{sym}_1d.parquet"
     if not pq.exists():
+        for fallback in (DATA_DIR / "charts" / f"{sym}.json", DATA_DIR / "ipo_base" / f"{sym}.json"):
+            fb = _reaction_from_chart_json(fallback)
+            if fb is not None:
+                return fb
         return {"close": None, "chg_1d_pct": None, "gap_pct": None, "rvol": None, "asof": None}
     try:
         df = pd.read_parquet(pq)
