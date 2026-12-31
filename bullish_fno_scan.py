@@ -141,6 +141,7 @@ def _detect_setups_at(
     ema20: List[Optional[float]],
     ema50: List[Optional[float]],
     cfg: Dict[str, Any],
+    include_mod_vol: bool = False,
 ) -> Optional[Dict[str, Any]]:
     if idx < 25:
         return None
@@ -154,6 +155,7 @@ def _detect_setups_at(
     min_rvol_coil = float(cfg.get("min_rvol_coil", 2.0))
     min_rvol_high = float(cfg.get("min_rvol_high", 2.0))
     min_rvol_bf = float(cfg.get("min_rvol_bull_flag", 2.0))
+    mod_vol_min = float(cfg.get("mod_vol_min_rvol", 1.2))
     rvol_lb = int(cfg.get("rvol_lookback", 20))
     bf_gain_pct = float(cfg.get("bull_flag_gain_pct", 6.0))
     bf_gain_lb = int(cfg.get("bull_flag_gain_lookback", 12))
@@ -177,7 +179,8 @@ def _detect_setups_at(
         pv = bars[max(0, idx - coil_n - 10) : idx - coil_n]
         vdry = (sum(x["volume"] for x in cs) / len(cs)) <= ((sum(x["volume"] for x in pv) / len(pv)) if pv else 1e18)
         if uptrend and cw <= max_coil_w and vdry:
-            if b["close"] > ch and rvol is not None and rvol >= min_rvol_coil:
+            eff_coil_rvol = mod_vol_min if include_mod_vol else min_rvol_coil
+            if b["close"] > ch and rvol is not None and rvol >= eff_coil_rvol:
                 entry = round(ch, 2)
                 stop = round(max(cl, entry * (1.0 - max_risk_pct / 100.0)), 2)
                 risk_ps = max(entry - stop, 0.01)
@@ -190,6 +193,7 @@ def _detect_setups_at(
                     "target_r": round(entry + partial_r * risk_ps, 2),
                     "risk_pct": round((entry - stop) / entry * 100.0, 2),
                     "rvol": rvol,
+                    "mod_vol": bool(rvol < min_rvol_coil),
                     "coil_width_pct": round(cw, 2),
                     "close_pos": round(close_pos, 2),
                     "extension_pct": round(ext_pct, 2),
@@ -227,7 +231,8 @@ def _detect_setups_at(
         pb_v = sum(x["volume"] for x in pb) / len(pb)
         touched = pb_low <= max(e9, e20) * 1.005
         green_bo = b["close"] > b["open"] and b["close"] > bars[idx - 1]["high"] and close_pos >= 0.60
-        if gain_pct >= bf_gain_pct and pb_v < imp_v and touched and green_bo and (rvol is not None and rvol >= min_rvol_bf):
+        eff_bf_rvol = mod_vol_min if include_mod_vol else min_rvol_bf
+        if gain_pct >= bf_gain_pct and pb_v < imp_v and touched and green_bo and (rvol is not None and rvol >= eff_bf_rvol):
             entry = round(bars[idx - 1]["high"], 2)
             stop = round(max(min(b["low"], pb_low), entry * (1.0 - max_risk_pct / 100.0)), 2)
             risk_ps = max(entry - stop, 0.01)
@@ -240,6 +245,7 @@ def _detect_setups_at(
                 "target_r": round(entry + partial_r * risk_ps, 2),
                 "risk_pct": round((entry - stop) / entry * 100.0, 2),
                 "rvol": rvol,
+                "mod_vol": bool(rvol < min_rvol_bf),
                 "coil_width_pct": None,
                 "close_pos": round(close_pos, 2),
                 "extension_pct": round(ext_pct, 2),
@@ -251,7 +257,8 @@ def _detect_setups_at(
     hs = bars[idx - high_lb : idx]
     if len(hs) == high_lb and b["close"] > e20:
         h20 = max(x["high"] for x in hs)
-        if b["close"] > h20 and rvol is not None and rvol >= min_rvol_high and close_pos >= top_pct:
+        eff_hi_rvol = mod_vol_min if include_mod_vol else min_rvol_high
+        if b["close"] > h20 and rvol is not None and rvol >= eff_hi_rvol and close_pos >= top_pct:
             entry = round(h20, 2)
             stop = round(max(min(b["low"], entry * 0.97), entry * (1.0 - max_risk_pct / 100.0)), 2)
             risk_ps = max(entry - stop, 0.01)
@@ -264,6 +271,7 @@ def _detect_setups_at(
                 "target_r": round(entry + partial_r * risk_ps, 2),
                 "risk_pct": round((entry - stop) / entry * 100.0, 2),
                 "rvol": rvol,
+                "mod_vol": bool(rvol < min_rvol_high),
                 "coil_width_pct": None,
                 "close_pos": round(close_pos, 2),
                 "extension_pct": round(ext_pct, 2),
@@ -536,7 +544,7 @@ def export_bullish_fno(
         last_e200 = e200[last_idx]
         above_e200 = bool(last_e200 is not None and closes[last_idx] > last_e200)
 
-        det = _detect_setups_at(bars_1d, last_idx, e9, e20, e50, cfg)
+        det = _detect_setups_at(bars_1d, last_idx, e9, e20, e50, cfg, include_mod_vol=True)
         all_signals.extend(backtest_symbol(sym, bars_1d, cfg))
         if not det:
             continue
@@ -591,12 +599,15 @@ def export_bullish_fno(
         in_fno_ban = sym in ban_set
         if in_fno_ban:
             tags.insert(0, "F&O BAN")
+        is_mod_vol = bool(det.get("mod_vol"))
+        if is_mod_vol:
+            tags.append("Mod Vol")
 
         rows.append({
             "symbol": sym, "setup": det["setup"], "status": det["status"], "score": score, "tags": tags,
             "date": bars_1d[-1]["date"], "close": bars_1d[-1]["close"], "entry": det["entry"],
             "stop": det["stop"], "target_r": det["target_r"], "risk_pct": det["risk_pct"],
-            "rvol": det["rvol"], "coil_width_pct": det["coil_width_pct"], "close_pos": det["close_pos"],
+            "rvol": det["rvol"], "mod_vol": is_mod_vol, "coil_width_pct": det["coil_width_pct"], "close_pos": det["close_pos"],
             "extension_pct": det["extension_pct"], "extended": det["extended"], "rs_20d_pct": rs_20d,
             "tf_1h_align": tf_1h_align, "strong_sector": strong_sector, "clean_air": clean_air,
             "ema200": _round2(last_e200), "above_ema200": above_e200 if last_e200 is not None else None,
@@ -608,12 +619,19 @@ def export_bullish_fno(
             "reason": det["reason"],
         })
 
-    rows.sort(key=lambda r: (0 if r["status"] == "Triggered" else 1, 0 if r.get("gap_up_break") else 1, 0 if r.get("brk_50d_high") else 1, -r["score"], r["symbol"]))
+    rows.sort(key=lambda r: (
+        0 if (r["status"] == "Triggered" and not r.get("mod_vol")) else (1 if r["status"] == "Triggered" else 2),
+        0 if r.get("gap_up_break") else 1,
+        0 if r.get("brk_50d_high") else 1,
+        -r["score"],
+        r["symbol"],
+    ))
     all_signals.sort(key=lambda s: (s.get("date") or "", s.get("symbol") or ""), reverse=True)
     counts = {
-        "Triggered": sum(1 for r in rows if r["status"] == "Triggered"),
+        "Triggered": sum(1 for r in rows if r["status"] == "Triggered" and not r.get("mod_vol")),
+        "ModVol": sum(1 for r in rows if r.get("mod_vol")),
         "Ready": sum(1 for r in rows if r["status"] == "Ready"),
-        "A_Plus": sum(1 for r in rows if r["score"] >= 70),
+        "A_Plus": sum(1 for r in rows if r["score"] >= 70 and not r.get("mod_vol")),
         "High50": sum(1 for r in rows if r.get("brk_50d_high")),
         "GapUp": sum(1 for r in rows if r.get("gap_up_break")),
     }
@@ -683,7 +701,7 @@ def send_bullish_fno_telegram_alerts(
         except Exception:
             seen = set()
     rows = payload.get("rows") or []
-    triggered = [r for r in rows if r.get("status") == "Triggered" and int(r.get("score") or 0) >= min_score and _bfno_alert_key(r) not in seen]
+    triggered = [r for r in rows if r.get("status") == "Triggered" and not r.get("mod_vol") and int(r.get("score") or 0) >= min_score and _bfno_alert_key(r) not in seen]
     ready = [r for r in rows if r.get("status") == "Ready" and int(r.get("score") or 0) >= min_score and _bfno_alert_key(r) not in seen]
     new_rows = triggered + ready
     if not new_rows:

@@ -4,6 +4,7 @@
   "min_rvol_coil": 2.0,
   "min_rvol_high": 2.0,
   "min_rvol_bull_flag": 2.0,
+  "mod_vol_min_rvol": 1.2,
   "rvol_lookback": 20,
   "bull_flag_gain_pct": 6.0,
   "bull_flag_gain_lookback": 12,

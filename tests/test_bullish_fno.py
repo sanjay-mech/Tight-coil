@@ -84,3 +84,39 @@ def test_bullish_telegram_alerts_and_dedupe(tmp_path):
 
     r2 = bfs.send_bullish_fno_telegram_alerts(payload, min_score=70, state_path=sf, send_fn=lambda m: (sent.append(m) or True))
     assert r2["sent"] is False and r2["new_count"] == 0
+
+
+def test_mod_vol_watch_tier_detection_and_alert_exclusion(tmp_path):
+    # Build 56 bars ending in a tight coil breakout with RVol ~ 1.38x (between 1.2x and 2.0x)
+    bars = []
+    for i in range(55):
+        if i < 50:
+            c = 90.0 + i * 0.25
+            bars.append({"date": f"2026-10-{i+1:02d}", "open": c - 0.5, "high": c + 1.0, "low": c - 1.0, "close": c, "volume": 1000.0})
+        else:
+            bars.append({"date": f"2026-12-{i-49:02d}", "open": 102.0, "high": 103.0, "low": 101.0, "close": 102.4, "volume": 900.0})
+    # Breakout bar with RVol ~ 1.38x (1350 / avg ~975)
+    bars.append({"date": "2026-12-06", "open": 102.4, "high": 104.5, "low": 102.2, "close": 104.2, "volume": 1350.0})
+    closes = [b["close"] for b in bars]
+    e9, e20, e50 = bfs._ema_series(closes, 9), bfs._ema_series(closes, 20), bfs._ema_series(closes, 50)
+    cfg = bfs.load_config()
+
+    det_strict = bfs._detect_setups_at(bars, len(bars) - 1, e9, e20, e50, cfg, include_mod_vol=False)
+    assert det_strict is None
+
+    det_mod = bfs._detect_setups_at(bars, len(bars) - 1, e9, e20, e50, cfg, include_mod_vol=True)
+    assert det_mod is not None and det_mod["status"] == "Triggered" and det_mod["mod_vol"] is True
+
+    # Telegram alerts must exclude mod_vol=True rows even with Score >= 70
+    payload = {
+        "generated_at_ist": "2026-12-31 15:30 IST",
+        "rows": [
+            {
+                "symbol": "MODVOL_CE", "setup": "Tight-Coil BO", "status": "Triggered", "score": 85,
+                "mod_vol": True, "date": "2026-12-31", "entry": 103.0, "stop": 101.0, "target_r": 106.0, "rvol": 1.38,
+            },
+        ],
+    }
+    sent = []
+    res = bfs.send_bullish_fno_telegram_alerts(payload, min_score=70, state_path=tmp_path / "m.json", send_fn=lambda m: (sent.append(m) or True))
+    assert res["sent"] is False and res["new_count"] == 0

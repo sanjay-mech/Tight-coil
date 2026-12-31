@@ -13,6 +13,7 @@
     high50Only: false,
     alignOnly: false,
     above200Only: false,
+    highVolOnly: false,
   };
 
   function esc(v) {
@@ -59,6 +60,7 @@
       if (state.high50Only && !r.brk_50d_high) return false;
       if (state.alignOnly && !r.tf_1h_align) return false;
       if (state.above200Only && r.above_ema200 !== true) return false;
+      if (state.highVolOnly && r.mod_vol) return false;
       return true;
     });
   }
@@ -83,6 +85,7 @@
         <label class="bfno-check"><input type="checkbox" id="cfnoHigh50" ${state.high50Only ? "checked" : ""} /> 50D High Brk</label>
         <label class="bfno-check"><input type="checkbox" id="cfnoAlign" ${state.alignOnly ? "checked" : ""} /> 1D+1H ★</label>
         <label class="bfno-check"><input type="checkbox" id="cfnoAbove200" ${state.above200Only ? "checked" : ""} /> &gt; EMA200</label>
+        <label class="bfno-check"><input type="checkbox" id="cfnoHighVol" ${state.highVolOnly ? "checked" : ""} /> High Vol &ge;2x</label>
         <span class="bfno-mono" style="margin-left:auto;font-size:11.5px;color:var(--ink-3);">${rows.length} setups</span>
       </div>
       ${rows.length ? `
@@ -101,7 +104,8 @@
                 ${r.strong_body ? `<span class="bfno-pill bfno-pill-green">Strong Body</span>` : ""}
                 ${r.gap_up_break ? `<span class="bfno-pill bfno-pill-green" title="Breakaway gap up (87.8% hist. WR)">&#9889; Gap Up +${fmtNum(r.gap_up_pct, 1)}%</span>` : ""}
                 ${r.rsi_hot ? `<span class="bfno-pill bfno-pill-green" title="Strong uptrend momentum (66.5% hist. WR)">&#128293; RSI ${r.rsi14 != null ? Math.round(r.rsi14) : "&gt;70"}</span>` : ""}
-                ${r.rvol != null ? `<span class="bfno-pill ${r.rvol >= 2 ? "bfno-pill-green" : ""}">RVol ${fmtNum(r.rvol, 2)}x</span>` : ""}
+                ${r.rvol != null ? `<span class="bfno-pill ${r.rvol >= 2 ? "bfno-pill-green" : "bfno-pill-warn"}">RVol ${fmtNum(r.rvol, 2)}x</span>` : ""}
+                ${r.mod_vol ? `<span class="bfno-pill bfno-pill-warn" title="Moderate volume watch tier (1.2x–2.0x RVol; 68.9% hist. WR, +0.41R vs +0.68R at ≥2x)">Mod Vol</span>` : ""}
                 ${r.tf_1h_align ? `<span class="bfno-pill bfno-pill-blue">1D+1H ★</span>` : ""}
                 ${r.above_ema200 === true ? `<span class="bfno-pill bfno-pill-green">&gt; EMA200</span>` : (r.above_ema200 === false ? `<span class="bfno-pill bfno-pill-warn">&le; EMA200</span>` : "")}
                 ${r.rs_20d_pct != null ? `<span class="bfno-pill ${r.rs_20d_pct >= 0 ? "bfno-pill-green" : "bfno-pill-warn"}">RS ${r.rs_20d_pct >= 0 ? "+" : ""}${fmtNum(r.rs_20d_pct, 1)}%</span>` : ""}
@@ -197,6 +201,7 @@
     container.querySelector("#cfnoHigh50")?.addEventListener("change", (e) => { state.high50Only = e.target.checked; renderAll(container); });
     container.querySelector("#cfnoAlign")?.addEventListener("change", (e) => { state.alignOnly = e.target.checked; renderAll(container); });
     container.querySelector("#cfnoAbove200")?.addEventListener("change", (e) => { state.above200Only = e.target.checked; renderAll(container); });
+    container.querySelector("#cfnoHighVol")?.addEventListener("change", (e) => { state.highVolOnly = e.target.checked; renderAll(container); });
 
     container.querySelectorAll("[data-cfno-sym]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -241,7 +246,7 @@
               <span class="bfno-pill bfno-pill-green">Option Buying</span>
               ${d.session_mode ? `<span class="bfno-pill ${d.session_mode === "Live" ? "bfno-pill-green" : ""}">${esc(d.session_mode)}</span>` : ""}
             </div>
-            <p class="bfno-sub">Tight-Coil Breakout, Bull Flag, and 20D High Breakout on liquid NSE F&amp;O stocks (RVol &ge; 2.0x, 1.5R, 3d TS).</p>
+            <p class="bfno-sub">Tight-Coil Breakout, Bull Flag, and 20D High Breakout on liquid NSE F&amp;O stocks (High Vol &ge; 2.0x; Mod Vol watch tier 1.2–2.0x, 1.5R, 3d TS).</p>
           </div>
           <div class="bfno-meta">
             <div>Updated: ${esc(d.generated_at_ist || "—")}</div>
@@ -261,6 +266,7 @@
 
         <div class="bfno-kpis">
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">Triggered</div><div class="bfno-kpi-val">${counts.Triggered || 0}</div></div>
+          <div class="bfno-kpi"><div class="bfno-kpi-lbl">Mod Vol</div><div class="bfno-kpi-val">${counts.ModVol || 0}</div></div>
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">Ready</div><div class="bfno-kpi-val">${counts.Ready || 0}</div></div>
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">A+ (Score &ge;70)</div><div class="bfno-kpi-val">${counts.A_Plus || 0}</div></div>
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">50D High Brk</div><div class="bfno-kpi-val">${counts.High50 || 0}</div></div>
