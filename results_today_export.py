@@ -268,12 +268,15 @@ def _collect_result_candidates(
             continue
         prev = found.get(sym)
         if prev is None or d_str >= prev["result_date"]:
+            ai_sum = str(it.get("ai_summary") or "").strip()
+            raw_sum = ai_sum or str(it.get("summary") or "").strip() or desc.strip()
             found[sym] = {
                 "symbol": sym,
                 "result_date": d_str,
                 "filing_time_ist": t_raw or None,
                 "subject": subj.strip() or (prev["subject"] if prev else "Financial results"),
-                "summary": (str(it.get("ai_summary") or it.get("summary") or "").strip())[:240],
+                "summary": raw_sum[:260],
+                "summary_source": "ai" if ai_sum else ("filing" if raw_sum else ""),
                 "sentiment": str(it.get("sentiment") or "").strip(),
                 "pdf_url": it.get("url") or it.get("pdf_url") or it.get("link") or None,
                 "source": "nse_filing",
@@ -328,6 +331,7 @@ def export_results_today(
             "big_reaction": big_reaction,
             "subject": info["subject"],
             "summary": info["summary"],
+            "summary_source": info.get("summary_source", ""),
             "pdf_url": info["pdf_url"],
             "source": info["source"],
         })

@@ -142,7 +142,7 @@
                     <span class="${rxCls}">1D ${fmtPct(r.chg_1d_pct)}</span>
                     ${r.rvol != null ? `<span>RVol ${Number(r.rvol).toFixed(1)}x</span>` : ""}
                   </div>
-                  <div class="rt-summary">${esc(r.summary || r.subject || "")}</div>
+                  <div class="rt-summary">${r.summary_source === "ai" ? `<span class="bfno-pill bfno-pill-blue" style="margin-right:4px;font-size:10px;padding:1px 6px;">&#10024; AI</span>` : ""}${esc(r.summary || r.subject || "")}</div>
                 </div>`;
             }).join("")}
           </div>
