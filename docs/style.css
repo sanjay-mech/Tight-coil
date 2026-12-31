@@ -567,6 +567,26 @@ a {
   overflow: hidden;
 }
 
+.bar-disclaimer {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 10px;
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (max-width: 1080px) {
+  .bar-disclaimer { display: none; }
+}
+
 .bar-label {
   margin: 0;
   font-family: var(--mono);
@@ -5942,6 +5962,26 @@ a.sd-more-item {
   box-shadow: var(--sh);
   background: var(--surface);
   overflow: hidden;
+}
+
+.bar-disclaimer {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 10px;
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (max-width: 1080px) {
+  .bar-disclaimer { display: none; }
 }
 
 .table-scroll {
