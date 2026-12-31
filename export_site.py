@@ -900,9 +900,12 @@ def _compute_market_regime(provider: Any) -> Optional[Dict[str, Any]]:
     """Compute Nifty 50 regime vs SMA20/SMA50 for soft-gating Tight-Coil breakouts."""
     try:
         df_n = provider.fetch_ohlcv("^NSEI", "1d", lookback_days=140, refresh_cache=False)
-        if df_n is None or df_n.empty or "Close" not in df_n.columns:
+        if df_n is None or df_n.empty:
             return None
-        s = df_n["Close"].dropna().astype(float)
+        col_map = {str(c).strip().lower(): c for c in df_n.columns}
+        if "close" not in col_map:
+            return None
+        s = df_n[col_map["close"]].dropna().astype(float)
         if len(s) < 20:
             return None
         close = float(s.iloc[-1])
