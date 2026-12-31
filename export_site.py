@@ -896,6 +896,39 @@ def _compute_nifty_rs_for_tf(
     return rs_out
 
 
+def _compute_market_regime(provider: Any) -> Optional[Dict[str, Any]]:
+    """Compute Nifty 50 regime vs SMA20/SMA50 for soft-gating Tight-Coil breakouts."""
+    try:
+        df_n = provider.fetch_ohlcv("^NSEI", "1d", lookback_days=140, refresh_cache=False)
+        if df_n is None or df_n.empty or "Close" not in df_n.columns:
+            return None
+        s = df_n["Close"].dropna().astype(float)
+        if len(s) < 20:
+            return None
+        close = float(s.iloc[-1])
+        sma20 = float(s.tail(20).mean())
+        sma50 = float(s.tail(50).mean()) if len(s) >= 50 else None
+        above20 = bool(close > sma20)
+        above50 = bool(sma50 is not None and close > sma50)
+        regime = "Risk-On" if above20 else "Weak"
+        label = (
+            "Risk-On (Nifty > SMA20) — Full conviction"
+            if above20
+            else "Weak Regime (Nifty ≤ SMA20) — Watchlist / Half Size"
+        )
+        return {
+            "regime": regime,
+            "close": round(close, 2),
+            "sma20": round(sma20, 2),
+            "sma50": round(sma50, 2) if sma50 is not None else None,
+            "above_sma20": above20,
+            "above_sma50": above50,
+            "label": label,
+        }
+    except Exception:
+        return None
+
+
 def compute_signal_outcomes(
     csv_path: Path,
     recent_rows: List[Dict[str, str]],
@@ -1932,6 +1965,7 @@ def run_export(
         "skipped_symbols": skipped_symbols,
         "sector_counts": sector_counts,
         "early_entries": early_entries,
+        "market_regime": _compute_market_regime(provider),
         "signal_outcomes": signal_outcomes,
         "rules": build_rules_metadata(cfg),
         "results": tf_summary,

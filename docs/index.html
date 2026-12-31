@@ -427,6 +427,7 @@
                   <button type="button" class="press filter-chip-btn" id="multiTfOnlyToggle" aria-pressed="false" title="Only stocks aligned on 2+ timeframes">Multi-TF</button>
                   <button type="button" class="press filter-chip-btn" id="closestOnlyToggle" aria-pressed="false" title="Coiling setups within 2% of breakout trigger">Closest (&lt;2%)</button>
                   <button type="button" class="press filter-chip-btn" id="fromCoilOnlyToggle" aria-pressed="false" title="Breakouts that graduated from the prior scan's Coiling Watchlist">From Coil</button>
+                  <button type="button" class="press filter-chip-btn" id="rvol15OnlyToggle" aria-pressed="false" title="Backtest-validated high volume filter (RVol &ge; 1.5x)">RVol &ge; 1.5x</button>
                   <button type="button" class="press filter-chip-btn" id="bestSetupsBtn" aria-pressed="false" title="Highest readiness score first" aria-label="Best setups: Highest readiness score first">Best setups</button>
                   <span class="toolbar-div" aria-hidden="true"></span>
                   <button type="button" class="press filter-chip-btn" id="presetALeadersBtn" title="Preset: Tight Coil + Dry Vol + Leading Sectors + RS &ge; 80 + Best Setups">A+ Leaders</button>
@@ -470,6 +471,8 @@
           <div id="scannerView" class="sections-stack">
             <!-- DAILY IST ROUTINE CHECKLIST -->
             <section class="card-frame sd-panel-pad hidden" id="dailyRoutineCard" aria-label="Daily IST Trading Routine"></section>
+            <!-- NIFTY REGIME SOFT GATE (Nifty > SMA20) -->
+            <div id="tcRegimeStrip" class="hidden" role="status" aria-live="polite" style="padding:8px 12px;border-radius:10px;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border:2px solid var(--ink);"></div>
             <!-- EARLY ENTRY SPOTLIGHT (1D Coil x 15M/1H Trigger) -->
             <section class="early-strip hidden" id="earlyEntryStrip" aria-label="1D Coil Early Trigger Spotlight"></section>
 
@@ -1014,6 +1017,6 @@
   <script src="results-today.js?v=20261230a"></script>
   <script src="pwa-install.js?v=20261227a" defer></script>
   <script src="trader-tools-plus.js?v=20261228b" defer></script>
-  <script src="app.js?v=20261231d"></script>
+  <script src="app.js?v=20261231e"></script>
 </body>
 </html>

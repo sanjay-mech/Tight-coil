@@ -48,6 +48,7 @@
     multiTfOnly: false,
     closestOnly: false,
     fromCoilOnly: false,
+    rvol15Only: false,
     reentryOnly: false,
     visualGrid: false,
     altSignals: null,
@@ -969,6 +970,10 @@
         if (!Number.isFinite(d) || d > 2.0) return false;
       }
       if (state.fromCoilOnly && !r.from_coil) return false;
+      if (state.rvol15Only) {
+        const rv = Number(r.rvol_ratio);
+        if (!Number.isFinite(rv) || rv < 1.5) return false;
+      }
       if (state.rsHighOnly) {
         const symKey = String(r.symbol || "").toUpperCase();
         const rsMap = state.sectorMeta && state.sectorMeta.rsMap;
@@ -1581,6 +1586,23 @@
     wireAlertButtons(host);
   }
 
+  function renderTcRegimeStrip() {
+    const el = document.getElementById("tcRegimeStrip");
+    if (!el) return;
+    const mr = state.summary && state.summary.market_regime;
+    if (!mr || !mr.regime) {
+      el.classList.add("hidden");
+      return;
+    }
+    const ok = Boolean(mr.above_sma20);
+    el.style.background = ok ? "rgba(34,197,94,0.14)" : "rgba(245,158,11,0.16)";
+    el.style.color = ok ? "#15803d" : "#b45309";
+    el.style.borderColor = ok ? "#16a34a" : "#d97706";
+    const meta = `Nifty50 ${fmtNum(mr.close)} · SMA20 ${fmtNum(mr.sma20)}${mr.sma50 != null ? ` · SMA50 ${fmtNum(mr.sma50)}` : ""} · Hist. 5b WR: ${ok ? "56.1% (+0.23R)" : "lower in weak regime"}`;
+    el.innerHTML = `<span>${ok ? "&#9989;" : "&#9888;"} ${esc(mr.label || mr.regime)}</span><span class="mono-num" style="font-weight:600;font-size:11px;opacity:0.9;">${esc(meta)}</span>`;
+    el.classList.remove("hidden");
+  }
+
   function renderEarlyEntryStrip() {
     const host = document.getElementById("earlyEntryStrip");
     if (!host) return;
@@ -1638,6 +1660,7 @@
     renderTopAndHero();
     renderSectorStrip();
     renderDailyRoutineCard();
+    renderTcRegimeStrip();
     renderEarlyEntryStrip();
     renderKpis(breakouts, watchlist, tfData.evaluated ?? 0);
     syncUrlState(Boolean(state._pushUrlNext));
@@ -4723,6 +4746,11 @@
       syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
       renderTables();
     });
+    document.getElementById("rvol15OnlyToggle")?.addEventListener("click", () => {
+      state.rvol15Only = !state.rvol15Only;
+      syncChipBtn("rvol15OnlyToggle", state.rvol15Only);
+      renderTables();
+    });
     function syncAllFilterChips() {
       syncChipBtn("tightOnlyToggle", state.tightOnly);
       syncChipBtn("dryVolOnlyToggle", state.dryVolOnly);
@@ -4734,6 +4762,7 @@
       syncChipBtn("multiTfOnlyToggle", state.multiTfOnly);
       syncChipBtn("closestOnlyToggle", state.closestOnly);
       syncChipBtn("fromCoilOnlyToggle", state.fromCoilOnly);
+      syncChipBtn("rvol15OnlyToggle", state.rvol15Only);
       syncChipBtn("reentryOnlyToggle", state.reentryOnly);
       const bestBtn = document.getElementById("bestSetupsBtn");
       if (bestBtn) {
@@ -4794,6 +4823,7 @@
       state.multiTfOnly = false;
       state.closestOnly = false;
       state.fromCoilOnly = false;
+      state.rvol15Only = false;
       state.reentryOnly = false;
       state.bestSetups = false;
       state.sectorFilter = "ALL";
