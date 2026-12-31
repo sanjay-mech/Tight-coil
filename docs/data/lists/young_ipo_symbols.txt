@@ -1,4 +1,4 @@
-# Young IPO NSE EQ symbols (listed last 365d) refreshed from https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv at 2026-12-30 09:58:36 IST
+# Young IPO NSE EQ symbols (listed last 365d) refreshed from https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv at 2026-12-31 09:47:21 IST
 3BBLACKBIO
 AARNAV
 AASTHA
@@ -128,7 +128,6 @@ GAUDIUMIVF
 GERMAN
 GICL
 GKB
-GKSL
 GLASSWALL
 GNRL
 GOODYEAR
@@ -195,7 +194,6 @@ KOTIC
 KOTYARK
 KOVAI
 KPL
-KRISHNADEF
 KSE
 KUSUMGAR
 KWIL
@@ -293,7 +291,6 @@ RSL
 RUNWALENTR
 SAB
 SAHLIBHFI
-SAICAPI
 SAIPARENT
 SAMBANDAM
 SAPPL
