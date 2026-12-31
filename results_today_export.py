@@ -43,7 +43,14 @@ DEFAULT_TELEGRAM_STATUS_PATH = DATA_DIR / "telegram_status.json"
 RESULTS_SITE_URL = "https://sanjay-mech.github.io/Tight-coil/?view=results"
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
-RESULT_KW_RE = re.compile(r"(financial\s+result|quarterly\s+result|unaudited\s+result|audited\s+result|outcome\s+of\s+board\s+meeting|earnings)", re.I)
+RESULT_KW_RE = re.compile(
+    r"(financial\s+result|quarterly\s+result|unaudited\s+result|audited\s+result|earnings|statement\s+of\s+profit|\bq[1-4]\s*fy\s*\d{2,4}\b)",
+    re.I,
+)
+NON_RESULT_RE = re.compile(
+    r"(appointment\s+of|resignation\s+of|compliance\s+officer|company\s+secretary|change\s+in\s+auditor|trading\s+window|esop|allotment)",
+    re.I,
+)
 
 
 def _load_json(path: Path, default: Any = None) -> Any:
@@ -251,7 +258,10 @@ def _collect_result_candidates(
         sym = str(it.get("symbol") or "").strip().upper()
         subj = str(it.get("subject") or "")
         desc = str(it.get("description") or it.get("summary") or "")
-        if not sym or not RESULT_KW_RE.search(f"{subj} {desc}"):
+        combined_txt = f"{subj} {desc}"
+        if not sym or not RESULT_KW_RE.search(combined_txt):
+            continue
+        if NON_RESULT_RE.search(combined_txt) and not re.search(r"(financial\s+result|quarterly\s+result|unaudited\s+result|audited\s+result|earnings)", combined_txt, re.I):
             continue
         t_iso = str(it.get("an_dt") or it.get("date") or "")
         t_raw = str(it.get("time_ist") or t_iso)

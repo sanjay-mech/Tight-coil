@@ -100,7 +100,16 @@ def test_real_grouped_events_and_an_dt_news_schema(tmp_path):
                     "description": "Financial Results approved",
                     "url": "https://nsearchives.nseindia.in/corporate/LASER.pdf",
                     "sentiment": "Neutral",
-                }
+                },
+                {
+                    "symbol": "NOISECO",
+                    "an_dt": "2026-12-31 17:00:00",
+                    "time_ist": "31 Dec 2026, 05:00 PM IST",
+                    "subject": "Outcome of Board Meeting",
+                    "description": "Appointment of Mr. X as Compliance Officer",
+                    "url": "https://nsearchives.nseindia.in/corporate/NOISE.pdf",
+                    "sentiment": "Negative",
+                },
             ]
         }
     }), encoding="utf-8")
@@ -118,5 +127,6 @@ def test_real_grouped_events_and_an_dt_news_schema(tmp_path):
     by_sym = {r["symbol"]: r for r in res["rows"]}
     assert "HEGAM" in by_sym
     assert "LASERPOWER" in by_sym
+    assert "NOISECO" not in by_sym
     assert by_sym["LASERPOWER"]["pdf_url"] == "https://nsearchives.nseindia.in/corporate/LASER.pdf"
     assert by_sym["LASERPOWER"]["result_date"] == "2026-12-31"
