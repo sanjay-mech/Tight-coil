@@ -81,7 +81,7 @@
         <div class="rt-header">
           <div>
             <h2 class="rt-title">Results &amp; Market Reaction</h2>
-            <p class="rt-sub">Stocks that announced results today &amp; last ${d.lookback_days || 4} days — verdict (Sales/PAT YoY or filing sentiment) + real price reaction.</p>
+            <p class="rt-sub">Stocks that announced results today &amp; last ${d.lookback_days || 7} days — verdict (Sales/PAT YoY or filing sentiment) + real price reaction.</p>
           </div>
           <div class="rt-meta">
             <div>Updated: ${esc(d.generated_at_ist || "—")}</div>
@@ -100,7 +100,7 @@
 
         <div class="bfno-subtabs">
           <button type="button" class="bfno-subtab ${state.scope === "today" ? "active" : ""}" data-rt-scope="today">Today (${c.today || 0})</button>
-          <button type="button" class="bfno-subtab ${state.scope === "all" ? "active" : ""}" data-rt-scope="all">Last ${d.lookback_days || 4} Days (${c.total || 0})</button>
+          <button type="button" class="bfno-subtab ${state.scope === "all" ? "active" : ""}" data-rt-scope="all">Last ${d.lookback_days || 7} Days (${c.total || 0})</button>
         </div>
 
         <div class="rt-filters">

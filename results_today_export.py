@@ -204,7 +204,7 @@ def _collect_result_candidates(
     events_data: Dict[str, Any],
     news_data: Dict[str, Any],
     today: dt.date,
-    lookback_days: int = 4,
+    lookback_days: int = 7,
 ) -> Dict[str, Dict[str, Any]]:
     """Collect unique symbols with result dates or result filings in [today-lookback_days .. today]."""
     cutoff = today - dt.timedelta(days=lookback_days)
@@ -302,7 +302,7 @@ def export_results_today(
     fno_list_path: Path = DEFAULT_FNO_LIST,
     out_path: Path = DEFAULT_OUT_PATH,
     ref_date: Optional[dt.date] = None,
-    lookback_days: int = 4,
+    lookback_days: int = 7,
 ) -> Dict[str, Any]:
     now_ist = dt.datetime.now(IST)
     today = ref_date or now_ist.date()
