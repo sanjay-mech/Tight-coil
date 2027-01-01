@@ -1352,6 +1352,49 @@
 
     // Custom trade plan override (e.g. Bearish F&O PE Entry / Stop / Target)
     const tp = opts.tradePlan;
+    // Resolve frozen breakout plan when price already broke a prior base high and rolling eval.breakout_level drifted up
+    const resolveFrozenPlan = (evObj, bArr) => {
+      if (!evObj || evObj.passed_required || !Array.isArray(bArr) || bArr.length < 24) return null;
+      const evEntry = Number(evObj.breakout_level);
+      if (!Number.isFinite(evEntry) || evEntry <= 0) return null;
+      const curClose = Number(bArr[bArr.length - 1].close);
+      const startK = Math.max(20, bArr.length - 12);
+      const endK = bArr.length - 2;
+      for (let k = startK; k <= endK; k += 1) {
+        let prevHi = -Infinity;
+        for (let j = k - 20; j < k; j += 1) {
+          const hj = Number(bArr[j].high);
+          if (Number.isFinite(hj) && hj > prevHi) prevHi = hj;
+        }
+        if (!(prevHi > 0)) continue;
+        const barClose = Number(bArr[k].close);
+        const priorClose = Number(bArr[k - 1].close);
+        // First close above flat 20-bar base high, held on current bar, while rolling breakout_level drifted >2% higher
+        if (priorClose <= prevHi && barClose > prevHi && curClose >= prevHi * 0.99 && evEntry > prevHi * 1.02) {
+          const evStop = Number(evObj.stop);
+          let stopVal = Number.isFinite(evStop) && evStop > 0 && evStop < prevHi ? evStop : NaN;
+          if (!Number.isFinite(stopVal)) {
+            let minLo = Infinity;
+            for (let j = Math.max(0, k - 5); j <= k; j += 1) {
+              const lj = Number(bArr[j].low);
+              if (Number.isFinite(lj) && lj < minLo) minLo = lj;
+            }
+            stopVal = Number.isFinite(minLo) && minLo < prevHi ? minLo : prevHi * 0.97;
+          }
+          const riskPs = Math.max(prevHi - stopVal, prevHi * 0.005);
+          return {
+            entry: prevHi,
+            stop: stopVal,
+            target2r: prevHi + 2 * riskPs,
+            target3r: prevHi + 3 * riskPs,
+            anchorIdx: k,
+            label: "Breakout",
+          };
+        }
+      }
+      return null;
+    };
+    const frozen = (!tp && ev) ? resolveFrozenPlan(ev, bars) : null;
     if (tp && Number.isFinite(Number(tp.entry)) && Number(tp.entry) > 0 && bars && bars.length >= 2) {
       const entry = Number(tp.entry);
       const stop = Number(tp.stop);
@@ -1385,12 +1428,12 @@
         mkLevel(target, pal.target2r, tp.targetLabel || "Target", true, [6, 4], 1.6, "right", pal.isLight ? "#ffffff" : "#171716");
       }
     } else if (ev && bars && bars.length >= 2) {
-      // Shaded Risk/Reward zones spanning right ~22% of visible bars
-      const entry = Number(ev.breakout_level);
-      const stop = Number(ev.stop);
-      const t2 = Number(ev.target_2r);
-      const t3 = Number(ev.target_3r);
-      const anchorIdx = Math.max(0, bars.length - 14);
+      // Shaded Risk/Reward zones (frozen to original breakout bar if price already moved past base)
+      const entry = frozen ? frozen.entry : Number(ev.breakout_level);
+      const stop = frozen ? frozen.stop : Number(ev.stop);
+      const t2 = frozen ? frozen.target2r : Number(ev.target_2r);
+      const t3 = frozen ? frozen.target3r : Number(ev.target_3r);
+      const anchorIdx = frozen ? frozen.anchorIdx : Math.max(0, bars.length - 14);
       const anchorTs = bars[anchorIdx].timestamp;
       const endTs = bars[bars.length - 1].timestamp;
       if (opts.showLevels && Number.isFinite(entry) && Number.isFinite(stop) && entry > 0 && stop > 0) {
@@ -1415,20 +1458,24 @@
     }
 
     if (!tp && opts.showLevels && ev) {
-      if (Number.isFinite(Number(ev.breakout_level))) {
-        mkLevel(ev.breakout_level, pal.trigger, "Trigger", true, [6, 4], 1.8, "right", "#171716");
+      const lvlEntry = frozen ? frozen.entry : Number(ev.breakout_level);
+      const lvlStop = frozen ? frozen.stop : Number(ev.stop);
+      if (Number.isFinite(lvlEntry)) {
+        mkLevel(lvlEntry, pal.trigger, frozen ? frozen.label : "Trigger", true, [6, 4], 1.8, "right", "#171716");
       }
-      if (Number.isFinite(Number(ev.stop))) {
-        mkLevel(ev.stop, pal.stop, "Stop", true, [3, 3], 1.4, "right", "#ffffff");
+      if (Number.isFinite(lvlStop)) {
+        mkLevel(lvlStop, pal.stop, "Stop", true, [3, 3], 1.4, "right", "#ffffff");
       }
     }
 
     if (!tp && opts.showTargets && ev) {
-      if (Number.isFinite(Number(ev.target_2r))) {
-        mkLevel(ev.target_2r, pal.target2r, "2R", true, [6, 4], 1.4, "right", pal.isLight ? "#ffffff" : "#171716");
+      const lvlT2 = frozen ? frozen.target2r : Number(ev.target_2r);
+      const lvlT3 = frozen ? frozen.target3r : Number(ev.target_3r);
+      if (Number.isFinite(lvlT2)) {
+        mkLevel(lvlT2, pal.target2r, "2R", true, [6, 4], 1.4, "right", pal.isLight ? "#ffffff" : "#171716");
       }
-      if (Number.isFinite(Number(ev.target_3r))) {
-        mkLevel(ev.target_3r, pal.target3r, "3R", true, [3, 3], 1.3, "right", "#171716");
+      if (Number.isFinite(lvlT3)) {
+        mkLevel(lvlT3, pal.target3r, "3R", true, [3, 3], 1.3, "right", "#171716");
       }
     }
 
