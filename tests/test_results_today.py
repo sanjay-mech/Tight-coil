@@ -130,3 +130,36 @@ def test_real_grouped_events_and_an_dt_news_schema(tmp_path):
     assert "NOISECO" not in by_sym
     assert by_sym["LASERPOWER"]["pdf_url"] == "https://nsearchives.nseindia.in/corporate/LASER.pdf"
     assert by_sym["LASERPOWER"]["result_date"] == "2026-12-31"
+
+
+def test_phase1_excludes_newspaper_clarification_and_exports_upcoming(tmp_path):
+    today = dt.date(2027, 1, 1)
+    ev = tmp_path / "events.json"
+    ev.write_text(json.dumps({
+        "groups": [
+            {"date": "2027-01-07", "events": [{"symbol": "ANANDRATHI", "type": "results", "date": "2027-01-07", "is_fno": True}]},
+            {"date": "2027-01-02", "events": [{"symbol": "GUJVICTORY", "type": "results", "date": "2027-01-02", "is_fno": False}]},
+            {"date": "2027-01-25", "events": [{"symbol": "FAROUT", "type": "results", "date": "2027-01-25"}]},
+        ]
+    }), encoding="utf-8")
+    nw = tmp_path / "news.json"
+    nw.write_text(json.dumps({
+        "tabs": {
+            "ipos": [
+                {"symbol": "INTEGRIS", "an_dt": "2027-01-01 10:00:00", "subject": "Clarification - Financial Results", "description": "Clarification"},
+                {"symbol": "MONOMARK", "an_dt": "2026-12-31 18:00:00", "subject": "Copy of Newspaper Publication", "description": "Financial results published"},
+            ]
+        }
+    }), encoding="utf-8")
+    fdir = tmp_path / "fund"
+    fdir.mkdir()
+    fno = tmp_path / "fno.txt"
+    fno.write_text("ANANDRATHI\n", encoding="utf-8")
+    res = rte.export_results_today(
+        events_path=ev, news_path=nw, fund_dir=fdir, cache_dir=tmp_path / "nocache",
+        fno_list_path=fno, out_path=tmp_path / "out.json", ref_date=today,
+    )
+    assert res["counts"]["total"] == 0
+    assert res["counts"]["upcoming"] == 2
+    assert res["counts"]["upcoming_fno"] == 1
+    assert [u["symbol"] for u in res["upcoming"]] == ["GUJVICTORY", "ANANDRATHI"]

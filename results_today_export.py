@@ -48,7 +48,7 @@ RESULT_KW_RE = re.compile(
     re.I,
 )
 NON_RESULT_RE = re.compile(
-    r"(appointment\s+of|resignation\s+of|compliance\s+officer|company\s+secretary|change\s+in\s+auditor|trading\s+window|esop|allotment)",
+    r"(appointment\s+of|resignation\s+of|compliance\s+officer|company\s+secretary|change\s+in\s+auditor|trading\s+window|esop|allotment|newspaper\s+publication|clarification)",
     re.I,
 )
 
@@ -261,8 +261,14 @@ def _collect_result_candidates(
         combined_txt = f"{subj} {desc}"
         if not sym or not RESULT_KW_RE.search(combined_txt):
             continue
-        if NON_RESULT_RE.search(combined_txt) and not re.search(r"(financial\s+result|quarterly\s+result|unaudited\s+result|audited\s+result|earnings)", combined_txt, re.I):
-            continue
+        if NON_RESULT_RE.search(combined_txt):
+            # Always skip newspaper publication & clarification boilerplate; skip other non-result filings unless they declare results
+            if re.search(r"(newspaper\s+publication|clarification)", combined_txt, re.I) or not re.search(
+                r"(financial\s+result|quarterly\s+result|unaudited\s+result|audited\s+result|earnings)",
+                combined_txt,
+                re.I,
+            ):
+                continue
         t_iso = str(it.get("an_dt") or it.get("date") or "")
         t_raw = str(it.get("time_ist") or t_iso)
         d_str = (t_iso or t_raw)[:10]
@@ -294,6 +300,48 @@ def _collect_result_candidates(
     return found
 
 
+def _collect_upcoming_results(
+    events_data: Dict[str, Any],
+    fno_set: set[str],
+    today: dt.date,
+    days_ahead: int = 14,
+) -> List[Dict[str, Any]]:
+    """Collect scheduled upcoming results in (today .. today+days_ahead] from events.json."""
+    end_dt = today + dt.timedelta(days=days_ahead)
+    ev_items: List[Dict[str, Any]] = []
+    if isinstance((events_data or {}).get("events"), list):
+        ev_items.extend(events_data["events"])
+    for grp in ((events_data or {}).get("groups") or []):
+        if isinstance(grp, dict) and isinstance(grp.get("events"), list):
+            ev_items.extend(grp["events"])
+    seen: set[Tuple[str, str]] = set()
+    out: List[Dict[str, Any]] = []
+    for ev in ev_items:
+        if not isinstance(ev, dict):
+            continue
+        if str(ev.get("type") or "").lower() != "results":
+            continue
+        sym = str(ev.get("symbol") or "").strip().upper()
+        d_str = str(ev.get("date") or "")[:10]
+        if not sym or not d_str or (sym, d_str) in seen:
+            continue
+        try:
+            ed = dt.date.fromisoformat(d_str)
+        except ValueError:
+            continue
+        if today < ed <= end_dt:
+            seen.add((sym, d_str))
+            out.append({
+                "symbol": sym,
+                "date": d_str,
+                "days_left": (ed - today).days,
+                "is_fno": bool(ev.get("is_fno") or sym in fno_set),
+                "note": str(ev.get("note") or "Board meeting / financial results"),
+            })
+    out.sort(key=lambda r: (r["date"], 0 if r["is_fno"] else 1, r["symbol"]))
+    return out
+
+
 def export_results_today(
     events_path: Path = DEFAULT_EVENTS_PATH,
     news_path: Path = DEFAULT_NEWS_PATH,
@@ -312,6 +360,7 @@ def export_results_today(
     news_data = _load_json(news_path, {}) or {}
     fno_set = _load_fno_set(fno_list_path)
     candidates = _collect_result_candidates(events_data, news_data, today, lookback_days=lookback_days)
+    upcoming = _collect_upcoming_results(events_data, fno_set, today, days_ahead=14)
 
     rows: List[Dict[str, Any]] = []
     for sym, info in candidates.items():
@@ -364,6 +413,8 @@ def export_results_today(
         "Pending": sum(1 for r in rows if r["verdict"] == "Pending"),
         "fno": sum(1 for r in rows if r["is_fno"]),
         "big_reaction": sum(1 for r in rows if r["big_reaction"]),
+        "upcoming": len(upcoming),
+        "upcoming_fno": sum(1 for u in upcoming if u["is_fno"]),
     }
 
     payload = {
@@ -372,6 +423,7 @@ def export_results_today(
         "lookback_days": lookback_days,
         "counts": counts,
         "rows": rows,
+        "upcoming": upcoming,
         "disclaimer": "Education only, not investment advice, not SEBI-registered.",
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)

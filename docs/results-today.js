@@ -94,9 +94,21 @@
           <div class="rt-kpi"><div class="rt-kpi-lbl">Strong</div><div class="rt-kpi-val">${c.Strong || 0}</div></div>
           <div class="rt-kpi"><div class="rt-kpi-lbl">Mixed</div><div class="rt-kpi-val">${c.Mixed || 0}</div></div>
           <div class="rt-kpi"><div class="rt-kpi-lbl">Weak</div><div class="rt-kpi-val">${c.Weak || 0}</div></div>
-          <div class="rt-kpi"><div class="rt-kpi-lbl">Pending</div><div class="rt-kpi-val">${c.Pending || 0}</div></div>
+          <div class="rt-kpi"><div class="rt-kpi-lbl">Upcoming 14d</div><div class="rt-kpi-val">${c.upcoming || (d.upcoming || []).length}</div></div>
           <div class="rt-kpi"><div class="rt-kpi-lbl">Big Move (&ge;4%)</div><div class="rt-kpi-val">${c.big_reaction || 0}</div></div>
         </div>
+
+        ${Array.isArray(d.upcoming) && d.upcoming.length ? `
+          <div class="rt-filters" style="flex-wrap:wrap;gap:6px 10px;align-items:center;">
+            <strong style="font-size:12px;">&#128197; Upcoming Results (Next 14d${c.upcoming_fno ? ` &middot; ${c.upcoming_fno} F&amp;O` : ""}):</strong>
+            ${d.upcoming.slice(0, 12).map((u) => `
+              <button type="button" class="press bfno-pill ${u.is_fno ? "bfno-pill-blue" : ""}" data-rt-sym="${esc(u.symbol)}" title="${esc(u.note || "Scheduled results")} (${esc(u.date)})">
+                <strong>${esc(u.symbol)}</strong>${u.is_fno ? " F&amp;O" : ""} &middot; ${esc(String(u.date || "").slice(5))}
+              </button>
+            `).join("")}
+            ${d.upcoming.length > 12 ? `<span class="bfno-mono" style="font-size:11px;color:var(--ink-3);">+${d.upcoming.length - 12} more</span>` : ""}
+          </div>
+        ` : ""}
 
         <div class="bfno-subtabs">
           <button type="button" class="bfno-subtab ${state.scope === "today" ? "active" : ""}" data-rt-scope="today">Today (${c.today || 0})</button>
