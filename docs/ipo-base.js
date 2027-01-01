@@ -1275,6 +1275,7 @@
                     ${vduVal != null ? `<span class="ipob-pill ${vduVal <= 50 ? "ipob-pill-mint" : "ipob-pill-eod"}" title="Today's volume vs prior 10d avg">VDU ${vduVal}%</span>` : ""}
                     ${rsVal != null ? `<span class="ipob-pill ${rsVal >= 0 ? "ipob-pill-mint" : "ipob-pill-risk"}" title="Return vs Nifty 50 since first bar">RS ${rsVal >= 0 ? "+" : ""}${fmtNum(rsVal, 1)}%</span>` : ""}
                     ${r.golden_zone ? `<span class="ipob-pill ipob-pill-warn" title="Fib 0.5–0.618 Golden Zone bounce (${r.fib_618 ?? "—"}–${r.fib_50 ?? "—"})">&#10024; ${esc(r.golden_zone_label || "Golden Zone")}</span>` : ""}
+                    ${r.uturn_status === "Triggered" || r.uturn_status === "Ready" ? `<span class="ipob-pill ipob-pill-conf" title="IPO U-turn ${esc(r.uturn_status)} (broke listing low, reclaimed EMA10/20)">&#8634; U-turn</span>` : ""}
                     ${r.low_liquidity ? `<span class="ipob-pill ipob-pill-warn" title="Avg turnover ${turnCr != null ? fmtNum(turnCr, 1) : "—"} Cr">Low Liq</span>` : ""}
                     ${r.near_circuit ? `<span class="ipob-pill ipob-pill-risk">${esc(r.near_circuit)}</span>` : ""}
                     ${(r.chase_warning || r.gap_chase_warning) ? `<span class="ipob-pill ipob-pill-risk">${r.gap_chase_warning ? "Gap Risk" : "Chase Risk"}</span>` : ""}
@@ -1367,6 +1368,61 @@
             </tbody>
           </table>
         </div>
+      </div>
+    `;
+  }
+
+  function renderUturnTab() {
+    const uRows = (state.summary && state.summary.uturn_rows) || [];
+    const cu = (state.summary && state.summary.counts_uturn) || {};
+    return `
+      <div class="ipob-card" style="margin-bottom:12px;">
+        <div class="ipob-hp-head">
+          <strong>&#8634; IPO U-turn Setups (Priority 2 &middot; L &rarr; Q &rarr; B)</strong>
+          <span class="ipob-mono" style="font-size:11.5px;color:var(--ink-3);">Triggered: ${cu.Triggered || 0} &middot; Ready: ${cu.Ready || 0} &middot; Watch: ${cu.Watch || 0}</span>
+        </div>
+        <div style="font-size:12px;color:var(--ink-3);margin:4px 0 10px;">
+          10-year rule: Broke listing-day low (L) in 40d &rarr; Day 11+ reclaim &gt; L / EMA10 / EMA20 &rarr; 3d tight &le;6%, candle &le;4%, Vol &le;40%, &ge;&#8377;10Cr. <strong>SL -3.0%</strong> &middot; <strong>Exit 100% on first close &lt; EMA10</strong> (skip &gt;+5% gap).
+        </div>
+        ${uRows.length ? `
+          <div class="ipob-hp-grid">
+            ${uRows.map((u) => {
+              const isTrig = u.uturn_status === "Triggered";
+              const isReady = u.uturn_status === "Ready";
+              return `
+                <div class="ipob-hp-card ${isTrig ? "is-trig" : isReady ? "is-ready" : ""}" role="button" tabindex="0" data-sym="${esc(u.symbol)}">
+                  <div class="ipob-hp-top">
+                    <span style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                      <strong>${esc(u.symbol)}</strong>
+                      <span class="ipob-pill ${isTrig ? "ipob-pill-triggered" : isReady ? "ipob-pill-ready" : "ipob-pill-day"}">${esc(u.uturn_status)}</span>
+                      ${u.gap_skip ? `<span class="ipob-pill ipob-pill-risk">Skip Gap +${fmtNum(u.gap_pct, 1)}%</span>` : ""}
+                    </span>
+                    <span class="ipob-pill ipob-pill-day">${esc(u.day_badge || "")}</span>
+                  </div>
+                  <div class="ipob-hp-meta">
+                    <span class="ipob-pill" title="Listing low broken on ${esc(u.broke_low_date || "—")}">L ${fmtNum(u.listing_low)}</span>
+                    <span class="ipob-pill ${u.tight_3d_pct <= 6 ? "ipob-pill-mint" : ""}">3d ${fmtNum(u.tight_3d_pct, 1)}%</span>
+                    <span class="ipob-pill ${u.last_candle_pct <= 4 ? "ipob-pill-mint" : ""}">Cdl ${fmtNum(u.last_candle_pct, 1)}%</span>
+                    <span class="ipob-pill ${u.vol_pct_avg <= 40 ? "ipob-pill-mint" : ""}">Vol ${Math.round(u.vol_pct_avg || 0)}%</span>
+                    ${u.low_liquidity ? `<span class="ipob-pill ipob-pill-warn">Low Liq</span>` : ""}
+                    ${u.rs_vs_nifty_pct != null ? `<span class="ipob-pill ${u.rs_vs_nifty_pct >= 0 ? "ipob-pill-mint" : "ipob-pill-risk"}">RS ${u.rs_vs_nifty_pct >= 0 ? "+" : ""}${fmtNum(u.rs_vs_nifty_pct, 1)}%</span>` : ""}
+                  </div>
+                  <div class="ipob-hp-nums ipob-mono">
+                    <span>Close ${fmtNum(u.close)}</span>
+                    <span>&#8377;${fmtNum(u.avg_turnover_cr, 1)}Cr</span>
+                    ${u.ema10 != null ? `<span>E10 ${fmtNum(u.ema10)}</span>` : ""}
+                  </div>
+                  ${u.entry != null ? `
+                    <div class="ipob-hp-trade ipob-mono">
+                      <span>E ${fmtNum(u.entry)}</span>
+                      <span>SL ${fmtNum(u.stop)} (-3%)</span>
+                      <span>Trail &lt;E10</span>
+                    </div>
+                  ` : ""}
+                </div>`;
+            }).join("")}
+          </div>
+        ` : `<div style="color:var(--ink-3);font-size:12.5px;">No IPO U-turn candidates yet — fresh setups will appear after the next Update site run.</div>`}
       </div>
     `;
   }
@@ -1870,6 +1926,7 @@
 
         <div class="ipob-subtabs">
           <button type="button" class="ipob-subtab ${state.activeTab === "scanner" ? "active" : ""}" data-tab="scanner">Base Scanner (${state.summary.universe_count || 0})</button>
+          <button type="button" class="ipob-subtab ${state.activeTab === "uturn" ? "active" : ""}" data-tab="uturn">U-turn (${(state.summary.uturn_rows || []).length})</button>
           <button type="button" class="ipob-subtab ${state.activeTab === "lists" ? "active" : ""}" data-tab="lists">Young IPO Lists (${listCounts})</button>
           <button type="button" class="ipob-subtab ${state.activeTab === "backtest" ? "active" : ""}" data-tab="backtest">Backtest (${(state.summary.backtest_signals || []).length})</button>
           <button type="button" class="ipob-subtab ${state.activeTab === "how" ? "active" : ""}" data-tab="how">How this works</button>
@@ -1907,7 +1964,9 @@
 
         ${state.activeTab === "scanner"
           ? renderScannerTab()
-          : state.activeTab === "lists"
+          : state.activeTab === "uturn"
+            ? renderUturnTab()
+            : state.activeTab === "lists"
             ? renderIpoListsSection()
             : state.activeTab === "backtest"
               ? renderBacktestTab()

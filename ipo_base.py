@@ -516,6 +516,161 @@ def detect_golden_zone(bars: List[Dict[str, Any]]) -> Dict[str, Any]:
     return empty
 
 
+def _ema_last(values: List[float], period: int) -> Optional[float]:
+    if len(values) < period:
+        return None
+    k = 2.0 / (period + 1)
+    ema = sum(values[:period]) / period
+    for v in values[period:]:
+        ema = v * k + ema * (1.0 - k)
+    return ema
+
+
+def detect_ipo_uturn(
+    symbol: str,
+    bars: List[Dict[str, Any]],
+    min_turnover_cr: float = 10.0,
+) -> Optional[Dict[str, Any]]:
+    """Detect Priority-2 IPO U-turn setup (10-year test rules).
+
+    1. Broke listing-day low (L) within first 40 sessions.
+    2. Day 11 or later: close back above listing-day low, EMA10, and EMA20.
+    3. Tight zone (Q): last 3 days range <= 6%, last candle range <= 4%,
+       volume <= 40% of avg volume since listing, avg turnover >= Rs 10 Cr/day.
+    4. Triggered when current bar crosses prior bar's 3-day tight high (skip >5% gap up).
+       SL = -3.0% below entry; exit rule = 100% on first daily close < EMA10.
+    """
+    if not bars or len(bars) < 11:
+        return None
+    listing_low = float(bars[0]["low"])
+    if listing_low <= 0:
+        return None
+    first_40 = bars[1 : min(len(bars), 41)]
+    broke_bar = next((x for x in first_40 if float(x["low"]) < listing_low), None)
+    if broke_bar is None:
+        return None
+    broke_date = str(broke_bar["date"])[:10]
+
+    closes = [float(x["close"]) for x in bars]
+    ema10 = _ema_last(closes, 10)
+    ema20 = _ema_last(closes, 20) if len(closes) >= 20 else _ema_last(closes, min(len(closes), 15))
+    curr = bars[-1]
+    c_close = float(curr["close"])
+    c_open = float(curr["open"])
+    c_high = float(curr["high"])
+
+    t_pool = bars[1:][-10:]
+    avg_turn_cr = (
+        sum(float(x["close"]) * float(x.get("volume") or 0.0) for x in t_pool) / len(t_pool) / 1e7
+        if t_pool else 0.0
+    )
+    low_liq = avg_turn_cr < min_turnover_cr
+
+    def _avg_vol_excl_d1(sub: List[Dict[str, Any]]) -> float:
+        pool = sub[1:] if len(sub) >= 3 else sub
+        vs = [float(x.get("volume") or 0.0) for x in pool if float(x.get("volume") or 0.0) > 0]
+        return (sum(vs) / len(vs)) if vs else 0.0
+
+    def _is_tight_q(idx: int) -> Tuple[bool, float, float, float, float, float]:
+        if idx < 2:
+            return False, 0.0, 0.0, 0.0, 0.0, 0.0
+        win = bars[idx - 2 : idx + 1]
+        t_hi = max(float(x["high"]) for x in win)
+        t_lo = min(float(x["low"]) for x in win)
+        t3_pct = ((t_hi - t_lo) / t_lo * 100.0) if t_lo > 0 else 999.0
+        b_i = bars[idx]
+        c_pct = ((float(b_i["high"]) - float(b_i["low"])) / float(b_i["low"]) * 100.0) if float(b_i["low"]) > 0 else 999.0
+        avg_v = _avg_vol_excl_d1(bars[: idx + 1])
+        v_pct = (float(b_i.get("volume") or 0.0) / avg_v * 100.0) if avg_v > 0 else 999.0
+        c_sub = closes[: idx + 1]
+        e10_i = _ema_last(c_sub, 10)
+        e20_i = _ema_last(c_sub, 20) if len(c_sub) >= 20 else _ema_last(c_sub, min(len(c_sub), 15))
+        reclaimed = (
+            float(b_i["close"]) > listing_low
+            and (e10_i is not None and float(b_i["close"]) > e10_i)
+            and (e20_i is not None and float(b_i["close"]) > e20_i)
+        )
+        ok = reclaimed and (t3_pct <= 6.0) and (c_pct <= 4.0) and (v_pct <= 40.0)
+        return ok, t_hi, t_lo, t3_pct, c_pct, v_pct
+
+    prev_ok, p_hi, p_lo, p_t3, p_c, p_v = _is_tight_q(len(bars) - 2)
+    if prev_ok and (c_close > p_hi or (c_high > p_hi and c_close > float(bars[-2]["close"]))):
+        entry = round(p_hi, 2)
+        stop = round(entry * 0.97, 2)
+        gap_pct = round((c_open - entry) / entry * 100.0, 2) if entry > 0 else 0.0
+        return {
+            "symbol": symbol,
+            "uturn_status": "Triggered",
+            "date": str(curr["date"])[:10],
+            "age_sessions": len(bars),
+            "day_badge": f"Day {len(bars)}",
+            "broke_low_date": broke_date,
+            "listing_low": round(listing_low, 2),
+            "close": round(c_close, 2),
+            "entry": entry,
+            "stop": stop,
+            "ema10": round(ema10, 2) if ema10 is not None else None,
+            "tight_3d_pct": round(p_t3, 2),
+            "last_candle_pct": round(p_c, 2),
+            "vol_pct_avg": round(p_v, 1),
+            "avg_turnover_cr": round(avg_turn_cr, 2),
+            "low_liquidity": low_liq,
+            "gap_skip": bool(gap_pct > 5.0),
+            "gap_pct": gap_pct,
+            "exit_rule": "100% exit on first close < 10 EMA",
+        }
+
+    cur_ok, t_hi, t_lo, t3_pct, c_pct, v_pct = _is_tight_q(len(bars) - 1)
+    if cur_ok:
+        entry = round(t_hi, 2)
+        stop = round(entry * 0.97, 2)
+        return {
+            "symbol": symbol,
+            "uturn_status": "Ready",
+            "date": str(curr["date"])[:10],
+            "age_sessions": len(bars),
+            "day_badge": f"Day {len(bars)}",
+            "broke_low_date": broke_date,
+            "listing_low": round(listing_low, 2),
+            "close": round(c_close, 2),
+            "entry": entry,
+            "stop": stop,
+            "ema10": round(ema10, 2) if ema10 is not None else None,
+            "tight_3d_pct": round(t3_pct, 2),
+            "last_candle_pct": round(c_pct, 2),
+            "vol_pct_avg": round(v_pct, 1),
+            "avg_turnover_cr": round(avg_turn_cr, 2),
+            "low_liquidity": low_liq,
+            "gap_skip": False,
+            "gap_pct": 0.0,
+            "exit_rule": "100% exit on first close < 10 EMA",
+        }
+
+    if c_close > listing_low:
+        return {
+            "symbol": symbol,
+            "uturn_status": "Watch",
+            "date": str(curr["date"])[:10],
+            "age_sessions": len(bars),
+            "day_badge": f"Day {len(bars)}",
+            "broke_low_date": broke_date,
+            "listing_low": round(listing_low, 2),
+            "close": round(c_close, 2),
+            "entry": round(t_hi, 2) if len(bars) >= 3 else None,
+            "stop": round(t_hi * 0.97, 2) if len(bars) >= 3 else None,
+            "ema10": round(ema10, 2) if ema10 is not None else None,
+            "tight_3d_pct": round(t3_pct, 2),
+            "last_candle_pct": round(c_pct, 2),
+            "vol_pct_avg": round(v_pct, 1),
+            "avg_turnover_cr": round(avg_turn_cr, 2),
+            "low_liquidity": low_liq,
+            "gap_skip": False,
+            "gap_pct": 0.0,
+            "exit_rule": "Wait for >10/20 EMA + 3d tight ≤6% + Vol ≤40%",
+        }
+    return None
+
+
 def _compute_liquidity_vdu_circuit(
     bars: List[Dict[str, Any]],
     cfg: Dict[str, Any],
@@ -1425,6 +1580,7 @@ def export_ipo_base(
 
     rows: List[Dict[str, Any]] = []
     rows_1h: List[Dict[str, Any]] = []
+    uturn_rows: List[Dict[str, Any]] = []
     all_signals: List[Dict[str, Any]] = []
     nifty_bars = _load_nifty_daily(cache_dir)
     nifty_by_date = {str(b["date"])[:10]: float(b["close"]) for b in nifty_bars if b.get("date")}
@@ -1498,6 +1654,13 @@ def export_ipo_base(
         )
         row["rs_vs_nifty_pct"] = compute_rs_vs_nifty(bars_1d, nifty_by_date)
         row.update(detect_golden_zone(bars_1d))
+        ut = detect_ipo_uturn(sym, bars_1d, min_turnover_cr=float(cfg.get("min_avg_turnover_cr", 10.0)))
+        if ut is not None:
+            ut["rs_vs_nifty_pct"] = row.get("rs_vs_nifty_pct")
+            row["uturn_status"] = ut["uturn_status"]
+            row["uturn_entry"] = ut.get("entry")
+            row["uturn_stop"] = ut.get("stop")
+            uturn_rows.append(ut)
         rows.append(row)
         all_signals.extend(sigs)
 
@@ -1543,6 +1706,11 @@ def export_ipo_base(
         r["setup_score"] = gs
     rows = sort_rows_priority(rows)
     rows_1h = sort_rows_priority(rows_1h)
+    _ut_ord = {"Triggered": 0, "Ready": 1, "Watch": 2}
+    uturn_rows.sort(key=lambda u: (_ut_ord.get(u["uturn_status"], 3), 1 if u.get("low_liquidity") else 0, 1 if u.get("gap_skip") else 0, u["tight_3d_pct"], u["symbol"]))
+    counts_uturn: Dict[str, int] = {}
+    for u in uturn_rows:
+        counts_uturn[u["uturn_status"]] = counts_uturn.get(u["uturn_status"], 0) + 1
 
     counts: Dict[str, int] = {}
     for r in rows:
@@ -1571,12 +1739,14 @@ def export_ipo_base(
         "listing_dates_source": "nse_meta" if listing_dates else "first_bar_fallback",
         "counts": counts,
         "counts_1h": counts_1h,
+        "counts_uturn": counts_uturn,
         "fresh_priority_count": len(fresh_rows),
         "fresh_priority_count_1h": len(fresh_rows_1h),
         "backtest_stats": backtest_stats,
         "config": cfg,
         "rows": rows,
         "rows_1h": rows_1h,
+        "uturn_rows": uturn_rows,
         "backtest_signals": all_signals,
     }
     out_summary.write_text(json.dumps(summary, separators=(",", ":")), encoding="utf-8")

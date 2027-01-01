@@ -590,3 +590,36 @@ def test_detect_golden_zone_bounce():
     assert ipo_base.detect_golden_zone(bars[:3])["golden_zone"] is False
     bad_bounce = list(bars[:-1]) + [{"date": "2027-01-01", "open": 195.0, "high": 196.0, "low": 170.0, "close": 172.0, "volume": 3500}]
     assert ipo_base.detect_golden_zone(bad_bounce)["golden_zone"] is False
+
+
+def test_detect_ipo_uturn_ready_and_triggered():
+    # Day 1 listing low = 100; breaks below on Day 3 (94); recovers above 100 & EMAs;
+    # forms 3 tight days (108-112, range <= 6%, candle <= 4%, vol <= 40% of avg)
+    bars = [
+        {"date": "2026-12-01", "open": 105.0, "high": 108.0, "low": 100.0, "close": 103.0, "volume": 5_000_000},
+        {"date": "2026-12-02", "open": 103.0, "high": 104.0, "low": 98.0, "close": 99.0, "volume": 2_000_000},
+        {"date": "2026-12-03", "open": 99.0, "high": 100.0, "low": 94.0, "close": 96.0, "volume": 2_000_000},
+        {"date": "2026-12-04", "open": 96.0, "high": 101.0, "low": 95.0, "close": 100.0, "volume": 1_800_000},
+        {"date": "2026-12-05", "open": 100.0, "high": 103.0, "low": 99.0, "close": 102.0, "volume": 1_800_000},
+        {"date": "2026-12-08", "open": 102.0, "high": 105.0, "low": 101.0, "close": 104.0, "volume": 1_800_000},
+        {"date": "2026-12-09", "open": 104.0, "high": 107.0, "low": 103.0, "close": 106.0, "volume": 1_800_000},
+        {"date": "2026-12-10", "open": 106.0, "high": 109.0, "low": 105.0, "close": 108.0, "volume": 1_800_000},
+        {"date": "2026-12-11", "open": 108.0, "high": 110.0, "low": 107.0, "close": 109.0, "volume": 1_500_000},
+        {"date": "2026-12-12", "open": 109.0, "high": 111.0, "low": 108.0, "close": 110.0, "volume": 1_200_000},
+        {"date": "2026-12-15", "open": 110.0, "high": 111.5, "low": 109.0, "close": 110.5, "volume": 400_000},
+    ]
+    ut_ready = ipo_base.detect_ipo_uturn("AZADTEST", bars, min_turnover_cr=10.0)
+    assert ut_ready is not None and ut_ready["uturn_status"] == "Ready"
+    assert ut_ready["entry"] == 111.5
+    assert ut_ready["stop"] == round(111.5 * 0.97, 2)
+
+    # Next day breaks above 111.5 -> Triggered
+    bars_trig = bars + [{"date": "2026-12-16", "open": 111.6, "high": 116.0, "low": 111.2, "close": 115.2, "volume": 2_500_000}]
+    ut_trig = ipo_base.detect_ipo_uturn("AZADTEST", bars_trig, min_turnover_cr=10.0)
+    assert ut_trig is not None and ut_trig["uturn_status"] == "Triggered"
+    assert ut_trig["gap_skip"] is False
+
+    # Huge >5% gap up open -> flagged gap_skip=True
+    bars_gap = bars + [{"date": "2026-12-16", "open": 119.0, "high": 122.0, "low": 118.0, "close": 121.0, "volume": 3_000_000}]
+    ut_gap = ipo_base.detect_ipo_uturn("AZADTEST", bars_gap, min_turnover_cr=10.0)
+    assert ut_gap is not None and ut_gap["uturn_status"] == "Triggered" and ut_gap["gap_skip"] is True
