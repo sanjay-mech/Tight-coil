@@ -84,8 +84,8 @@ jobs:
             git reset -- docs/data/fii_dii.json || true
             git checkout origin/data -- docs/data/nifty_range_history.json || true
             git reset -- docs/data/nifty_range_history.json || true
-            git checkout origin/data -- docs/data/events.json docs/data/news_filings.json docs/data/results_today_alerts_state.json || true
-            git reset -- docs/data/events.json docs/data/news_filings.json docs/data/results_today_alerts_state.json || true
+            git checkout origin/data -- docs/data/events.json docs/data/news_filings.json docs/data/results_today_alerts_state.json docs/data/results_ai_cache.json || true
+            git reset -- docs/data/events.json docs/data/news_filings.json docs/data/results_today_alerts_state.json docs/data/results_ai_cache.json || true
           fi
 
       - name: Run evening TradeMatrix Sectors exporter
@@ -94,7 +94,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
+          python -m pip install --quiet pypdf || true
           python sector_export.py
           python fii_dii_export.py || true
           python participant_outlook_export.py --send-digest || true

@@ -22,9 +22,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import html
+import io
 import json
 import math
+import os
 import re
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -38,9 +42,12 @@ DEFAULT_FUND_DIR = DATA_DIR / "fundamentals"
 DEFAULT_CACHE_DIR = ROOT / "cache" / "yfinance"
 DEFAULT_FNO_LIST = DATA_DIR / "lists" / "fno_symbols.txt"
 DEFAULT_OUT_PATH = DATA_DIR / "results_today.json"
+DEFAULT_AI_CACHE_PATH = DATA_DIR / "results_ai_cache.json"
 DEFAULT_ALERT_STATE_PATH = DATA_DIR / "results_today_alerts_state.json"
 DEFAULT_TELEGRAM_STATUS_PATH = DATA_DIR / "telegram_status.json"
 RESULTS_SITE_URL = "https://sanjay-mech.github.io/Tight-coil/?view=results"
+_TRUSTED_PDF_HOSTS = ("nsearchives.nseindia.com", "nsearchives.nseindia.in", "www.bseindia.com", "bseindia.com")
+_GEMINI_FALLBACK_MODELS: Tuple[str, ...] = ("gemini-3.5-flash-lite", "gemini-flash-latest")
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 RESULT_KW_RE = re.compile(
@@ -342,6 +349,120 @@ def _collect_upcoming_results(
     return out
 
 
+def _is_trusted_pdf_url(url: str) -> bool:
+    try:
+        p = urllib.parse.urlparse(str(url or "").strip())
+        if p.scheme != "https":
+            return False
+        host = (p.hostname or "").lower()
+        return any(host == h or host.endswith("." + h) for h in _TRUSTED_PDF_HOSTS)
+    except Exception:
+        return False
+
+
+def extract_pdf_text(pdf_url: str, max_pages: int = 6, max_chars: int = 9000, timeout: int = 15) -> str:
+    """Safely download and extract text from a trusted NSE/BSE result PDF."""
+    if not _is_trusted_pdf_url(pdf_url):
+        return ""
+    try:
+        from pypdf import PdfReader  # type: ignore
+    except Exception:
+        return ""
+    try:
+        req = urllib.request.Request(
+            pdf_url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Accept": "application/pdf,*/*",
+                "Referer": "https://www.nseindia.com/",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(12 * 1024 * 1024)  # cap at 12 MB
+        reader = PdfReader(io.BytesIO(raw))
+        chunks: List[str] = []
+        total = 0
+        for page in reader.pages[:max_pages]:
+            txt = (page.extract_text() or "").strip()
+            if not txt:
+                continue
+            chunks.append(txt)
+            total += len(txt)
+            if total >= max_chars:
+                break
+        return "\n".join(chunks)[:max_chars]
+    except Exception:
+        return ""
+
+
+def _safe_opt_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        fv = float(val)
+        return round(fv, 1) if math.isfinite(fv) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def analyze_result_pdf_with_gemini(
+    symbol: str,
+    pdf_text: str,
+    api_key: Optional[str] = None,
+    timeout: int = 25,
+) -> Optional[Dict[str, Any]]:
+    """Extract quarterly YoY numbers + concise 2-line summary from result PDF text via Gemini."""
+    key = (api_key if api_key is not None else os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key or not pdf_text or len(pdf_text.strip()) < 80:
+        return None
+    prompt = (
+        f"You are an Indian equity analyst. From the following NSE/BSE financial results filing text for {symbol}, "
+        "extract ONLY numbers explicitly stated in the text. Return STRICT JSON with keys:\n"
+        '{"quarter": "e.g. Q3 FY27 or null", "sales_yoy_pct": number|null, "pat_yoy_pct": number|null, '
+        '"opm_pct": number|null, "eps_yoy_pct": number|null, "verdict": "Strong"|"Mixed"|"Weak"|null, '
+        '"ai_summary": "max 2 short lines: beat/miss, key driver, guidance/outlook (<=220 chars)"}\n'
+        "Rules: use consolidated numbers if available else standalone; do not fabricate numbers; use null if missing.\n\n"
+        "<<<FILING_TEXT>>>\n"
+        f"{pdf_text[:8500]}\n"
+        "<<<END_FILING_TEXT>>>"
+    )
+    body = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+    }).encode("utf-8")
+    preferred = (os.environ.get("GEMINI_MODEL") or "").strip()
+    models = [preferred] if preferred else []
+    for m in _GEMINI_FALLBACK_MODELS:
+        if m not in models:
+            models.append(m)
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(key)}"
+        try:
+            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            txt = data["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(txt)
+            if not isinstance(parsed, dict):
+                continue
+            verdict = str(parsed.get("verdict") or "").strip().title()
+            if verdict not in ("Strong", "Mixed", "Weak"):
+                verdict = ""
+            return {
+                "quarter": str(parsed.get("quarter") or "").strip() or None,
+                "sales_yoy_pct": _safe_opt_float(parsed.get("sales_yoy_pct")),
+                "pat_yoy_pct": _safe_opt_float(parsed.get("pat_yoy_pct")),
+                "opm_pct": _safe_opt_float(parsed.get("opm_pct")),
+                "eps_yoy_pct": _safe_opt_float(parsed.get("eps_yoy_pct")),
+                "verdict": verdict or None,
+                "ai_summary": str(parsed.get("ai_summary") or "").strip()[:240],
+                "ai_model": model,
+            }
+        except Exception:
+            continue
+    return None
+
+
 def export_results_today(
     events_path: Path = DEFAULT_EVENTS_PATH,
     news_path: Path = DEFAULT_NEWS_PATH,
@@ -349,8 +470,13 @@ def export_results_today(
     cache_dir: Path = DEFAULT_CACHE_DIR,
     fno_list_path: Path = DEFAULT_FNO_LIST,
     out_path: Path = DEFAULT_OUT_PATH,
+    ai_cache_path: Path = DEFAULT_AI_CACHE_PATH,
     ref_date: Optional[dt.date] = None,
     lookback_days: int = 7,
+    enable_ai: bool = True,
+    ai_max_pdfs: int = 8,
+    pdf_text_fn: Optional[Any] = None,
+    ai_analyze_fn: Optional[Any] = None,
 ) -> Dict[str, Any]:
     now_ist = dt.datetime.now(IST)
     today = ref_date or now_ist.date()
@@ -361,12 +487,57 @@ def export_results_today(
     fno_set = _load_fno_set(fno_list_path)
     candidates = _collect_result_candidates(events_data, news_data, today, lookback_days=lookback_days)
     upcoming = _collect_upcoming_results(events_data, fno_set, today, days_ahead=14)
+    ai_cache: Dict[str, Any] = _load_json(ai_cache_path, {}) or {}
+    if not isinstance(ai_cache, dict):
+        ai_cache = {}
+    ai_cache_dirty = False
+    ai_calls = 0
+    has_ai_key = bool((os.environ.get("GEMINI_API_KEY") or "").strip()) or (ai_analyze_fn is not None)
+    _get_pdf = pdf_text_fn or extract_pdf_text
+    _analyze = ai_analyze_fn or analyze_result_pdf_with_gemini
 
     rows: List[Dict[str, Any]] = []
     for sym, info in candidates.items():
         fund = _load_json(fund_dir / f"{sym}.json", {}) or {}
         fm = _extract_fundamental_metrics(fund)
-        verdict, verdict_basis = classify_result_verdict(fm["sales_yoy_pct"], fm["pat_yoy_pct"], info.get("sentiment", ""))
+        summary_txt = info["summary"]
+        summary_src = info.get("summary_source", "")
+        sentiment_hint = info.get("sentiment", "")
+        pdf_url = info.get("pdf_url")
+
+        # Phase 2: enrich missing quarterly numbers + 2-line AI summary from result PDF (cached)
+        need_ai = bool(
+            enable_ai
+            and has_ai_key
+            and pdf_url
+            and (fm["sales_yoy_pct"] is None or fm["pat_yoy_pct"] is None or summary_src != "ai")
+        )
+        if need_ai:
+            ckey = f"{sym}|{info['result_date']}|{pdf_url}"
+            cached_ai = ai_cache.get(ckey)
+            if cached_ai is None and ai_calls < ai_max_pdfs:
+                pdf_txt = _get_pdf(pdf_url)
+                if pdf_txt:
+                    ai_calls += 1
+                    parsed_ai = _analyze(sym, pdf_txt)
+                    if isinstance(parsed_ai, dict):
+                        cached_ai = parsed_ai
+                        ai_cache[ckey] = parsed_ai
+                        ai_cache_dirty = True
+            if isinstance(cached_ai, dict):
+                if not fm["quarter"] and cached_ai.get("quarter"):
+                    fm["quarter"] = cached_ai["quarter"]
+                for mk in ("sales_yoy_pct", "pat_yoy_pct", "opm_pct", "eps_yoy_pct"):
+                    if fm[mk] is None and cached_ai.get(mk) is not None:
+                        fm[mk] = _safe_opt_float(cached_ai.get(mk))
+                if cached_ai.get("ai_summary"):
+                    summary_txt = str(cached_ai["ai_summary"])[:260]
+                    summary_src = "ai"
+                if not sentiment_hint and cached_ai.get("verdict"):
+                    v_map = {"Strong": "Positive", "Weak": "Negative", "Mixed": "Neutral"}
+                    sentiment_hint = v_map.get(str(cached_ai["verdict"]), "")
+
+        verdict, verdict_basis = classify_result_verdict(fm["sales_yoy_pct"], fm["pat_yoy_pct"], sentiment_hint)
         rx = _compute_price_reaction(cache_dir, sym)
         big_reaction = bool(rx["chg_1d_pct"] is not None and abs(rx["chg_1d_pct"]) >= 4.0)
         is_today = info["result_date"] == today_str
@@ -389,11 +560,15 @@ def export_results_today(
             "rvol": rx["rvol"],
             "big_reaction": big_reaction,
             "subject": info["subject"],
-            "summary": info["summary"],
-            "summary_source": info.get("summary_source", ""),
-            "pdf_url": info["pdf_url"],
+            "summary": summary_txt,
+            "summary_source": summary_src,
+            "pdf_url": pdf_url,
             "source": info["source"],
         })
+
+    if ai_cache_dirty:
+        ai_cache_path.parent.mkdir(parents=True, exist_ok=True)
+        ai_cache_path.write_text(json.dumps(ai_cache, separators=(",", ":")), encoding="utf-8")
 
     verdict_order = {"Strong": 0, "Weak": 1, "Mixed": 2, "Pending": 3}
     rows.sort(key=lambda r: (

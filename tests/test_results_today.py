@@ -163,3 +163,66 @@ def test_phase1_excludes_newspaper_clarification_and_exports_upcoming(tmp_path):
     assert res["counts"]["upcoming"] == 2
     assert res["counts"]["upcoming_fno"] == 1
     assert [u["symbol"] for u in res["upcoming"]] == ["GUJVICTORY", "ANANDRATHI"]
+
+
+def test_phase2_pdf_ai_enrichment_and_caching(tmp_path):
+    today = dt.date(2027, 1, 7)
+    ev = tmp_path / "events.json"
+    ev.write_text(json.dumps({"groups": []}), encoding="utf-8")
+    nw = tmp_path / "news.json"
+    nw.write_text(json.dumps({
+        "tabs": {
+            "swing": [
+                {
+                    "symbol": "ANANDRATHI",
+                    "an_dt": "2027-01-07 16:10:00",
+                    "subject": "Financial Results Q3 FY27",
+                    "description": "Unaudited financial results",
+                    "url": "https://nsearchives.nseindia.com/corporate/ANAND.pdf",
+                }
+            ]
+        }
+    }), encoding="utf-8")
+    fdir = tmp_path / "fund"
+    fdir.mkdir()
+    fno = tmp_path / "fno.txt"
+    fno.write_text("ANANDRATHI\n", encoding="utf-8")
+    ai_cache = tmp_path / "results_ai_cache.json"
+    calls = {"pdf": 0, "ai": 0}
+
+    def fake_pdf(url):
+        calls["pdf"] += 1
+        return "Consolidated Revenue up 22% YoY, PAT up 28% YoY, OPM 41%."
+
+    def fake_ai(sym, txt):
+        calls["ai"] += 1
+        return {
+            "quarter": "Q3 FY27",
+            "sales_yoy_pct": 22.0,
+            "pat_yoy_pct": 28.0,
+            "opm_pct": 41.0,
+            "eps_yoy_pct": 26.5,
+            "verdict": "Strong",
+            "ai_summary": "Strong Q3 beat: Sales +22% YoY, PAT +28% YoY, OPM 41%.",
+        }
+
+    r1 = rte.export_results_today(
+        events_path=ev, news_path=nw, fund_dir=fdir, cache_dir=tmp_path / "nocache",
+        fno_list_path=fno, out_path=tmp_path / "out.json", ai_cache_path=ai_cache,
+        ref_date=today, pdf_text_fn=fake_pdf, ai_analyze_fn=fake_ai,
+    )
+    assert calls == {"pdf": 1, "ai": 1}
+    row = r1["rows"][0]
+    assert row["verdict"] == "Strong" and row["verdict_basis"] == "numbers"
+    assert row["sales_yoy_pct"] == 22.0 and row["pat_yoy_pct"] == 28.0 and row["opm_pct"] == 41.0
+    assert row["summary_source"] == "ai"
+    assert "Strong Q3 beat" in row["summary"]
+
+    # Second run must hit cache without re-fetching PDF or re-calling Gemini
+    r2 = rte.export_results_today(
+        events_path=ev, news_path=nw, fund_dir=fdir, cache_dir=tmp_path / "nocache",
+        fno_list_path=fno, out_path=tmp_path / "out.json", ai_cache_path=ai_cache,
+        ref_date=today, pdf_text_fn=fake_pdf, ai_analyze_fn=fake_ai,
+    )
+    assert calls == {"pdf": 1, "ai": 1}
+    assert r2["rows"][0]["summary_source"] == "ai"
