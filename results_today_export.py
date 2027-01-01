@@ -55,7 +55,7 @@ RESULT_KW_RE = re.compile(
     re.I,
 )
 NON_RESULT_RE = re.compile(
-    r"(appointment\s+of|resignation\s+of|compliance\s+officer|company\s+secretary|change\s+in\s+auditor|trading\s+window|esop|allotment|newspaper\s+publication|clarification)",
+    r"(appointment\s+of|resignation\s+of|compliance\s+officer|company\s+secretary|change\s+in\s+auditor|trading\s+window|esop|allotment|newspaper\s+publication|clarification|conference\s+call|earnings\s+(?:conf(?:erence)?\s+)?call|con[\-\s]?call|investor\s+meet|analyst\s+meet|schedule\s+of|audio\s+recording|transcript|webinar)",
     re.I,
 )
 
@@ -291,9 +291,13 @@ def _collect_result_candidates(
         if not sym or not RESULT_KW_RE.search(combined_txt):
             continue
         if NON_RESULT_RE.search(combined_txt):
-            # Always skip newspaper publication & clarification boilerplate; skip other non-result filings unless they declare results
-            if re.search(r"(newspaper\s+publication|clarification)", combined_txt, re.I) or not re.search(
-                r"(financial\s+result|quarterly\s+result|unaudited\s+result|audited\s+result|earnings)",
+            # Always skip newspaper/clarification/call-invite/schedule boilerplate
+            if re.search(
+                r"(newspaper\s+publication|clarification|conference\s+call|earnings\s+(?:conf(?:erence)?\s+)?call|con[\-\s]?call|investor\s+meet|analyst\s+meet|schedule\s+of|audio\s+recording|transcript|webinar)",
+                combined_txt,
+                re.I,
+            ) or not re.search(
+                r"(financial\s+result|quarterly\s+result|unaudited\s+result|audited\s+result)",
                 combined_txt,
                 re.I,
             ):

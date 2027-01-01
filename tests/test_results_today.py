@@ -235,3 +235,30 @@ def test_phase3_classify_pead_signal():
     assert rte.classify_pead_signal("Strong", 5.2, 3.4, 1.5) is None  # RVol < 2.0
     assert rte.classify_pead_signal("Mixed", 6.0, 4.0, 3.0) is None   # Verdict not Strong/Weak
     assert rte.classify_pead_signal("Weak", -1.0, -0.5, 2.5) is None  # Reaction too small
+
+
+def test_excludes_earnings_conference_call_invite(tmp_path):
+    today = dt.date(2027, 1, 1)
+    ev = tmp_path / "events.json"
+    ev.write_text(json.dumps({"groups": []}), encoding="utf-8")
+    nw = tmp_path / "news.json"
+    nw.write_text(json.dumps({
+        "tabs": {
+            "swing": [
+                {
+                    "symbol": "ANANDRATHI",
+                    "an_dt": "2027-01-01 18:00:00",
+                    "subject": "Analysts/Institutional Investor Meet/Con. Call Updates",
+                    "description": "Anand Rathi Wealth announced its Q3 and 9M FY27 earnings conference call.",
+                    "url": "https://nsearchives.nseindia.com/corporate/ANAND_CALL.pdf",
+                }
+            ]
+        }
+    }), encoding="utf-8")
+    fdir = tmp_path / "fund"
+    fdir.mkdir()
+    res = rte.export_results_today(
+        events_path=ev, news_path=nw, fund_dir=fdir, cache_dir=tmp_path / "nocache",
+        fno_list_path=tmp_path / "fno.txt", out_path=tmp_path / "out.json", ref_date=today,
+    )
+    assert res["counts"]["total"] == 0
