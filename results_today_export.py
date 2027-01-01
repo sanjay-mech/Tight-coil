@@ -130,6 +130,28 @@ def classify_result_verdict(
     return "Pending", "awaiting_data"
 
 
+def classify_pead_signal(
+    verdict: str,
+    chg_1d_pct: Optional[float],
+    gap_pct: Optional[float],
+    rvol: Optional[float],
+) -> Optional[str]:
+    """Classify Post-Earnings Announcement Drift (PEAD) setups.
+
+    - PEAD Long  : Strong result + (Gap Up >= 3% or 1D >= +4%) + RVol >= 2.0x
+    - PEAD Short : Weak result   + (Gap Dn <= -3% or 1D <= -4%) + RVol >= 2.0x
+    """
+    if rvol is None or float(rvol) < 2.0:
+        return None
+    if chg_1d_pct is None and gap_pct is None:
+        return None
+    if verdict == "Strong" and ((gap_pct is not None and gap_pct >= 3.0) or (chg_1d_pct is not None and chg_1d_pct >= 4.0)):
+        return "PEAD Long"
+    if verdict == "Weak" and ((gap_pct is not None and gap_pct <= -3.0) or (chg_1d_pct is not None and chg_1d_pct <= -4.0)):
+        return "PEAD Short"
+    return None
+
+
 def _reaction_from_chart_json(chart_path: Path) -> Optional[Dict[str, Optional[float]]]:
     if not chart_path.exists():
         return None
@@ -540,6 +562,7 @@ def export_results_today(
         verdict, verdict_basis = classify_result_verdict(fm["sales_yoy_pct"], fm["pat_yoy_pct"], sentiment_hint)
         rx = _compute_price_reaction(cache_dir, sym)
         big_reaction = bool(rx["chg_1d_pct"] is not None and abs(rx["chg_1d_pct"]) >= 4.0)
+        pead_signal = classify_pead_signal(verdict, rx["chg_1d_pct"], rx["gap_pct"], rx["rvol"])
         is_today = info["result_date"] == today_str
         rows.append({
             "symbol": sym,
@@ -549,6 +572,7 @@ def export_results_today(
             "is_fno": sym in fno_set,
             "verdict": verdict,
             "verdict_basis": verdict_basis,
+            "pead_signal": pead_signal,
             "quarter": fm["quarter"],
             "sales_yoy_pct": fm["sales_yoy_pct"],
             "pat_yoy_pct": fm["pat_yoy_pct"],
@@ -572,6 +596,7 @@ def export_results_today(
 
     verdict_order = {"Strong": 0, "Weak": 1, "Mixed": 2, "Pending": 3}
     rows.sort(key=lambda r: (
+        0 if r.get("pead_signal") else 1,
         0 if r["is_today"] else 1,
         0 if r["is_fno"] else 1,
         verdict_order.get(r["verdict"], 4),
@@ -588,6 +613,8 @@ def export_results_today(
         "Pending": sum(1 for r in rows if r["verdict"] == "Pending"),
         "fno": sum(1 for r in rows if r["is_fno"]),
         "big_reaction": sum(1 for r in rows if r["big_reaction"]),
+        "pead_long": sum(1 for r in rows if r.get("pead_signal") == "PEAD Long"),
+        "pead_short": sum(1 for r in rows if r.get("pead_signal") == "PEAD Short"),
         "upcoming": len(upcoming),
         "upcoming_fno": sum(1 for u in upcoming if u["is_fno"]),
     }

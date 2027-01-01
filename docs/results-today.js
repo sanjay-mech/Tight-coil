@@ -10,6 +10,7 @@
     verdict: "ALL",
     fnoOnly: false,
     bigOnly: false,
+    peadOnly: false,
   };
 
   function esc(v) {
@@ -54,6 +55,7 @@
       if (state.verdict !== "ALL" && r.verdict !== state.verdict) return false;
       if (state.fnoOnly && !r.is_fno) return false;
       if (state.bigOnly && !r.big_reaction) return false;
+      if (state.peadOnly && !r.pead_signal) return false;
       return true;
     });
   }
@@ -96,6 +98,7 @@
           <div class="rt-kpi"><div class="rt-kpi-lbl">Weak</div><div class="rt-kpi-val">${c.Weak || 0}</div></div>
           <div class="rt-kpi"><div class="rt-kpi-lbl">Upcoming 14d</div><div class="rt-kpi-val">${c.upcoming || (d.upcoming || []).length}</div></div>
           <div class="rt-kpi"><div class="rt-kpi-lbl">Big Move (&ge;4%)</div><div class="rt-kpi-val">${c.big_reaction || 0}</div></div>
+          <div class="rt-kpi"><div class="rt-kpi-lbl">PEAD Setups</div><div class="rt-kpi-val">${(c.pead_long || 0) + (c.pead_short || 0)}</div></div>
         </div>
 
         ${Array.isArray(d.upcoming) && d.upcoming.length ? `
@@ -126,6 +129,7 @@
           </select>
           <label class="bfno-check"><input type="checkbox" id="rtFno" ${state.fnoOnly ? "checked" : ""} /> F&amp;O Only</label>
           <label class="bfno-check"><input type="checkbox" id="rtBig" ${state.bigOnly ? "checked" : ""} /> Big Reaction (&ge;4%)</label>
+          <label class="bfno-check"><input type="checkbox" id="rtPead" ${state.peadOnly ? "checked" : ""} /> PEAD Only</label>
           <span class="bfno-mono" style="margin-left:auto;font-size:11.5px;color:var(--ink-3);">${rows.length} stocks</span>
         </div>
 
@@ -144,6 +148,7 @@
                     <span class="bfno-pill">${esc(r.result_date)}</span>
                     ${r.is_fno ? `<span class="bfno-pill bfno-pill-blue">F&amp;O</span>` : ""}
                     ${r.quarter ? `<span class="bfno-pill">${esc(r.quarter)}</span>` : ""}
+                    ${r.pead_signal ? `<span class="bfno-pill ${r.pead_signal === "PEAD Long" ? "bfno-pill-green" : "bfno-pill-red"}" title="Post-Earnings Announcement Drift: verdict + reaction + RVol &ge; 2.0x">${r.pead_signal === "PEAD Long" ? "&#128640; PEAD Long" : "&#128315; PEAD Short"}</span>` : ""}
                     ${r.big_reaction ? `<span class="bfno-pill ${r.chg_1d_pct >= 0 ? "bfno-pill-green" : "bfno-pill-red"}">Big Move</span>` : ""}
                     ${r.pdf_url ? `<a class="rt-pdf" href="${esc(r.pdf_url)}" target="_blank" rel="noopener noreferrer" data-rt-pdf="1">PDF &#8599;</a>` : ""}
                   </div>
@@ -178,6 +183,7 @@
     container.querySelector("#rtVerdict")?.addEventListener("change", (e) => { state.verdict = e.target.value; renderAll(container); });
     container.querySelector("#rtFno")?.addEventListener("change", (e) => { state.fnoOnly = e.target.checked; renderAll(container); });
     container.querySelector("#rtBig")?.addEventListener("change", (e) => { state.bigOnly = e.target.checked; renderAll(container); });
+    container.querySelector("#rtPead")?.addEventListener("change", (e) => { state.peadOnly = e.target.checked; renderAll(container); });
     container.querySelectorAll("[data-rt-pdf]").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
     container.querySelectorAll("[data-rt-sym]").forEach((card) => {
       card.addEventListener("click", () => {

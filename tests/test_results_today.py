@@ -226,3 +226,12 @@ def test_phase2_pdf_ai_enrichment_and_caching(tmp_path):
     )
     assert calls == {"pdf": 1, "ai": 1}
     assert r2["rows"][0]["summary_source"] == "ai"
+
+
+def test_phase3_classify_pead_signal():
+    assert rte.classify_pead_signal("Strong", 5.2, 3.4, 2.5) == "PEAD Long"
+    assert rte.classify_pead_signal("Strong", 4.1, 0.5, 2.0) == "PEAD Long"
+    assert rte.classify_pead_signal("Weak", -4.5, -3.2, 2.8) == "PEAD Short"
+    assert rte.classify_pead_signal("Strong", 5.2, 3.4, 1.5) is None  # RVol < 2.0
+    assert rte.classify_pead_signal("Mixed", 6.0, 4.0, 3.0) is None   # Verdict not Strong/Weak
+    assert rte.classify_pead_signal("Weak", -1.0, -0.5, 2.5) is None  # Reaction too small
