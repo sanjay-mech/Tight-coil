@@ -253,3 +253,36 @@ def test_ready_hammer_trap_excluded_from_pe_alerts(tmp_path):
         payload, min_score=70, state_path=tmp_path / "trap.json", send_fn=lambda m: (sent.append(m) or True)
     )
     assert res["sent"] is False and res["new_count"] == 0
+
+
+def test_pe_mod_vol_watch_tier_detection_and_alert_exclusion(tmp_path):
+    bars = []
+    for i in range(55):
+        if i < 50:
+            c = 120.0 - i * 0.25
+            bars.append({"date": f"2026-10-{i+1:02d}", "open": c + 0.5, "high": c + 1.0, "low": c - 1.0, "close": c, "volume": 1000.0})
+        else:
+            bars.append({"date": f"2026-12-{i-49:02d}", "open": 107.6, "high": 108.5, "low": 106.5, "close": 107.2, "volume": 900.0})
+    bars.append({"date": "2026-12-06", "open": 107.2, "high": 107.5, "low": 105.0, "close": 105.3, "volume": 1350.0})
+    closes = [b["close"] for b in bars]
+    e9, e20, e50 = bfs._ema_series(closes, 9), bfs._ema_series(closes, 20), bfs._ema_series(closes, 50)
+    cfg = bfs.load_config()
+
+    assert bfs._detect_setups_at(bars, len(bars) - 1, e9, e20, e50, cfg, include_mod_vol=False) is None
+    det_mod = bfs._detect_setups_at(bars, len(bars) - 1, e9, e20, e50, cfg, include_mod_vol=True)
+    assert det_mod is not None and det_mod["status"] == "Triggered" and det_mod["mod_vol"] is True
+
+    payload = {
+        "generated_at_ist": "2027-01-01 14:05 IST",
+        "rows": [
+            {
+                "symbol": "MODVOL_PE", "setup": "Tight-Coil BD", "status": "Triggered", "score": 85,
+                "mod_vol": True, "date": "2027-01-01", "entry": 106.5, "stop": 108.5, "target_2r": 103.5, "rvol": 1.38,
+            },
+        ],
+    }
+    sent = []
+    res = bfs.send_bearish_fno_telegram_alerts(
+        payload, min_score=70, state_path=tmp_path / "mv.json", send_fn=lambda m: (sent.append(m) or True)
+    )
+    assert res["sent"] is False and res["new_count"] == 0

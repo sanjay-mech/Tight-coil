@@ -13,6 +13,7 @@
     hideExtended: false,
     alignOnly: false,
     below200Only: false,
+    highVolOnly: false,
     sniperOnly: false,
   };
 
@@ -60,6 +61,7 @@
       if (state.hideExtended && r.extended) return false;
       if (state.alignOnly && !r.tf_1h_align) return false;
       if (state.below200Only && r.below_ema200 !== true) return false;
+      if (state.highVolOnly && r.mod_vol) return false;
       if (state.sniperOnly && !r.is_sniper) return false;
       return true;
     });
@@ -85,6 +87,7 @@
         <label class="bfno-check"><input type="checkbox" id="bfnoHideExt" ${state.hideExtended ? "checked" : ""} /> Hide Extended</label>
         <label class="bfno-check"><input type="checkbox" id="bfnoAlign" ${state.alignOnly ? "checked" : ""} /> 1D+1H ★</label>
         <label class="bfno-check"><input type="checkbox" id="bfnoBelow200" ${state.below200Only ? "checked" : ""} /> &lt; EMA200</label>
+        <label class="bfno-check"><input type="checkbox" id="bfnoHighVol" ${state.highVolOnly ? "checked" : ""} /> High Vol &ge;2x</label>
         <label class="bfno-check"><input type="checkbox" id="bfnoSniper" ${state.sniperOnly ? "checked" : ""} /> &#127919; A++ Sniper</label>
         <span class="bfno-mono" style="margin-left:auto;font-size:11.5px;color:var(--ink-3);">${rows.length} setups</span>
       </div>
@@ -106,7 +109,8 @@
                 ${r.gap_down_break ? `<span class="bfno-pill bfno-pill-green" title="Breakaway gap down (79% hist. WR)">&#9889; Gap Dn -${fmtNum(r.gap_down_pct, 1)}%</span>` : ""}
                 ${r.hammer_trap ? `<span class="bfno-pill bfno-pill-warn" title="Long lower wick &gt; 35% — buyers absorbed dip">&#9888; Hammer Trap</span>` : ""}
                 ${r.exhaustion ? `<span class="bfno-pill bfno-pill-warn" title="4+ consecutive red candles — bounce risk">&#9888; ${r.consec_red || 4} Red Days</span>` : ""}
-                ${r.rvol != null ? `<span class="bfno-pill ${r.rvol >= 2 ? "bfno-pill-green" : ""}">RVol ${fmtNum(r.rvol, 2)}x</span>` : ""}
+                ${r.rvol != null ? `<span class="bfno-pill ${r.rvol >= 2 ? "bfno-pill-green" : "bfno-pill-warn"}">RVol ${fmtNum(r.rvol, 2)}x</span>` : ""}
+                ${r.mod_vol ? `<span class="bfno-pill bfno-pill-warn" title="Moderate volume watch tier (1.2x–2.0x RVol)">Mod Vol</span>` : ""}
                 ${r.tf_1h_align ? `<span class="bfno-pill bfno-pill-blue">1D+1H ★</span>` : ""}
                 ${r.below_ema200 === true ? `<span class="bfno-pill bfno-pill-green">&lt; EMA200</span>` : (r.below_ema200 === false ? `<span class="bfno-pill bfno-pill-warn">&ge; EMA200</span>` : "")}
                 ${r.weak_sector ? `<span class="bfno-pill bfno-pill-red">Weak Sec</span>` : ""}
@@ -207,6 +211,7 @@
     container.querySelector("#bfnoHideExt")?.addEventListener("change", (e) => { state.hideExtended = e.target.checked; renderAll(container); });
     container.querySelector("#bfnoAlign")?.addEventListener("change", (e) => { state.alignOnly = e.target.checked; renderAll(container); });
     container.querySelector("#bfnoBelow200")?.addEventListener("change", (e) => { state.below200Only = e.target.checked; renderAll(container); });
+    container.querySelector("#bfnoHighVol")?.addEventListener("change", (e) => { state.highVolOnly = e.target.checked; renderAll(container); });
     container.querySelector("#bfnoSniper")?.addEventListener("change", (e) => { state.sniperOnly = e.target.checked; renderAll(container); });
 
     container.querySelectorAll("[data-bfno-sym]").forEach((btn) => {
@@ -273,6 +278,7 @@
 
         <div class="bfno-kpis">
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">Triggered</div><div class="bfno-kpi-val">${counts.Triggered || 0}</div></div>
+          <div class="bfno-kpi"><div class="bfno-kpi-lbl">Mod Vol</div><div class="bfno-kpi-val">${counts.ModVol || 0}</div></div>
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">Ready</div><div class="bfno-kpi-val">${counts.Ready || 0}</div></div>
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">A+ (Score &ge;70)</div><div class="bfno-kpi-val">${counts.A_Plus || 0}</div></div>
           <div class="bfno-kpi"><div class="bfno-kpi-lbl">Tight-Coil BD</div><div class="bfno-kpi-val">${rows.filter((r) => r.setup === "Tight-Coil BD").length}</div></div>

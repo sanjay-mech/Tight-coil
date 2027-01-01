@@ -132,6 +132,7 @@ def _detect_setups_at(
     ema20: List[Optional[float]],
     ema50: List[Optional[float]],
     cfg: Dict[str, Any],
+    include_mod_vol: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """
     Strictly causal check for bearish setups at bar ``idx`` using ONLY ``0..idx``.
@@ -150,6 +151,7 @@ def _detect_setups_at(
     max_coil_w = float(cfg.get("max_coil_width_pct", 6.0))
     min_rvol_coil = float(cfg.get("min_rvol_coil", 1.8))
     min_rvol_supp = float(cfg.get("min_rvol_support", 1.5))
+    mod_vol_min = float(cfg.get("mod_vol_min_rvol", 1.2))
     rvol_lb = int(cfg.get("rvol_lookback", 20))
     bf_drop_pct = float(cfg.get("bear_flag_drop_pct", 6.0))
     bf_drop_lb = int(cfg.get("bear_flag_drop_lookback", 12))
@@ -178,7 +180,8 @@ def _detect_setups_at(
 
         if downtrend and c_width <= max_coil_w and vol_dry:
             # Triggered breakdown below coil low
-            if b["close"] < c_low and rvol is not None and rvol >= min_rvol_coil:
+            eff_coil_rvol = mod_vol_min if include_mod_vol else min_rvol_coil
+            if b["close"] < c_low and rvol is not None and rvol >= eff_coil_rvol:
                 entry = round(c_low, 2)
                 stop = round(c_high, 2)
                 risk_pct = (stop - entry) / entry * 100.0 if entry > 0 else 999.0
@@ -195,6 +198,7 @@ def _detect_setups_at(
                     "target_2r": round(entry - partial_r * risk_ps, 2),
                     "risk_pct": round(risk_pct, 2),
                     "rvol": rvol,
+                    "mod_vol": bool(rvol < min_rvol_coil),
                     "coil_width_pct": round(c_width, 2),
                     "close_pos": round(close_pos, 2),
                     "extension_pct": round(ext_pct, 2),
@@ -237,7 +241,8 @@ def _detect_setups_at(
         b_vol = sum(x["volume"] for x in bounce_slice) / len(bounce_slice)
         touched_ema = b_high >= min(e9, e20) * 0.995
         red_reject = b["close"] < b["open"] and b["close"] < bars[idx - 1]["low"] and close_pos <= 0.40
-        if drop_pct >= bf_drop_pct and b_vol < imp_vol and touched_ema and red_reject and (rvol is not None and rvol >= min_rvol_bf):
+        eff_bf_rvol = mod_vol_min if include_mod_vol else min_rvol_bf
+        if drop_pct >= bf_drop_pct and b_vol < imp_vol and touched_ema and red_reject and (rvol is not None and rvol >= eff_bf_rvol):
             entry = round(bars[idx - 1]["low"], 2)
             stop = round(max(b["high"], b_high), 2)
             risk_pct = (stop - entry) / entry * 100.0 if entry > 0 else 999.0
@@ -254,6 +259,7 @@ def _detect_setups_at(
                 "target_2r": round(entry - partial_r * risk_ps, 2),
                 "risk_pct": round(risk_pct, 2),
                 "rvol": rvol,
+                "mod_vol": bool(rvol < min_rvol_bf),
                 "coil_width_pct": None,
                 "close_pos": round(close_pos, 2),
                 "extension_pct": round(ext_pct, 2),
@@ -265,7 +271,8 @@ def _detect_setups_at(
     supp_slice = bars[idx - supp_lb : idx]
     if len(supp_slice) == supp_lb and b["close"] < e20:
         supp_low = min(x["low"] for x in supp_slice)
-        if b["close"] < supp_low and rvol is not None and rvol >= min_rvol_supp and close_pos <= bottom_pct:
+        eff_supp_rvol = mod_vol_min if include_mod_vol else min_rvol_supp
+        if b["close"] < supp_low and rvol is not None and rvol >= eff_supp_rvol and close_pos <= bottom_pct:
             entry = round(supp_low, 2)
             stop = round(min(max(b["high"], entry * 1.03), entry * (1.0 + max_risk_pct / 100.0)), 2)
             risk_pct = (stop - entry) / entry * 100.0 if entry > 0 else 0.0
@@ -279,6 +286,7 @@ def _detect_setups_at(
                 "target_2r": round(entry - partial_r * risk_ps, 2),
                 "risk_pct": round(risk_pct, 2),
                 "rvol": rvol,
+                "mod_vol": bool(rvol < min_rvol_supp),
                 "coil_width_pct": None,
                 "close_pos": round(close_pos, 2),
                 "extension_pct": round(ext_pct, 2),
@@ -641,7 +649,7 @@ def export_bearish_fno(
         last_ema200 = ema200[last_idx]
         below_ema200 = bool(last_ema200 is not None and closes[last_idx] < last_ema200)
 
-        det = _detect_setups_at(bars_1d, last_idx, ema9, ema20, ema50, cfg)
+        det = _detect_setups_at(bars_1d, last_idx, ema9, ema20, ema50, cfg, include_mod_vol=True)
         all_signals.extend(backtest_symbol(sym, bars_1d, cfg))
         if not det:
             continue
@@ -739,6 +747,9 @@ def export_bearish_fno(
         in_fno_ban = sym in ban_set
         if in_fno_ban:
             tags.insert(0, "F&O BAN")
+        is_mod_vol = bool(det.get("mod_vol"))
+        if is_mod_vol:
+            tags.append("Mod Vol")
 
         rows.append({
             "symbol": sym,
@@ -753,6 +764,7 @@ def export_bearish_fno(
             "target_2r": det["target_2r"],
             "risk_pct": det["risk_pct"],
             "rvol": det["rvol"],
+            "mod_vol": is_mod_vol,
             "coil_width_pct": det["coil_width_pct"],
             "close_pos": det["close_pos"],
             "extension_pct": det["extension_pct"],
@@ -783,12 +795,19 @@ def export_bearish_fno(
             "reason": det["reason"],
         })
 
-    rows.sort(key=lambda r: (0 if r.get("is_sniper") else 1, 0 if r["status"] == "Triggered" else 1, -r["score"], r["extended"], r["symbol"]))
+    rows.sort(key=lambda r: (
+        0 if r.get("is_sniper") else 1,
+        0 if (r["status"] == "Triggered" and not r.get("mod_vol")) else (1 if r["status"] == "Triggered" else 2),
+        -r["score"],
+        r["extended"],
+        r["symbol"],
+    ))
     all_signals.sort(key=lambda s: (s.get("date") or "", s.get("symbol") or ""), reverse=True)
     counts = {
-        "Triggered": sum(1 for r in rows if r["status"] == "Triggered"),
+        "Triggered": sum(1 for r in rows if r["status"] == "Triggered" and not r.get("mod_vol")),
+        "ModVol": sum(1 for r in rows if r.get("mod_vol")),
         "Ready": sum(1 for r in rows if r["status"] == "Ready"),
-        "A_Plus": sum(1 for r in rows if r["score"] >= 70),
+        "A_Plus": sum(1 for r in rows if r["score"] >= 70 and not r.get("mod_vol")),
         "Sniper": sum(1 for r in rows if r.get("is_sniper")),
     }
 
@@ -913,6 +932,7 @@ def send_bearish_fno_telegram_alerts(
     triggered = [
         r for r in rows
         if r.get("status") == "Triggered"
+        and not r.get("mod_vol")
         and int(r.get("score") or 0) >= min_score
         and _bfno_alert_key(r) not in seen
     ]

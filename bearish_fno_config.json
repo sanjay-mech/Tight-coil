@@ -3,6 +3,7 @@
   "max_coil_width_pct": 6.0,
   "min_rvol_coil": 2.0,
   "min_rvol_support": 2.0,
+  "mod_vol_min_rvol": 1.2,
   "rvol_lookback": 20,
   "bear_flag_drop_pct": 6.0,
   "bear_flag_drop_lookback": 12,
