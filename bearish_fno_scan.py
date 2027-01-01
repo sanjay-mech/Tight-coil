@@ -702,6 +702,21 @@ def export_bearish_fno(
             clean_air=clean_air,
             cfg=cfg,
         )
+        # Quality tie-breakers: reward momentum/solid red body/tight coil; penalize Hammer Trap & exhaustion
+        if rsi_oversold:
+            score += 5
+        if body_ratio >= 0.5:
+            score += 5
+        elif body_ratio < 0:
+            score -= 5
+        cw_pct = det.get("coil_width_pct")
+        if cw_pct is not None and float(cw_pct) <= 4.0:
+            score += 5
+        if hammer_trap:
+            score -= 15
+        if exhaustion:
+            score -= 5
+        score = max(0, min(100, score))
         iv_msg = iv_risk_map.get(sym)
         if iv_msg:
             tags.append(f"IV Risk ({iv_msg})")
@@ -904,6 +919,7 @@ def send_bearish_fno_telegram_alerts(
     ready = [
         r for r in rows
         if r.get("status") == "Ready"
+        and not r.get("hammer_trap")
         and int(r.get("score") or 0) >= min_score
         and _bfno_alert_key(r) not in seen
     ]

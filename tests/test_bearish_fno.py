@@ -236,3 +236,20 @@ def test_bearish_fno_telegram_alerts_filter_and_dedupe(tmp_path):
         payload, min_score=70, state_path=st_file, send_fn=lambda m: (sent.append(m) or True)
     )
     assert res2["sent"] is False and res2["new_count"] == 0
+
+
+def test_ready_hammer_trap_excluded_from_pe_alerts(tmp_path):
+    payload = {
+        "generated_at_ist": "2027-01-01 10:15 IST",
+        "rows": [
+            {
+                "symbol": "HYUNDAI_TRAP", "setup": "Tight-Coil BD", "status": "Ready", "score": 75,
+                "hammer_trap": True, "date": "2027-01-01", "entry": 1788.2, "stop": 1853.4, "target_2r": 1657.8,
+            },
+        ],
+    }
+    sent = []
+    res = bfs.send_bearish_fno_telegram_alerts(
+        payload, min_score=70, state_path=tmp_path / "trap.json", send_fn=lambda m: (sent.append(m) or True)
+    )
+    assert res["sent"] is False and res["new_count"] == 0
