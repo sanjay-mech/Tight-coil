@@ -478,6 +478,44 @@ def compute_rs_vs_nifty(bars: List[Dict[str, Any]], nifty_by_date: Dict[str, flo
     return rs
 
 
+def detect_golden_zone(bars: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Detect fresh-IPO Impulse -> Fib 0.5-0.618 Golden Zone pullback bounce.
+
+    Returns dict with golden_zone (bool), golden_zone_label, fib_50, fib_618.
+    """
+    empty = {"golden_zone": False, "golden_zone_label": None, "fib_50": None, "fib_618": None}
+    if not bars or len(bars) < 4:
+        return empty
+    curr = bars[-1]
+    prev = bars[-2]
+    # Impulse leg ends before the pullback candle (or up to prev candle)
+    leg = bars[:-2] if len(bars) >= 5 else bars[:-1]
+    if len(leg) < 2:
+        return empty
+    imp_hi_idx = max(range(len(leg)), key=lambda i: float(leg[i]["high"]))
+    imp_hi = float(leg[imp_hi_idx]["high"])
+    # Swing low must precede (or equal) the swing high
+    low_pool = leg[: imp_hi_idx + 1]
+    imp_lo = min(float(x["low"]) for x in low_pool)
+    if imp_lo <= 0 or (imp_hi - imp_lo) / imp_lo < 0.08:
+        return empty
+    span = imp_hi - imp_lo
+    fib_50 = round(imp_hi - 0.500 * span, 2)
+    fib_618 = round(imp_hi - 0.618 * span, 2)
+    zone_lo = fib_618 * 0.985
+    zone_hi = fib_50 * 1.015
+    touched = (zone_lo <= float(prev["low"]) <= zone_hi) or (zone_lo <= float(curr["low"]) <= zone_hi)
+    bounced = float(curr["close"]) >= fib_618 and float(curr["close"]) > float(curr["open"])
+    if touched and bounced:
+        return {
+            "golden_zone": True,
+            "golden_zone_label": f"GZ {fib_618:.0f}–{fib_50:.0f}",
+            "fib_50": fib_50,
+            "fib_618": fib_618,
+        }
+    return empty
+
+
 def _compute_liquidity_vdu_circuit(
     bars: List[Dict[str, Any]],
     cfg: Dict[str, Any],
@@ -1459,6 +1497,7 @@ def export_ipo_base(
             sym, bars_1d, cfg=cfg, listing_date=listing_dates.get(sym), timeframe="1d", session_day_map=session_day_map
         )
         row["rs_vs_nifty_pct"] = compute_rs_vs_nifty(bars_1d, nifty_by_date)
+        row.update(detect_golden_zone(bars_1d))
         rows.append(row)
         all_signals.extend(sigs)
 

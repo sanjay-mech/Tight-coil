@@ -568,3 +568,25 @@ def test_compute_setup_grade_strict_aplus_gates():
     ]
     nifty = {"2026-12-01": 24000.0, "2026-12-10": 24100.0}
     assert ipo_base.compute_rs_vs_nifty(bars, nifty) is None
+
+
+def test_detect_golden_zone_bounce():
+    # Impulse 160 -> 212 (fib 0.5 = 186.0, fib 0.618 = 179.9), red pullback wicks to 183, green bounce closes 215
+    bars = [
+        {"date": "2026-12-24", "open": 165.0, "high": 170.0, "low": 160.0, "close": 166.0, "volume": 1000},
+        {"date": "2026-12-28", "open": 166.0, "high": 172.0, "low": 163.0, "close": 170.0, "volume": 900},
+        {"date": "2026-12-29", "open": 170.0, "high": 200.0, "low": 169.0, "close": 198.0, "volume": 2000},
+        {"date": "2026-12-30", "open": 198.0, "high": 212.0, "low": 194.0, "close": 209.0, "volume": 2200},
+        {"date": "2026-12-31", "open": 209.0, "high": 210.0, "low": 183.0, "close": 189.0, "volume": 1400},
+        {"date": "2027-01-01", "open": 188.0, "high": 218.0, "low": 187.0, "close": 215.0, "volume": 3500},
+    ]
+    gz = ipo_base.detect_golden_zone(bars)
+    assert gz["golden_zone"] is True
+    assert gz["fib_50"] == 186.0
+    assert gz["fib_618"] == 179.86
+    assert gz["golden_zone_label"].startswith("GZ ")
+
+    # Too short history or red close should return False
+    assert ipo_base.detect_golden_zone(bars[:3])["golden_zone"] is False
+    bad_bounce = list(bars[:-1]) + [{"date": "2027-01-01", "open": 195.0, "high": 196.0, "low": 170.0, "close": 172.0, "volume": 3500}]
+    assert ipo_base.detect_golden_zone(bad_bounce)["golden_zone"] is False

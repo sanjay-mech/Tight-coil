@@ -1274,6 +1274,7 @@
                     ${isTrig ? (r.volume_confirmed ? `<span class="ipob-pill ipob-pill-mint">Vol ✓</span>` : `<span class="ipob-pill ipob-pill-warn">Low Vol</span>`) : ""}
                     ${vduVal != null ? `<span class="ipob-pill ${vduVal <= 50 ? "ipob-pill-mint" : "ipob-pill-eod"}" title="Today's volume vs prior 10d avg">VDU ${vduVal}%</span>` : ""}
                     ${rsVal != null ? `<span class="ipob-pill ${rsVal >= 0 ? "ipob-pill-mint" : "ipob-pill-risk"}" title="Return vs Nifty 50 since first bar">RS ${rsVal >= 0 ? "+" : ""}${fmtNum(rsVal, 1)}%</span>` : ""}
+                    ${r.golden_zone ? `<span class="ipob-pill ipob-pill-warn" title="Fib 0.5–0.618 Golden Zone bounce (${r.fib_618 ?? "—"}–${r.fib_50 ?? "—"})">&#10024; ${esc(r.golden_zone_label || "Golden Zone")}</span>` : ""}
                     ${r.low_liquidity ? `<span class="ipob-pill ipob-pill-warn" title="Avg turnover ${turnCr != null ? fmtNum(turnCr, 1) : "—"} Cr">Low Liq</span>` : ""}
                     ${r.near_circuit ? `<span class="ipob-pill ipob-pill-risk">${esc(r.near_circuit)}</span>` : ""}
                     ${(r.chase_warning || r.gap_chase_warning) ? `<span class="ipob-pill ipob-pill-risk">${r.gap_chase_warning ? "Gap Risk" : "Chase Risk"}</span>` : ""}
