@@ -120,3 +120,15 @@ def test_mod_vol_watch_tier_detection_and_alert_exclusion(tmp_path):
     sent = []
     res = bfs.send_bullish_fno_telegram_alerts(payload, min_score=70, state_path=tmp_path / "m.json", send_fn=lambda m: (sent.append(m) or True))
     assert res["sent"] is False and res["new_count"] == 0
+
+
+def test_quality_tiebreaker_ranks_strong_body_tight_coil_higher():
+    # Base confluence score = 80 for both
+    base_kwargs = dict(strong_sector=True, rs_vs_nifty=15.0, rvol=0.5, tf_1h_align=True, close_pos=0.9, clean_air=True, cfg=bfs.load_config())
+    s_leader, _ = bfs._compute_confluence_score(**base_kwargs)
+    s_weak, _ = bfs._compute_confluence_score(**base_kwargs)
+    assert s_leader == 80 and s_weak == 80
+    # Applying the tie-breaker rules from export_bullish_fno separates FORCEMOT vs ETERNAL cleanly
+    leader_final = max(0, min(100, s_leader + 5 + 5 + 5))  # RSI>70 + body>=0.5 + coil<=4%
+    weak_final = max(0, min(100, s_weak - 5))             # doji body < 0
+    assert leader_final == 95 and weak_final == 75

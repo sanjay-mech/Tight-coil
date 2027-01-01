@@ -581,6 +581,19 @@ def export_bullish_fno(
         gap_up_break = bool(gap_up_pct >= 3.0)
 
         score, tags = _compute_confluence_score(strong_sector, rs_20d, det["rvol"], tf_1h_align, det["close_pos"], clean_air, cfg)
+        # Quality tie-breakers: reward momentum, solid green body & tight coil; penalize doji/rejection
+        if rsi_hot:
+            score += 5
+        if body_ratio >= 0.5:
+            score += 5
+        elif body_ratio < 0:
+            score -= 5
+        cw_pct = det.get("coil_width_pct")
+        if cw_pct is not None and float(cw_pct) <= 4.0:
+            score += 5
+        if shooting_star:
+            score -= 10
+        score = max(0, min(100, score))
         if last_e200 is not None:
             tags.append("> EMA200" if above_e200 else "≤ EMA200")
         if brk_50d_high:
