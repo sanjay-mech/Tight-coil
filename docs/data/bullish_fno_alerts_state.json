@@ -1,16 +1,20 @@
 {
-  "updated_at_ist": "2027-01-01 11:39 IST",
+  "updated_at_ist": "2027-01-01 12:38 IST",
   "sent_keys": [
     "ANGELONE|Tight-Coil BO|Ready|2026-12-31",
     "APOLLOHOSP|Tight-Coil BO|Ready|2026-12-31",
     "EICHERMOT|Tight-Coil BO|Ready|2026-12-31",
+    "EICHERMOT|Tight-Coil BO|Triggered|2027-01-01",
     "ETERNAL|Tight-Coil BO|Ready|2026-12-31",
     "ETERNAL|Tight-Coil BO|Ready|2027-01-01",
     "FORCEMOT|Tight-Coil BO|Ready|2026-12-31",
+    "GLENMARK|Tight-Coil BO|Ready|2027-01-01",
+    "HDFCAMC|Tight-Coil BO|Ready|2027-01-01",
     "ICICIBANK|Tight-Coil BO|Ready|2027-01-01",
     "KOTAKBANK|Tight-Coil BO|Ready|2027-01-01",
     "MANKIND|Tight-Coil BO|Ready|2026-12-31",
     "MANKIND|Tight-Coil BO|Ready|2027-01-01",
+    "MARICO|Tight-Coil BO|Ready|2027-01-01",
     "SOLARINDS|Tight-Coil BO|Ready|2026-12-31",
     "SOLARINDS|Tight-Coil BO|Ready|2027-01-01"
   ]
